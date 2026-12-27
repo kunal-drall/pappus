@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pappus widget: guarded payments in one tag</title>
+  <meta name="description" content="Add <pappus-pay> to any page and people can send stablecoins on Stellar with a floor the network enforces. One script tag, no build step, signing stays in the user's wallet.">
+  <link rel="canonical" href="https://pappus.dev/widget">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/widget-page.css">
+  <script type="module" src="/widget/v1.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="page">
+      <a class="wordmark" href="/" aria-label="Pappus home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
+        pappus
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a class="hide-sm" href="/">Home</a>
+        <a href="/docs">Docs</a>
+        <a class="hide-sm" href="/widget" aria-current="page">Widget</a>
+        <a class="btn small accent" href="/dashboard">Console</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="wp-hero" aria-labelledby="hero-title">
+      <div class="page wp-hero-grid">
+        <div class="wp-hero-copy">
+          <span class="status testnet">Widget v1, live on testnet</span>
+          <h1 id="hero-title">Guarded payments, in one&nbsp;tag</h1>
+          <p class="wp-lead">Put <code>&lt;pappus-pay&gt;</code> on your page and people can send stablecoins on Stellar. Every payment carries a floor the network enforces: if the market can’t pay at least that much, the payment fails and nothing moves.</p>
+          <div class="snippet" aria-label="Embed code">
+<pre class="code" id="snip-hero"><span class="c">&lt;!-- 1. load the component --&gt;</span>
+&lt;<span class="k">script</span> type="module" src="https://pappus.dev/widget/v1.js"&gt;&lt;/<span class="k">script</span>&gt;
+
+<span class="c">&lt;!-- 2. put it where the payment goes --&gt;</span>
+&lt;<span class="k">pappus-pay</span> network="testnet" to="ARS" amount="100"
+  destination="G…" lock="destination"&gt;&lt;/<span class="k">pappus-pay</span>&gt;</pre>
+            <button class="copy" type="button" data-copy="snip-hero">Copy</button>
+          </div>
+          <ul class="wp-points">
+            <li>No build step and no dependencies. It runs in Shadow DOM, so your styles and its styles stay apart.</li>
+            <li>People sign in their own wallet. Secret keys never reach your page or the Pappus API.</li>
+            <li>A refusal is shown as a result, with the reason and the largest amount that clears the floor.</li>
+          </ul>
+        </div>
+
+        <div class="wp-stage">
+          <pappus-pay id="demo" network="testnet" from="USDC" to="ARS" amount="100"
+            destination="GB4QKIMJZA24DUFSTSVCHOASZX6I27CR2MAJKMPSMSXBPNQLVR7GUHHJ" lock="destination"></pappus-pay>
+          <p class="wp-caption">Stellar testnet: test coins, real official rates. The recipient is the <a href="/dashboard#simulator">simulator’s</a> test payout account. To send, set Varial to Testnet and use an account that holds test USDC; you can swap test XLM for it on the testnet exchange.</p>
+          <div class="wp-log">
+            <p class="wp-log-title"><span>Events from this widget</span><button class="link-btn" type="button" id="log-clear">Clear</button></p>
+            <ol class="wp-events" id="events"><li class="muted">Waiting for the first event…</li></ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wp-band" aria-labelledby="variants-title">
+      <div class="page">
+        <div class="wp-head">
+          <h2 id="variants-title">Two more ways to set it up</h2>
+          <p class="wp-sub">The same element, configured with attributes. Both of these are live.</p>
+        </div>
+        <div class="wp-variants">
+          <figure class="wp-variant">
+            <div class="wp-variant-stage">
+              <pappus-pay network="mainnet" from="USDC" to="NGNC" amount="1000" mode="quote-only"></pappus-pay>
+            </div>
+            <figcaption>
+              <h3>Quotes only, on mainnet</h3>
+              <p>Real quotes from Stellar mainnet, with sending turned off. A thin market such as NGNC often can’t pay the floor for 1,000 USDC; when that happens the widget says why and offers the largest amount that clears it.</p>
+<pre class="code small">&lt;<span class="k">pappus-pay</span> network="mainnet" to="NGNC"
+  amount="1000" mode="quote-only"&gt;&lt;/<span class="k">pappus-pay</span>&gt;</pre>
+            </figcaption>
+          </figure>
+          <figure class="wp-variant night">
+            <div class="wp-variant-stage">
+              <pappus-pay id="dark-demo" network="testnet" from="USDC" to="PEN" amount="50" theme="dark"
+                destination="GB4QKIMJZA24DUFSTSVCHOASZX6I27CR2MAJKMPSMSXBPNQLVR7GUHHJ" lock="to,destination"></pappus-pay>
+            </div>
+            <figcaption>
+              <h3>Dark, with the corridor fixed</h3>
+              <p>A checkout for one corridor: the coin and the recipient are locked, so people only choose how much. Use <code>theme="auto"</code> to follow the system setting.</p>
+<pre class="code small">&lt;<span class="k">pappus-pay</span> network="testnet" to="PEN" amount="50"
+  destination="G…" lock="to,destination"
+  theme="dark"&gt;&lt;/<span class="k">pappus-pay</span>&gt;</pre>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="wp-band" id="embed" aria-labelledby="embed-title">
+      <div class="page wp-split">
+        <div>
+          <h2 id="embed-title">Embed it</h2>
+          <ol class="wp-steps">
+            <li><h3>Load the script once</h3><p>It’s an ES module. It defines <code>&lt;pappus-pay&gt;</code> and talks to the API on the origin it was loaded from.</p></li>
+            <li><h3>Place the element</h3><p>Set what you know: the network, the coins, the amount, the recipient. Lock the fields people shouldn’t change.</p></li>
+            <li><h3>Listen for the outcome</h3><p>Events bubble out of the element. Mark the order paid on <code>pappus:success</code>; treat <code>pappus:refused-onchain</code> as “not paid, nothing moved”.</p></li>
+          </ol>
+        </div>
+        <div class="snippet">
+<pre class="code" id="snip-full"><span class="c">&lt;!-- in the page --&gt;</span>
+&lt;<span class="k">script</span> type="module" src="https://pappus.dev/widget/v1.js"&gt;&lt;/<span class="k">script</span>&gt;
+
+&lt;<span class="k">pappus-pay</span>
+  network="testnet"
+  from="USDC" to="ARS" amount="100"
+  destination="G…your account"
+  tolerance-bps="50"
+  lock="to,destination"
+  theme="auto"&gt;&lt;/<span class="k">pappus-pay</span>&gt;
+
+&lt;<span class="k">script</span> type="module"&gt;
+  const pay = document.querySelector('pappus-pay');
+  pay.addEventListener('pappus:success', (e) =&gt; {
+    <span class="c">// e.detail: { hash, explorer, ledger }</span>
+    markOrderPaid(e.detail.hash);
+  });
+  pay.addEventListener('pappus:refused-onchain', (e) =&gt; {
+    <span class="c">// the floor held: nothing was exchanged</span>
+  });
+&lt;/<span class="k">script</span>&gt;</pre>
+          <button class="copy" type="button" data-copy="snip-full">Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="wp-band" id="reference" aria-labelledby="reference-title">
+      <div class="page">
+        <div class="wp-head">
+          <h2 id="reference-title">Reference</h2>
+          <p class="wp-sub">Every attribute is optional and reflected: when someone edits the amount, the recipient or the coins, the attribute changes too. Each one is also a property, in camel case (<code>toleranceBps</code>, <code>apiBase</code>).</p>
+        </div>
+
+        <h3 class="wp-table-title" id="ref-attributes">Attributes</h3>
+        <div class="table-scroll">
+          <table class="ruled wp-ref" aria-labelledby="ref-attributes">
+            <thead><tr><th scope="col">Attribute</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>network</code></td><td><code>testnet</code>, <code>mainnet</code></td><td>The Stellar network to quote and pay on. Default <code>mainnet</code>, or <code>testnet</code> with a test key.</td></tr>
+              <tr><td><code>from</code></td><td>A coin code</td><td>The coin the sender pays with. Default <code>USDC</code>.</td></tr>
+              <tr><td><code>to</code></td><td>A coin code</td><td>The coin the recipient gets. Default: the first coin offered for <code>from</code>. Supported pairs come from <a href="/docs#ref-corridors"><code>GET /v1/pairs</code></a>.</td></tr>
+              <tr><td><code>amount</code></td><td>Decimal string</td><td>How much to send, in <code>from</code>. Empty until someone types.</td></tr>
+              <tr><td><code>destination</code></td><td><code>G…</code> or <code>M…</code></td><td>The recipient’s account. It must be able to hold <code>to</code>.</td></tr>
+              <tr><td><code>memo</code></td><td>Text, up to 28 bytes</td><td>A memo for the recipient, such as an order number.</td></tr>
+              <tr><td><code>tolerance-bps</code></td><td>Integer</td><td>How far under the reference rate the floor sits, in basis points: 50 means the floor is the reference less 0.5%. Default: the pair’s own default (2% for ARS, 0.5% otherwise).</td></tr>
+              <tr><td><code>publishable-key</code></td><td><code>pk_live_…</code>, <code>pk_test_…</code></td><td>Optional. A publishable key from the <a href="/dashboard#keys">console</a>: higher rate limits, and the widget’s payments, logs and webhook events in your workspace. Limit the key to your site’s origin there. A secret key (<code>sk_</code>) is refused and never sent.</td></tr>
+              <tr><td><code>api-base</code></td><td>URL</td><td>Where the Pappus API is. Default: the origin the script was loaded from.</td></tr>
+              <tr><td><code>lock</code></td><td>Comma list</td><td>Fields people can’t change: any of <code>amount</code>, <code>from</code>, <code>to</code>, <code>destination</code>, <code>memo</code>. Only fields you set a value for are locked.</td></tr>
+              <tr><td><code>theme</code></td><td><code>light</code>, <code>dark</code>, <code>auto</code></td><td>Colour scheme. <code>auto</code> follows the system. Default <code>light</code>.</td></tr>
+              <tr><td><code>mode</code></td><td><code>quote-only</code>, <code>pay</code></td><td><code>quote-only</code> shows quotes and hides sending. Otherwise people can send once a wallet is connected; until then the widget says “Connect a wallet to send”.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="wp-table-title" id="ref-properties">Properties and methods</h3>
+        <div class="table-scroll">
+          <table class="ruled wp-ref" aria-labelledby="ref-properties">
+            <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>signer</code></td><td>Object</td><td>Your own wallet connection, used instead of the built-in Varial and MetaMask buttons. See <a href="#wallets">Use your own wallet</a>.</td></tr>
+              <tr><td><code>appearance</code></td><td>Object</td><td><code>{ colorPrimary, colorBackground, colorText, fontFamily, borderRadius }</code>, plus <code>colorOnPrimary</code>, <code>colorSuccess</code> and <code>colorDanger</code>. Sets the matching CSS custom properties.</td></tr>
+              <tr><td><code>refreshQuote()</code></td><td>Promise</td><td>Asks for a new quote with the current inputs. Resolves to the quote, or <code>null</code>.</td></tr>
+              <tr><td><code>reset()</code></td><td>Promise</td><td>Clears any payment in progress and puts back the values the page set.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="wp-table-title" id="ref-events">Events</h3>
+        <p class="wp-sub small">Each is a <code>CustomEvent</code> that bubbles and crosses the shadow boundary, so you can listen on the element or on <code>document</code>.</p>
+        <div class="table-scroll">
+          <table class="ruled wp-ref" aria-labelledby="ref-events">
+            <thead><tr><th scope="col">Event</th><th scope="col"><code>detail</code></th><th scope="col">When</th></tr></thead>
+            <tbody>
+              <tr><td><code>pappus:ready</code></td><td><code>{ version, network }</code></td><td>The element is set up.</td></tr>
+              <tr><td><code>pappus:quote</code></td><td><code>{ quote }</code></td><td>Every quote, whatever its verdict. <code>quote</code> is the <a href="/docs#ref-quotes"><code>POST /v1/quotes</code></a> response.</td></tr>
+              <tr><td><code>pappus:guard-blocked</code></td><td><code>{ quote, maxSafe }</code></td><td>The guard refused the quote, so no payment was built. <code>maxSafe</code> is the largest amount that clears the floor now, when known.</td></tr>
+              <tr><td><code>pappus:sign-request</code></td><td><code>{ xdr, hash, networkPassphrase, address }</code></td><td>An unsigned transaction is ready for the wallet.</td></tr>
+              <tr><td><code>pappus:submitted</code></td><td><code>{ hash }</code></td><td>The signed transaction is on its way to the network.</td></tr>
+              <tr><td><code>pappus:success</code></td><td><code>{ hash, explorer, ledger }</code></td><td>It settled. The recipient got at least the floor.</td></tr>
+              <tr><td><code>pappus:refused-onchain</code></td><td><code>{ hash, resultCodes, explorer }</code></td><td>The network refused to settle below the floor (<code>op_under_dest_min</code>). Nothing was exchanged; only the network fee was charged.</td></tr>
+              <tr><td><code>pappus:error</code></td><td><code>{ code, message, requestId }</code></td><td>Something went wrong that isn’t a protective refusal, such as a missing trustline. <code>code</code> is an <a href="/docs#ref-errors">API error code</a> or <code>WALLET_ERROR</code>, <code>NETWORK_ERROR</code>, <code>TIMEOUT</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="wp-table-title" id="ref-styling">Styling</h3>
+        <div class="wp-split tight">
+          <div>
+            <p class="wp-sub small">Set these on the element or any ancestor. The font is inherited from your page unless you set one.</p>
+            <ul class="wp-tokens">
+              <li><code>--pappus-color-primary</code> <span>The main button and the floor timer. Default cobalt blue.</span></li>
+              <li><code>--pappus-color-on-primary</code> <span>Text on the main button.</span></li>
+              <li><code>--pappus-color-background</code>, <code>--pappus-color-text</code> <span>Card and text. Muted text, rules and surfaces are mixed from these two.</span></li>
+              <li><code>--pappus-color-success</code>, <code>--pappus-color-danger</code> <span>Settled and refused.</span></li>
+              <li><code>--pappus-color-focus</code> <span>Focus rings.</span></li>
+              <li><code>--pappus-font-family</code>, <code>--pappus-font-mono</code>, <code>--pappus-font-size</code></li>
+              <li><code>--pappus-border-radius</code>, <code>--pappus-card-shadow</code></li>
+            </ul>
+          </div>
+          <div>
+            <p class="wp-sub small">For anything else, style the parts with <code>::part()</code>:</p>
+            <p class="wp-parts"><code>card</code> <code>tabs</code> <code>tab</code> <code>tab-selected</code> <code>send-row</code> <code>amount-input</code> <code>coin</code> <code>receive-row</code> <code>floor</code> <code>change</code> <code>hold-bar</code> <code>facts</code> <code>destination</code> <code>input</code> <code>verdict</code> <code>verdict-button</code> <code>timer-row</code> <code>timer</code> <code>refresh-button</code> <code>timeline</code> <code>step</code> <code>actions</code> <code>primary-button</code> <code>secondary-button</code> <code>handoff</code> <code>xdr</code> <code>footer</code></p>
+<pre class="code small">pappus-pay {
+  --pappus-color-primary: #6d28d9;
+  --pappus-color-on-primary: #fff;
+  --pappus-border-radius: 12px;
+}
+pappus-pay::part(floor) { font-weight: 700; }</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wp-band" id="wallets" aria-labelledby="wallets-title">
+      <div class="page wp-split">
+        <div>
+          <h2 id="wallets-title">Use your own wallet</h2>
+          <p class="wp-sub">Without a <code>signer</code>, the widget offers Connect Varial (the Stellar wallet once called Freighter), and on mainnet Connect MetaMask too, where Stellar is now a default network. It talks to Varial directly and loads MetaMask’s own Stellar adapter only when a payer picks it. MetaMask signs on mainnet only. If neither wallet is installed, people can still pay: the widget builds the transaction for any Stellar wallet, to copy or to open through a SEP-7 link, and watches the network for the result.</p>
+          <p class="wp-sub">If your app already connects wallets, pass that connection as <code>signer</code>. Its <code>signTransaction</code> gets the unsigned transaction and the network passphrase, and returns the signed transaction. This is the SEP-43 shape that Stellar Wallets Kit, <code>@stellar/varial-sdk</code> and <code>@metamask/connect-stellar</code> already use, so they plug in as they are.</p>
+        </div>
+        <div class="snippet">
+<pre class="code" id="snip-signer"><span class="c">// Stellar Wallets Kit: every Stellar wallet behind one modal</span>
+import { StellarWalletsKit } from '@creit.tech/stellar-wallets-kit/sdk';
+import { defaultModules } from '@creit.tech/stellar-wallets-kit/modules/utils';
+
+StellarWalletsKit.init({ modules: defaultModules() });
+
+document.querySelector('pappus-pay').signer = {
+  name: 'your wallet',
+  <span class="c">// resolves to { address } or 'G…'</span>
+  getAddress: () =&gt; StellarWalletsKit.authModal(),
+  <span class="c">// resolves to { signedTxXdr } or a signed XDR string</span>
+  signTransaction: (xdr, { networkPassphrase, address }) =&gt;
+    StellarWalletsKit.signTransaction(xdr, { networkPassphrase, address }),
+};</pre>
+          <button class="copy" type="button" data-copy="snip-signer">Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="wp-band" aria-labelledby="safety-title">
+      <div class="page">
+        <div class="wp-head">
+          <h2 id="safety-title">What the widget never does</h2>
+        </div>
+        <ul class="wp-never">
+          <li><h3>Hold keys</h3><p>It only sees public addresses and transactions. Signing happens in the wallet.</p></li>
+          <li><h3>Lower the floor</h3><p>The floor is written into the transaction as <code>destMin</code>. Once signed, no one can change it without a new signature, and the network checks it.</p></li>
+          <li><h3>Swap numbers quietly</h3><p>A quote holds its floor for 60 seconds. When it renews and the floor moves, the widget says so: “Now at least 912.40 EURC, was 913.10.”</p></li>
+          <li><h3>Trust server text as markup</h3><p>Everything from the API is rendered as text, inside its own Shadow DOM.</p></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer night">
+    <div class="page footer-grid">
+      <a class="wordmark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>pappus</a>
+      <nav class="footnav" aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/docs">Docs</a>
+        <a href="/dashboard">Console</a>
+        <a href="/dashboard#simulator">Simulator</a>
+        <a href="/v1">API index</a>
+        <a href="/status">Status</a>
+        <a href="/security">Security</a>
+        <a href="/privacy">Privacy</a>
+      </nav>
+      <p class="fine footer-legal">Built on Stellar, Soroban and Reflector oracles. Testnet software, not audited; on mainnet the widget quotes and builds payments that people sign in their own wallet. Pappus is not a money transmitter.</p>
+    </div>
+  </footer>
+
+  <script type="module">
+    // Copy buttons for the code samples.
+    for (const button of document.querySelectorAll('[data-copy]')) {
+      button.addEventListener('click', async () => {
+        const text = document.getElementById(button.dataset.copy).textContent;
+        try {
+          await navigator.clipboard.writeText(text);
+          button.textContent = 'Copied';
+        } catch {
+          button.textContent = 'Select and copy';
+        }
+        setTimeout(() => (button.textContent = 'Copy'), 1800);
+      });
+    }
+
+    // A live log of what the hero widget reports.
+    const log = document.getElementById('events');
+    const demo = document.getElementById('demo');
+    const summary = {
+      'pappus:ready': (d) => `version ${d.version}, ${d.network}`,
+      'pappus:quote': (d) => `${d.quote.verdict}, at least ${d.quote.minOut ?? '—'} ${d.quote.to.code}`,
+      'pappus:guard-blocked': (d) => `${d.quote.verdict}${d.maxSafe ? `, safe up to ${d.maxSafe.amount}` : ''}`,
+      'pappus:sign-request': (d) => `transaction ${d.hash.slice(0, 10)}…`,
+      'pappus:submitted': (d) => `${d.hash.slice(0, 10)}…`,
+      'pappus:success': (d) => `ledger ${d.ledger}`,
+      'pappus:refused-onchain': (d) => (d.resultCodes?.operations ?? []).join(', ') || 'refused',
+      'pappus:error': (d) => `${d.code}: ${d.message}`,
+    };
+    let first = true;
+    for (const type of Object.keys(summary)) {
+      demo.addEventListener(type, (event) => {
+        if (first) log.replaceChildren();
+        first = false;
+        const li = document.createElement('li');
+        const time = document.createElement('time');
+        time.textContent = new Date().toLocaleTimeString('en-GB');
+        const name = document.createElement('code');
+        name.textContent = type;
+        const text = document.createElement('span');
+        try {
+          text.textContent = summary[type](event.detail);
+        } catch {
+          text.textContent = '';
+        }
+        li.append(time, name, text);
+        log.prepend(li);
+        while (log.children.length > 8) log.lastElementChild.remove();
+      });
+    }
+    document.getElementById('log-clear').addEventListener('click', () => {
+      log.replaceChildren();
+      first = false;
+    });
+  </script>
+</body>
+</html>
