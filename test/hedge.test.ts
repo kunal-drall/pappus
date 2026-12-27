@@ -262,3 +262,47 @@ test('settling waits for maturity, then builds the call for any account', async 
   stored = raw({ status: ['Settled'] });
   assert.equal((await post('/v1/hedges/hg_7/settle', { network: 'testnet', account: settler })).body.error.code, 'HEDGE_CLOSED');
 });
+
+test('an AI assistant can price, build, list and settle rate locks through MCP', async () => {
+  const { handleMcp, MODERN_VERSION } = await import('../src/mcp.ts');
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const meta = {
+      'io.modelcontextprotocol/protocolVersion': MODERN_VERSION,
+      'io.modelcontextprotocol/clientInfo': { name: 'test', version: '0' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    };
+    const r = await handleMcp(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: meta } }), {
+      'mcp-protocol-version': MODERN_VERSION,
+      'mcp-method': 'tools/call',
+      'mcp-name': name,
+    });
+    return (r.body as Loose).result;
+  };
+  stored = raw();
+  prepared = [];
+
+  const q = await call('quote_rate_lock', { currency: 'ARS', side: 'buy_usd', amount: '1000', tenor: '30d' });
+  assert.notEqual(q.isError, true, q.content?.[0]?.text);
+  assert.equal(q.structuredContent.margin, '200.0000000', 'capPercent defaults to 20');
+  assert.match(q.content[0].text, /can lock [\d.]+ ARS per dollar/);
+  assert.match(q.content[0].text, /Testnet only/);
+  assert.match(q.content[0].text, /rate \+10%, it receives 90\.9090909 USDC; .*rate -20%, it pays 200 USDC/);
+
+  const built = await call('build_rate_lock', { currency: 'ARS', side: 'buy_usd', amount: '1000', tenor: '30d', account: business });
+  assert.equal(built.structuredContent.xdr, 'AAAA-unsigned');
+  assert.match(built.structuredContent.sep7Uri, /^web\+stellar:tx\?/);
+  assert.equal(prepared.at(-1)?.method, 'open');
+
+  const list = await call('list_rate_locks', { account: business });
+  assert.match(list.content[0].text, /hg_7: 1000 dollars to pay at/);
+  assert.match(list.content[0].text, /hg_3: .*settled at 1800, received 284 USDC/);
+
+  const early = await call('build_rate_lock_settlement', { id: 'hg_7', account: business });
+  assert.equal(early.isError, true);
+  assert.match(early.content[0].text, /HEDGE_NOT_MATURED/);
+  stored = raw({ maturity: BigInt(NOW - 60) });
+  const settle = await call('build_rate_lock_settlement', { id: 'hg_7', account: business });
+  assert.equal(settle.structuredContent.id, 'hg_7');
+  assert.equal(prepared.at(-1)?.method, 'settle');
+  stored = raw();
+});

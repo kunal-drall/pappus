@@ -308,6 +308,7 @@ claude mcp add --transport http pappus https://pappus.dev/mcp --header <span cla
             <tr><td><code>get_payment_link</code>, <code>pay_payment_link</code></td><td>What a payment link charges and who it pays, and the unsigned payment of its price from the payer's account, in its coin or converted from another.</td></tr>
             <tr><td><code>create_payment_link</code>, <code>list_payment_links</code>, <code>update_payment_link</code></td><td>With a secret key: make a checkout link, see what each link has taken, switch one off or rename it.</td></tr>
             <tr><td><code>list_cashout_anchors</code>, <code>get_cashout</code>, <code>build_cashout_payment</code></td><td>Anchors that pay out to banks, where a cash-out stands, and the payment that funds it once the anchor is ready. The person starts a cash-out in the console, where the anchor collects their details.</td></tr>
+            <tr><td><code>quote_rate_lock</code>, <code>build_rate_lock</code>, <code>list_rate_locks</code>, <code>build_rate_lock_settlement</code></td><td>On testnet: what a <a href="#guide-hedge">rate lock</a> would fix and pay, the unsigned transaction that opens it from the business's account, its locks, and the settlement once one matures.</td></tr>
           </tbody>
         </table>
         <p>No tool can move funds. The assistant prepares; the person signs in their own wallet, and the floor is in the transaction they sign. A key on the connection only lets the assistant manage your links; it can't sign or send anything.</p>

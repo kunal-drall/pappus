@@ -35,6 +35,7 @@ import { RateLimiter } from './limits.ts';
 import { readQuote } from './tokens.ts';
 import { createLink, getLink, linkPayment, listLinks, updateLink } from './links.ts';
 import { cashoutTransaction, getCashout, listAnchors } from './cashout.ts';
+import { buildHedge, buildSettle, listHedges, quoteHedge } from './hedge.ts';
 import type { ApiKeyContext } from './context.ts';
 
 export const MODERN_VERSION = '2026-07-28';
@@ -82,7 +83,10 @@ export const INSTRUCTIONS =
   'Payment links are hosted checkouts with a fixed price: anyone can read one (get_payment_link) and build the payment for a payer to sign (pay_payment_link); ' +
   'creating, listing and switching off links needs the workspace\'s secret API key on this connection (Authorization: Bearer sk_test_... or sk_live_...). ' +
   'Cash-outs to a bank go through licensed anchors (list_cashout_anchors); a person starts one in the Pappus console because the anchor collects their identity and bank details in its own page, ' +
-  'and an agent can then follow it (get_cashout) and build the payment that funds it (build_cashout_payment).';
+  'and an agent can then follow it (get_cashout) and build the payment that funds it (build_cashout_payment). ' +
+  'Rate locks (testnet only, test USDC) let a business that will pay or be paid in dollars fix today\'s exchange rate for ARS, BRL, MXN or EUR: ' +
+  'quote_rate_lock prices one and shows what it pays if the rate moves; build_rate_lock and build_rate_lock_settlement return unsigned transactions like build_payment. ' +
+  'A rate lock is a derivative: present it as a testnet demo, never as an offer with real money.';
 
 const CAPABILITIES = { tools: { listChanged: false } };
 
@@ -854,6 +858,176 @@ const TOOLS: ToolDef[] = [
       };
     },
   },
+  {
+    name: 'quote_rate_lock',
+    title: 'Price a rate lock',
+    description:
+      'Price a rate lock on testnet: a cash-settled forward that fixes today\'s exchange rate for a business that will pay ' +
+      '(side "buy_usd") or be paid (side "sell_usd") in US dollars later. Rates are units of the currency per dollar from Reflector\'s ' +
+      'FX oracle, carried to the date at the pool\'s yearly carry plus its spread. The business puts up a margin of capPercent of the ' +
+      'amount; on the date the contract pays the difference from the locked rate in USDC, capped at the margin both ways. Returns the ' +
+      'locked rate, margin, maturity, the latest time to settle, and the payout if the rate moves 5, 10 or 20% either way. Testnet ' +
+      'only, with test USDC: a forward is a regulated derivative. Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        currency: { type: 'string', enum: ['ARS', 'BRL', 'MXN', 'EUR'], description: 'The business\'s own currency.' },
+        side: {
+          type: 'string',
+          enum: ['buy_usd', 'sell_usd'],
+          description: '"buy_usd" for a business that will pay in dollars (a weaker currency pays it); "sell_usd" for one that will be paid in dollars.',
+        },
+        amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'US dollars to lock, as a decimal string: 10 to 1000 on testnet.' },
+        tenor: { type: 'string', pattern: '^[0-9]{1,5}[mhd]$', description: 'Time until the rate is fixed: minutes, hours or days, e.g. "10m", "7d", "30d". 10 minutes to 90 days.' },
+        capPercent: { type: 'string', pattern: '^[0-9]{1,2}(\\.[0-9]{1,2})?$', description: 'Margin as a percent of the amount, 5 to 50; also the most either side can win or lose. Default "20".' },
+      },
+      required: ['currency', 'side', 'amount', 'tenor'],
+      additionalProperties: false,
+    },
+    outputSchema: object(
+      {
+        network: text(),
+        contract: text('The FX Hedge contract'),
+        currency: text(),
+        side: text(),
+        amount: text('US dollars'),
+        spot: text('Today\'s oracle rate, units per dollar'),
+        forward: text(),
+        rate: text('The locked rate'),
+        margin: text('USDC the business puts up'),
+        maturesAt: text(),
+        settleBy: text('After this the fixing is gone and both margins are returned'),
+        scenarios: { type: 'array', items: object({ rateMove: text(), fixing: text(), payout: text('USDC to the business; negative when it pays') }) },
+      },
+      ['network', 'currency', 'side', 'amount', 'rate', 'margin', 'maturesAt', 'scenarios'],
+    ),
+    annotations: READ,
+    perHour: 1200,
+    run: async (a) => {
+      const q = toJson(await quoteHedge({ ...a, capPercent: a.capPercent ?? '20', network: 'testnet' })) as HedgeQuoteView;
+      const pays = q.side === 'buy_usd' ? 'pay' : 'be paid';
+      const moves = q.scenarios.map((x) => `rate ${x.rateMove}, it ${x.payout.startsWith('-') ? `pays ${trim(x.payout.slice(1))}` : `receives ${trim(x.payout)}`} USDC`);
+      return {
+        summary:
+          `A business that will ${pays} ${trim(q.amount)} dollars can lock ${trim(q.rate)} ${q.currency} per dollar until ${q.maturesAt} ` +
+          `(today ${trim(q.spot)}). It puts up ${trim(q.margin)} test USDC, the most it can win or lose. On the day: ${moves.join('; ')}. ` +
+          'Testnet only. To lock it, build_rate_lock with the business\'s account; it signs in its own wallet.',
+        data: q,
+      };
+    },
+  },
+  {
+    name: 'build_rate_lock',
+    title: 'Build a rate lock to sign',
+    description:
+      'Build the unsigned testnet transaction that opens a rate lock, for the business to sign in its own wallet (as with build_payment, ' +
+      'nothing moves until it signs). Same terms as quote_rate_lock plus the business\'s account, which must hold the margin in test USDC ' +
+      '(INSUFFICIENT_BALANCE says how much; faucet.circle.com gives test USDC). The call carries a limit of the locked rate plus ' +
+      'maxSlippagePercent, so if the oracle moves before signing the contract refuses with RATE_MOVED instead of locking a worse rate.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        currency: { type: 'string', enum: ['ARS', 'BRL', 'MXN', 'EUR'], description: 'The business\'s own currency.' },
+        side: { type: 'string', enum: ['buy_usd', 'sell_usd'], description: '"buy_usd" if it will pay in dollars, "sell_usd" if it will be paid in dollars.' },
+        amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'US dollars to lock: 10 to 1000 on testnet.' },
+        tenor: { type: 'string', pattern: '^[0-9]{1,5}[mhd]$', description: 'e.g. "10m", "7d", "30d"; 10 minutes to 90 days.' },
+        capPercent: { type: 'string', pattern: '^[0-9]{1,2}(\\.[0-9]{1,2})?$', description: 'Margin, 5 to 50 percent of the amount. Default "20".' },
+        account: accountProp('The business\'s Stellar account (G...): it pays the margin, signs, and is paid at settlement.'),
+        maxSlippagePercent: { type: 'string', pattern: '^[0-9](\\.[0-9]{1,2})?$', description: 'How far the rate may move before signing, 0 to 3. Default "0.5".' },
+      },
+      required: ['currency', 'side', 'amount', 'tenor', 'account'],
+      additionalProperties: false,
+    },
+    outputSchema: object(
+      {
+        network: text(),
+        networkPassphrase: text(),
+        xdr: text('Unsigned transaction envelope, base64 XDR'),
+        rate: text(),
+        limit: text('The worst rate the contract will accept'),
+        margin: text(),
+        maturesAt: text(),
+        sep7Uri: text('web+stellar:tx link for the wallet'),
+        next: text(),
+      },
+      ['network', 'networkPassphrase', 'xdr', 'rate', 'limit', 'margin', 'maturesAt', 'sep7Uri', 'next'],
+    ),
+    annotations: READ,
+    perHour: 300,
+    run: async (a) => {
+      const built = toJson(await buildHedge({ ...a, capPercent: a.capPercent ?? '20', network: 'testnet' })) as HedgeQuoteView & {
+        xdr: string;
+        networkPassphrase: string;
+        limit: string;
+      };
+      const data = {
+        ...built,
+        sep7Uri: sep7Uri(built.xdr, built.networkPassphrase),
+        next: 'Ask the business to sign this in its own Stellar wallet, then submit the signed XDR (POST /v1/transactions). Follow it with list_rate_locks.',
+      };
+      return {
+        summary:
+          `Unsigned rate lock ready on testnet: ${trim(built.amount)} dollars at ${trim(built.rate)} ${built.currency} per dollar, maturing ${built.maturesAt}, ` +
+          `with a margin of ${trim(built.margin)} test USDC from ${short(String(a.account))}. Nothing has moved: the business must sign it in its own wallet.`,
+        data,
+      };
+    },
+  },
+  {
+    name: 'list_rate_locks',
+    title: 'List an account\'s rate locks',
+    description:
+      'The testnet rate locks an account holds, newest first: terms, status (open, matured, settled or voided), and for a closed lock the ' +
+      'fixing, payout and USDC received. An open lock shows what it would settle for at today\'s rate. A matured lock can be settled with ' +
+      'build_rate_lock_settlement within 20 hours of its date. Read-only.',
+    inputSchema: { type: 'object', properties: { account: accountProp('The business\'s Stellar account (G...).') }, required: ['account'], additionalProperties: false },
+    outputSchema: object({ network: text(), account: text(), hedges: { type: 'array', items: { type: 'object' } } }),
+    annotations: READ,
+    run: async (a) => {
+      const data = toJson(await listHedges({ network: 'testnet', account: a.account })) as { network: string; account: string; hedges: HedgeView[] };
+      const lines = data.hedges.map((h) => {
+        const terms = `${h.id}: ${trim(h.amount)} dollars ${h.side === 'buy_usd' ? 'to pay' : 'to receive'} at ${trim(h.rate)} ${h.currency}, ${h.maturesAt}`;
+        if (h.status === 'settled') return `- ${terms}; settled at ${trim(h.fixing ?? '')}, received ${trim(h.received ?? '')} USDC.`;
+        if (h.status === 'voided') return `- ${terms}; voided, margin of ${trim(h.margin)} USDC returned.`;
+        const mark = h.mark ? `, would settle for ${trim(h.mark.payout)} USDC at today's ${trim(h.mark.rate)}` : '';
+        return `- ${terms}; ${h.status === 'matured' ? `matured: settle by ${h.settleBy}` : 'open'}${mark}.`;
+      });
+      return {
+        summary: data.hedges.length ? `Rate locks for ${short(data.account)} on testnet:\n${lines.join('\n')}` : `${short(data.account)} has no rate locks on testnet.`,
+        data,
+      };
+    },
+  },
+  {
+    name: 'build_rate_lock_settlement',
+    title: 'Build the settlement of a matured rate lock',
+    description:
+      'Once a rate lock has matured, build the unsigned testnet transaction that settles it: the contract reads the oracle\'s rate for ' +
+      'that five-minute mark and pays the owner its margin plus or minus the difference. Any funded account can sign it (it only pays ' +
+      'the fee); the payout always goes to the owner. Fails with HEDGE_NOT_MATURED before the date, HEDGE_CLOSED once settled, and ' +
+      'FIXING_PENDING in the first minutes after maturity while the oracle publishes the price.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', pattern: '^(hg_)?[0-9]{1,19}$', description: 'Rate lock id, e.g. "hg_12".' },
+        account: accountProp('The account that signs and pays the fee (G...), usually the owner.'),
+      },
+      required: ['id', 'account'],
+      additionalProperties: false,
+    },
+    outputSchema: object({ id: text(), network: text(), networkPassphrase: text(), xdr: text(), sep7Uri: text(), next: text() }),
+    annotations: READ,
+    perHour: 300,
+    run: async (a) => {
+      const built = toJson(await buildSettle(String(a.id), { network: 'testnet', account: a.account })) as { id: string; network: string; networkPassphrase: string; xdr: string };
+      const data = {
+        ...built,
+        sep7Uri: sep7Uri(built.xdr, built.networkPassphrase),
+        next: `Ask the account owner to sign it in their wallet and submit it, then check list_rate_locks for the payout.`,
+      };
+      return { summary: `Unsigned settlement of ${built.id} ready on testnet. Nothing has moved until it is signed and submitted.`, data };
+    },
+  },
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
@@ -945,6 +1119,33 @@ async function agentLimitsTool(a: Args) {
 // ---------------------------------------------------------------------------
 
 /** Decimal string without trailing zeros: "92.1500000" -> "92.15". */
+interface HedgeQuoteView {
+  network: string;
+  currency: string;
+  side: string;
+  amount: string;
+  spot: string;
+  rate: string;
+  margin: string;
+  maturesAt: string;
+  scenarios: Array<{ rateMove: string; fixing: string; payout: string }>;
+}
+
+interface HedgeView {
+  id: string;
+  currency: string;
+  side: string;
+  amount: string;
+  rate: string;
+  margin: string;
+  maturesAt: string;
+  settleBy: string;
+  status: 'open' | 'matured' | 'settled' | 'voided';
+  fixing: string | null;
+  received: string | null;
+  mark: { rate: string; payout: string } | null;
+}
+
 const trim = (value: string) => (value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value);
 const short = (account: string) => (account.length > 12 ? `${account.slice(0, 5)}...${account.slice(-4)}` : account);
 const vsReference = (bps: number | null) =>

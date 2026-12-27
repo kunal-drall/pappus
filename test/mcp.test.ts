@@ -87,6 +87,10 @@ const TOOL_NAMES = [
   'list_cashout_anchors',
   'get_cashout',
   'build_cashout_payment',
+  'quote_rate_lock',
+  'build_rate_lock',
+  'list_rate_locks',
+  'build_rate_lock_settlement',
 ];
 
 test('initialize echoes a supported version and otherwise offers the newest handshake version', async () => {

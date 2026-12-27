@@ -39,7 +39,7 @@ Rules an integration must follow:
 - Python: the `pappus` package (Python 3.9+, no dependencies): `Pappus(api_key=…).quotes.create(from_="USDC", to="EURC", amount="100")`
 - [Web component](https://pappus.dev/widget): `<script type="module" src="https://pappus.dev/widget/v1.js"></script>` then `<pappus-pay network="testnet" to="ARS" amount="100" destination="G…"></pappus-pay>`; listen for `pappus:success`
 - [Receipts](https://pappus.dev/docs#ref-payments): `https://pappus.dev/t/{hash}?network=mainnet` shows sent, floor and delivered for any guarded payment
-- [MCP server](https://pappus.dev/docs#guide-mcp): `https://pappus.dev/mcp` (Streamable HTTP). Without a key: get_quote, list_corridors, get_market_pulse, build_payment, get_transaction, get_agent_limits, simulate_remittance, set_simulator_market, get_payment_link, pay_payment_link, list_cashout_anchors, get_cashout, build_cashout_payment. With `Authorization: Bearer sk_…` on the connection, also create_payment_link, list_payment_links, update_payment_link (logged in the workspace's request log)
+- [MCP server](https://pappus.dev/docs#guide-mcp): `https://pappus.dev/mcp` (Streamable HTTP). Without a key: get_quote, list_corridors, get_market_pulse, build_payment, get_transaction, get_agent_limits, simulate_remittance, set_simulator_market, get_payment_link, pay_payment_link, list_cashout_anchors, get_cashout, build_cashout_payment, quote_rate_lock, build_rate_lock, list_rate_locks, build_rate_lock_settlement. With `Authorization: Bearer sk_…` on the connection, also create_payment_link, list_payment_links, update_payment_link (logged in the workspace's request log)
 
 ## Optional
 
