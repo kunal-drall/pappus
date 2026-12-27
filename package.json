@@ -11,6 +11,7 @@
     "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/server.ts",
     "deploy": "node --env-file-if-exists=.env scripts/deploy.ts",
     "deploy:account": "node --env-file-if-exists=.env scripts/deploy-account.ts",
+    "deploy:hedge": "node --env-file-if-exists=.env scripts/deploy-hedge.ts",
     "demo": "node --env-file-if-exists=.env scripts/demo.ts",
     "test": "PAPPUS_DB_PATH=:memory: PAPPUS_ACCESS_LOG=0 node --disable-warning=ExperimentalWarning --test 'test/**/*.test.ts'",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit -p .",

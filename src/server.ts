@@ -27,6 +27,7 @@ import { db, get as dbGet, run as dbRun, closeDatabase } from './db.ts';
 import { getEvent, listEvents, resealAll, startWebhookWorker, stopWebhookWorker } from './webhooks.ts';
 import { cashoutChallenge, cashoutTransaction, createCashout, getCashout, listAnchors, listCashouts } from './cashout.ts';
 import { createLink, getLink, linkPayment, listLinks, updateLink } from './links.ts';
+import { buildHedge, buildSettle, getHedge, hedgeMarkets, listHedges, quoteHedge } from './hedge.ts';
 import {
   getPayment,
   listPayments,
@@ -144,6 +145,12 @@ route('GET', '/v1', async () => ({
     'GET /v1/simulations': 'testnet simulator: each corridor\'s market condition and order book',
     'POST /v1/simulations/market': '{ corridor, scenario: healthy | thin | manipulated } -> reset the simulated order book',
     'POST /v1/simulations/remittance': '{ corridor, amount } -> guarded payment on testnet, then a simulated bank payout',
+    'GET /v1/hedges/markets?network=testnet': 'rate locks: currencies, spot and forward rates, pool liquidity and limits (testnet)',
+    'POST /v1/hedges/quote': '{ currency, side: buy_usd | sell_usd, amount, tenor, capPercent } -> the rate the contract would lock, margin and scenarios',
+    'POST /v1/hedges': '{ ...quote, account, maxSlippagePercent? } -> unsigned XDR opening the rate lock, for the business to sign',
+    'GET /v1/hedges?account=': 'an account\'s rate locks, newest first, marked at today\'s rate',
+    'GET /v1/hedges/:id': 'one rate lock: open, matured, settled or voided, with its fixing and payout',
+    'POST /v1/hedges/:id/settle': '{ account } -> unsigned XDR settling a matured rate lock at the oracle fixing (anyone may settle)',
   },
 }));
 
@@ -303,6 +310,25 @@ route('GET', '/v1/grants/:id', async (_body, params) => getGrant(params.id), { p
 route('GET', '/v1/simulations', async () => getSimulation(), { publishable: true });
 route('POST', '/v1/simulations/market', async (body) => setMarket(body), { perHour: 40, testnetOnly: true });
 route('POST', '/v1/simulations/remittance', async (body) => runRemittance(body), { perHour: 60, testnetOnly: true });
+// Rate locks. /markets is registered before /:id so it isn't read as an id.
+route('GET', '/v1/hedges/markets', async (_body, _params, query) => hedgeMarkets({ network: query.get('network') ?? 'testnet' }), {
+  network: 'query',
+  publishable: true,
+  testnetOnly: true,
+});
+route('POST', '/v1/hedges/quote', async (body) => quoteHedge(body), { perHour: 1200, network: 'body', publishable: true, testnetOnly: true });
+route('POST', '/v1/hedges', async (body) => buildHedge(body), { perHour: 300, network: 'body', publishable: true, testnetOnly: true });
+route('GET', '/v1/hedges', async (_body, _params, query) => listHedges({ network: query.get('network') ?? 'testnet', account: query.get('account') }), {
+  network: 'query',
+  publishable: true,
+  testnetOnly: true,
+});
+route('GET', '/v1/hedges/:id', async (_body, params, query) => getHedge(params.id, { network: query.get('network') ?? 'testnet' }), {
+  network: 'query',
+  publishable: true,
+  testnetOnly: true,
+});
+route('POST', '/v1/hedges/:id/settle', async (body, params) => buildSettle(params.id, body), { perHour: 300, network: 'body', publishable: true, testnetOnly: true });
 
 for (const c of consoleRoutes) {
   route(c.method, c.path, async (body, params, query, ctx) => c.handler(body, params, query, ctx), {

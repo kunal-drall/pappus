@@ -125,6 +125,44 @@ test('real responses match the spec', async () => {
   );
 });
 
+test('rate-lock responses match the spec', async () => {
+  // The chain is stood in for: a market, a quote, a balance and two hedges.
+  process.env.PAPPUS_TESTNET_HEDGE ??= 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+  const { chain } = await import('../src/hedge.ts');
+  const saved = { ...chain };
+  const ONE = 10n ** 14n;
+  const USDC = 10_000_000n;
+  const now = Math.floor(Date.now() / 1000);
+  const owner = 'GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI';
+  const hedge = (id: bigint, status: string, maturity: number) => ({
+    id, owner, currency: 'ARS', side: ['SellUsd'], notional: 500n * USDC, spot: 1_600n * ONE, rate: 1_590n * ONE, margin: 50n * USDC,
+    opened_at: BigInt(now - 900), maturity: BigInt(maturity), status: [status], fixing: status === 'Settled' ? 1_500n * ONE : 0n, payout: status === 'Settled' ? 30n * USDC : 0n,
+  });
+  chain.read = (async (_net: unknown, _c: string, method: string) =>
+    ({
+      pool: { free: 250n * USDC, reserved: 50n * USDC, collateral: 50n * USDC },
+      lastprice: { price: ONE / 1_600n, timestamp: BigInt(now - 60) },
+      quote: { spot: 1_600n * ONE, spot_at: BigInt(now - 60), forward: 1_640n * ONE, rate: 1_648n * ONE, margin: 100n * USDC, maturity: BigInt(now + 900) },
+      balance: 1_000n * USDC,
+      hedge: hedge(4n, 'Open', now - 600),
+      hedges_of: [hedge(4n, 'Open', now + 600), hedge(2n, 'Settled', now - 9_000)],
+    })[method]) as typeof chain.read;
+  chain.prepare = (async () => ({ toXDR: () => 'AAAA' })) as unknown as typeof chain.prepare;
+  try {
+    const terms = { currency: 'ARS', side: 'buy_usd', amount: '1000', tenor: '15m', capPercent: 10 };
+    const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: 'POST', body: JSON.stringify(body) });
+    await conforms('/v1/hedges/markets', 'get', await fetch(`${base}/v1/hedges/markets`));
+    await conforms('/v1/hedges/quote', 'post', await post('/v1/hedges/quote', terms));
+    await conforms('/v1/hedges/quote', 'post', await post('/v1/hedges/quote', { ...terms, tenor: '5m' }));
+    await conforms('/v1/hedges', 'post', await post('/v1/hedges', { ...terms, account: owner }));
+    await conforms('/v1/hedges', 'get', await fetch(`${base}/v1/hedges?account=${owner}`));
+    await conforms('/v1/hedges/{id}', 'get', await fetch(`${base}/v1/hedges/hg_4`));
+    await conforms('/v1/hedges/{id}/settle', 'post', await post('/v1/hedges/hg_4/settle', { account: owner }));
+  } finally {
+    Object.assign(chain, saved);
+  }
+});
+
 test('the spec is served', async () => {
   const res = await fetch(`${base}/openapi.json`);
   assert.equal(res.status, 200);
