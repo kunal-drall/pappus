@@ -17,8 +17,8 @@ jobs:
     name: API, console and JS SDK
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           # 22.18+ runs TypeScript directly and has node:sqlite.
           node-version: 22.x
@@ -30,17 +30,17 @@ jobs:
   python-sdk:
     name: Python SDK (${{ matrix.python }})
     runs-on: ubuntu-latest
+    # The official images still carry every supported version; the runner image no longer has 3.9.
+    container: python:${{ matrix.python }}-slim
     strategy:
+      fail-fast: false
       matrix:
         python: ['3.9', '3.13']
     defaults:
       run:
         working-directory: sdk-python
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
+      - uses: actions/checkout@v5
       - run: python -m unittest discover -s tests -v
 
   contracts:
@@ -50,7 +50,7 @@ jobs:
       run:
         working-directory: contracts
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
