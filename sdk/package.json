@@ -1,0 +1,49 @@
+{
+  "name": "@pappus/sdk",
+  "version": "0.1.0",
+  "description": "Official JavaScript and TypeScript SDK for Pappus: stablecoin payments on Stellar behind an on-chain oracle price guard.",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./node": {
+      "types": "./node.d.ts",
+      "default": "./node.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "node.js",
+    "node.d.ts",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "peerDependencies": {
+    "@stellar/stellar-sdk": ">=12"
+  },
+  "peerDependenciesMeta": {
+    "@stellar/stellar-sdk": {
+      "optional": true
+    }
+  },
+  "keywords": [
+    "pappus",
+    "stellar",
+    "stablecoin",
+    "usdc",
+    "payments",
+    "remittance",
+    "sdk"
+  ],
+  "homepage": "https://pappus.dev/docs",
+  "license": "Apache-2.0"
+}
