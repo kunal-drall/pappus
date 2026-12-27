@@ -1,0 +1,175 @@
+/* A single payment receipt: one card, one scale. */
+
+.appbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 64px;
+  padding: 0 1.5rem;
+}
+.appbar-title {
+  color: var(--ink-2);
+  font-weight: 500;
+  padding-left: 1rem;
+  border-left: 1px solid var(--rule);
+}
+
+.receipt-page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: clamp(2rem, 6vw, 4.5rem) var(--gutter) 4rem;
+}
+.receipt {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--lift);
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+}
+.receipt-loading {
+  color: var(--ink-2);
+  margin: 0;
+}
+.receipt-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.receipt-amount {
+  margin: 1.25rem 0 0;
+  font-size: clamp(2.25rem, 8vw, 3.5rem);
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+.receipt-amount span {
+  font-size: 0.45em;
+  letter-spacing: -0.01em;
+  color: var(--ink-2);
+}
+.receipt-sub {
+  margin: 0.6rem 0 0;
+  color: var(--ink-2);
+  font-size: var(--t-body);
+  line-height: 1.5;
+  max-width: 46ch;
+}
+
+/* The floor scale: where the amount that arrived sits against the floor. */
+.floor-scale {
+  margin: 3.25rem 0 0.5rem;
+}
+.floor-scale .track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--serial-wash);
+  margin: 2.6rem 0 0.9rem;
+}
+.floor-scale .safe {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  border-radius: 0 999px 999px 0;
+  background: #c4e6df;
+}
+.floor-scale .tick {
+  position: absolute;
+  top: 50%;
+  transform: translateX(-50%);
+  font-size: var(--t-micro);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.floor-scale .tick b {
+  display: block;
+  font-weight: 500;
+  color: var(--ink);
+}
+.floor-scale .tick::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -9px;
+  width: 2px;
+  height: 18px;
+  margin-left: -1px;
+  background: var(--ink);
+  border-radius: 1px;
+}
+.floor-scale .tick.floor {
+  bottom: 14px;
+  top: auto;
+}
+.floor-scale .tick.floor::before {
+  top: auto;
+  bottom: -23px;
+}
+.floor-scale .tick.got {
+  top: 14px;
+}
+.floor-scale .tick.got::before {
+  top: -23px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: var(--settle);
+  box-shadow: 0 0 0 3px var(--sheet);
+}
+.floor-scale figcaption {
+  margin-top: 3rem;
+  font-weight: 500;
+  color: var(--settle);
+}
+
+.receipt-facts {
+  margin: 2rem 0 0;
+  border-top: 1px solid var(--rule);
+}
+.receipt-facts div {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.receipt-facts dt {
+  color: var(--ink-2);
+}
+.receipt-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.receipt-facts .key {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  letter-spacing: 0;
+}
+.receipt-facts .sub {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--t-micro);
+  margin-top: 2px;
+}
+.receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.5rem 0 0;
+}
+.receipt-foot {
+  margin: 1.25rem auto 0;
+  max-width: 52ch;
+  text-align: center;
+  color: var(--ink-2);
+  font-size: var(--t-micro);
+  line-height: 1.5;
+}
+@media (max-width: 480px) {
+  .receipt-facts div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+}

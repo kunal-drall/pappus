@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Checkout · Pappus</title>
+  <meta name="description" content="Pay with a Stellar wallet. The merchant receives at least the price: the network refuses to settle for less.">
+  <meta name="theme-color" content="#f6f7f8">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/checkout.css">
+</head>
+<body class="checkout-page">
+  <a class="skip" href="#pay">Skip to payment</a>
+
+  <div class="checkout">
+    <section class="order" aria-labelledby="order-title">
+      <div class="order-inner">
+        <p class="merchant" id="merchant"><span class="monogram" aria-hidden="true"></span><span class="merchant-name">&nbsp;</span></p>
+        <h1 id="order-title" class="order-title">Checkout</h1>
+        <p class="order-desc" id="order-desc" hidden></p>
+        <p class="price" id="price" aria-live="polite"><span class="price-num">&nbsp;</span></p>
+        <p class="order-net" id="order-net" hidden></p>
+        <dl class="promise">
+          <div><dt>The merchant receives at least the price</dt><dd>It's the payment's floor, so the Stellar network refuses to settle for less. Pay from another coin and the conversion has to meet it too.</dd></div>
+          <div><dt>Your wallet signs</dt><dd>Pappus builds the payment; nothing moves until you approve it in your wallet. Pappus never holds the money.</dd></div>
+        </dl>
+      </div>
+      <p class="powered">Checkout by <a href="/" target="_blank" rel="noopener"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>pappus</a></p>
+    </section>
+
+    <main class="pay" id="pay" tabindex="-1" aria-labelledby="pay-title">
+      <div class="pay-inner">
+        <h2 id="pay-title" class="pay-title">Pay with a Stellar wallet</h2>
+        <div id="pay-body" aria-live="polite"><p class="muted">Reading the payment link…</p></div>
+      </div>
+      <p class="pay-foot"><a href="/privacy" target="_blank" rel="noopener">Privacy</a><a href="/security" target="_blank" rel="noopener">Security</a></p>
+    </main>
+  </div>
+
+  <script type="module" src="/assets/checkout.js"></script>
+</body>
+</html>

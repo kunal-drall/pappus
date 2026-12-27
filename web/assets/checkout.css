@@ -1,0 +1,446 @@
+/* Hosted checkout: the order on the left, the wallet on the right. One promise, said once:
+   the merchant receives at least the price. */
+
+.checkout-page {
+  background: var(--shade);
+  min-height: 100vh;
+}
+.checkout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+/* --- The order ------------------------------------------------------------------------ */
+
+.order {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3rem;
+  padding: clamp(2rem, 6vh, 4.5rem) clamp(1.5rem, 5vw, 4.5rem) 2rem;
+}
+.order-inner {
+  width: min(100%, 30rem);
+  margin-left: auto;
+}
+.merchant {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 0 clamp(2rem, 7vh, 4rem);
+  font-weight: 600;
+  font-size: var(--t-ui);
+}
+.monogram {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+.monogram:empty {
+  background: var(--rule);
+}
+.order-title {
+  font-size: clamp(1.35rem, 1.1rem + 0.9vw, 1.7rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--ink-2);
+  margin: 0;
+}
+.order-desc {
+  margin: 0.6rem 0 0;
+  color: var(--ink-2);
+  line-height: 1.55;
+  max-width: 42ch;
+}
+.price {
+  margin: 1.1rem 0 0;
+  font-size: clamp(3rem, 2rem + 3.6vw, 4.6rem);
+  font-weight: 500;
+  letter-spacing: -0.055em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.price-code {
+  font-size: 0.36em;
+  letter-spacing: -0.01em;
+  color: var(--ink-2);
+  margin-left: 0.3em;
+}
+.order-net {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin: 1rem 0 0;
+  font-size: var(--t-small);
+  color: var(--ink-2);
+}
+.promise {
+  display: grid;
+  gap: 1.1rem;
+  margin: clamp(2.25rem, 7vh, 3.5rem) 0 0;
+  padding: 1.4rem 0 0;
+  border-top: 1px solid var(--rule);
+}
+.promise dt {
+  font-weight: 600;
+  font-size: var(--t-small);
+}
+.promise dd {
+  margin: 0.2rem 0 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.55;
+}
+.powered {
+  width: min(100%, 30rem);
+  margin: 0 0 0 auto;
+  color: var(--filament);
+  font-size: var(--t-micro);
+}
+.powered a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: var(--ink-2);
+  font-weight: 600;
+  text-decoration: none;
+  margin-left: 0.25rem;
+}
+.powered svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* --- The wallet ------------------------------------------------------------------------ */
+
+.pay {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2rem;
+  background: var(--sheet);
+  box-shadow: -1px 0 0 var(--rule), -24px 0 48px -36px rgb(17 21 25 / 0.18);
+  padding: clamp(2rem, 6vh, 4.5rem) clamp(1.5rem, 5vw, 4.5rem) 2rem;
+}
+.pay:focus {
+  outline: none;
+}
+.pay-inner {
+  width: min(100%, 27rem);
+}
+.pay-title {
+  font-size: var(--t-lead);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 0 0 1.5rem;
+}
+.pay-foot {
+  display: flex;
+  gap: 1.25rem;
+  margin: 0;
+  font-size: var(--t-micro);
+}
+.pay-foot a {
+  color: var(--filament);
+}
+
+.pay .stack {
+  display: grid;
+  gap: 1rem;
+}
+.pay .btn.wide {
+  width: 100%;
+}
+.pay .linklike {
+  justify-self: start;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  font: 600 var(--t-small) var(--sans);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+.pay label,
+.pay .label {
+  display: block;
+  font-family: inherit;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: var(--t-small);
+  margin-bottom: 0.4rem;
+}
+.pay input,
+.pay textarea {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 500 var(--t-ui) / 1.3 var(--sans);
+}
+.pay textarea {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  resize: vertical;
+}
+.pay input:focus,
+.pay textarea:focus {
+  border-color: var(--ink);
+  outline: none;
+  box-shadow: 0 0 0 4px rgb(0 88 178 / 0.22);
+}
+.pay .hint {
+  margin: 0.4rem 0 0;
+  font-size: var(--t-micro);
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+/* The connected wallet */
+.wallet {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  font-size: var(--t-small);
+}
+.wallet strong {
+  display: block;
+  font-weight: 600;
+}
+.wallet .hash {
+  color: var(--ink-2);
+}
+
+/* Coins to pay with */
+.coins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.coins legend {
+  font-weight: 600;
+  font-size: var(--t-small);
+  margin-bottom: 0.5rem;
+  padding: 0;
+}
+.coins button {
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 600 var(--t-small) var(--sans);
+  cursor: pointer;
+}
+.coins button[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.coins button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* What this payment does */
+.terms {
+  margin: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.terms > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  font-size: var(--t-small);
+}
+.terms > div + div {
+  border-top: 1px solid var(--rule);
+}
+.terms dt {
+  color: var(--ink-2);
+}
+.terms dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.terms .floor {
+  background: var(--foil-wash);
+}
+.terms .floor dt {
+  color: var(--foil-ink);
+}
+.held {
+  margin: 0;
+  font-size: var(--t-micro);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.pay .code {
+  margin: 0;
+  max-height: 9rem;
+  overflow: auto;
+  font-size: 0.72rem;
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+.pay .problem {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: var(--serial-wash);
+  color: var(--ink);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.pay .problem strong {
+  display: block;
+  margin-bottom: 0.15rem;
+}
+
+/* Progress, then the outcome */
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: var(--t-small);
+  color: var(--filament);
+}
+.steps li::before {
+  content: '';
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  flex: none;
+}
+.steps li.done {
+  color: var(--ink);
+}
+.steps li.done::before {
+  background: var(--settle);
+  border-color: var(--settle);
+}
+.steps li.now {
+  color: var(--ink);
+  font-weight: 600;
+}
+.steps li.now::before {
+  border-color: var(--foil);
+  background: var(--foil);
+  animation: co-pulse 1.4s ease-in-out infinite;
+}
+@keyframes co-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .steps li.now::before {
+    animation: none;
+  }
+}
+
+.outcome {
+  display: grid;
+  gap: 1.1rem;
+}
+.outcome-mark {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: var(--settle-wash);
+  color: var(--settle);
+}
+.outcome-mark svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.outcome-mark.bad {
+  background: var(--serial-wash);
+  color: var(--serial);
+}
+.outcome h3 {
+  margin: 0;
+  font-size: var(--t-h3);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.outcome p {
+  margin: 0;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+
+/* --- Small screens: the order becomes a header ------------------------------------------ */
+
+@media (max-width: 880px) {
+  .checkout {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .order {
+    gap: 0;
+    padding-bottom: 1.75rem;
+  }
+  .order-inner,
+  .powered,
+  .pay-inner {
+    width: 100%;
+    max-width: 32rem;
+    margin: 0 auto;
+  }
+  .merchant {
+    margin-bottom: 1.5rem;
+  }
+  .promise {
+    display: none;
+  }
+  .powered {
+    display: none;
+  }
+  .pay {
+    box-shadow: 0 -1px 0 var(--rule);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    min-height: 60vh;
+  }
+  .pay-foot {
+    max-width: 32rem;
+    width: 100%;
+    margin: 0 auto;
+  }
+}

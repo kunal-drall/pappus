@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payment receipt · Pappus</title>
+  <meta name="description" content="A guarded stablecoin payment on Stellar: what was sent, the floor the network enforced, and what arrived.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/receipt.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="appbar">
+      <a class="wordmark" href="/" aria-label="Pappus home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
+        pappus
+      </a>
+      <span class="appbar-title">Receipt</span>
+      <nav class="topnav" aria-label="Main">
+        <a href="/docs">Docs</a>
+        <a href="/dashboard" class="hide-sm">Console</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content" class="receipt-page">
+    <article class="receipt" id="receipt" aria-live="polite">
+      <p class="receipt-loading">Reading the transaction from Stellar…</p>
+    </article>
+    <p class="receipt-foot">Read live from the Stellar network. Pappus never holds the funds: the sender signs, and the network enforces the floor.</p>
+  </main>
+
+  <script type="module" src="/assets/receipt.js"></script>
+</body>
+</html>
