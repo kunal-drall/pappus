@@ -44,6 +44,13 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 - **Simulated, and labelled so everywhere:** test ARS, PEN and NGNC issued by Pappus, worth nothing; the order book, placed by a Pappus market maker; the bank payout, priced from the real anchor's published fees.
 - **Markets:** switch each corridor between healthy, thin and manipulated, then send up to 500 test USDC and watch the payment settle or be refused on-chain. The dashboard's Simulator tab and `/v1/simulations` do this.
 
+**Rate locks for small businesses** at [app.pappus.dev](https://app.pappus.dev). A business that will pay or be paid in dollars later fixes today's exchange rate for ARS, BRL, MXN or EUR, from 10 minutes to 90 days.
+- **The contract:** `contracts/fx-hedge` is a cash-settled forward. The locked rate is the Reflector FX rate carried to the date plus a spread. The business pays a margin (5 to 50% of the amount) and the pool reserves the same, so the payout is capped at the margin both ways.
+- **Settlement:** at maturity the contract reads the oracle's price for that exact five-minute mark and pays the difference in USDC. Anyone can settle. If the fixing is gone from the oracle's history, both margins go back.
+- **Operator limits:** the operator can withdraw only free liquidity, never reserved liquidity or margins. The oracle and token are fixed at deployment, and there is no upgrade function.
+- **Where:** the app signs with Varial (or any wallet, by pasting a signed XDR). The same flow is at `/v1/hedges`.
+- **Testnet only:** a forward is a regulated derivative, so real money waits for a licensed partner.
+
 | | Status |
 |---|---|
 | Guarded quotes and payment building, corridor monitor | Live on mainnet |
@@ -51,6 +58,7 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 | Pappus Accounts and agent keys | Testnet |
 | CCTP V2 deposits | Testnet |
 | Simulator (test corridors, switchable markets) | Testnet |
+| Rate locks (FX Hedge contract, app.pappus.dev) | Testnet |
 | JavaScript SDK, web component, MCP server, OpenAPI spec, receipts | Live |
 
 ## Run it
@@ -70,7 +78,7 @@ The landing page, quotes, corridors and payment building work right away against
 
 ```sh
 cd contracts
-cargo test                    # 15 fx-guard tests, 19 pq-account tests
+cargo test                    # 15 fx-guard, 15 fx-hedge and 19 pq-account tests
 stellar contract build        # needs stellar-cli 30 or newer (Protocol 30)
 cd ..
 npm run deploy                # creates and funds a testnet relayer in .env, uploads both contracts,
@@ -84,6 +92,11 @@ npm run demo                  # mainnet quote, an on-chain refusal, and the full
 ```sh
 npm run sim:setup             # funds the simulator accounts, issues test ARS/PEN/NGNC, gives the sender
                               # 250 test USDC from the relayer, opens healthy markets; safe to re-run
+```
+
+```sh
+npm run deploy:hedge          # deploys the FX Hedge contract with the relayer as operator, opens the
+                              # ARS/BRL/MXN/EUR markets and funds the pool with 250 test USDC
 ```
 
 The simulator's keys (issuer, market maker, sender, test anchor) are derived from the relayer secret, so there is nothing extra to store. The accounts and setup transactions go into `deployments/testnet.json`.
@@ -103,6 +116,8 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 | | |
 |---|---|
 | FX Guard contract | [`CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y`](https://stellar.expert/explorer/testnet/contract/CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y) |
+| FX Hedge contract (rate locks) | [`CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT`](https://stellar.expert/explorer/testnet/contract/CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT) |
+| A rate lock opened and settled | [open `dc75239d…71be9d`](https://stellar.expert/explorer/testnet/tx/dc75239d3ecd442d7d305464779b9f0a33a36512854ce62024aab1b0fa71be9d) |
 | Pappus Account wasm v2 (sha-256) | `b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211` ([upload](https://stellar.expert/explorer/testnet/tx/b6b5d91d0e81b982ba202cf903366943a119287f7ff9acc1bc9d63162490332b)) |
 | A payment the network refused below the floor | [`5e56bfc0…82b0`](https://stellar.expert/explorer/testnet/tx/5e56bfc0b826a4f56f54c90f8eaa44b9c53b1484cb96bd2725a0da5e072382b0) (`op_under_dest_min`) |
 | Account from the recorded run | [`CA6GWLEQ…5HFXI`](https://stellar.expert/explorer/testnet/contract/CA6GWLEQKBFUTEGI72F6XEUUCQQD2P76ODTVBABTQVFXH46EFGY5HFXI) |
@@ -133,6 +148,8 @@ src/cashout.ts       cash-out through anchors: stellar.toml checks, SEP-10 chall
 src/account.ts       account creation, prepare/sign/submit calls, relayer allowlist, faucet
 src/cctp.ts          CCTP V2 calls and mint completion
 src/simulation.ts    testnet simulator: test assets, scripted order books, guarded remittances
+src/hedge.ts         rate locks: the contract's maths mirrored, quotes, open/settle calls, contract errors mapped
+web/app.html         app.pappus.dev: rate locks for small businesses, with a payoff chart and a wallet
 src/limits.ts        per-client rate limits and the relayer's one-at-a-time lock
 src/db.ts            SQLite (node:sqlite) with migrations; PAPPUS_DATA_DIR or PAPPUS_DB_PATH
 src/webauthn.ts      passkey registration and assertion checks (CBOR, COSE: Ed25519, ES256, RS256)
@@ -144,6 +161,7 @@ src/status.ts        live checks behind /status
 src/console.ts       the console's routes (/console/api/*)
 sdk-python/          Python SDK, standard library only
 contracts/fx-guard   Soroban: market reference bounded by the official rate, hourly medians, jump/spread/age limits, min-out
+contracts/fx-hedge   Soroban: cash-settled FX forwards against Reflector, margins capped both ways, a reserved pool
 contracts/pq-account Soroban custom account: ML-DSA-44 owner, Ed25519 agents with period and per-payment limits, payee lists, revoke_all
 src/grants.ts        approval links: signed agent-key requests and their on-chain status
 ```
@@ -159,6 +177,7 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 - There is no account recovery yet. An owner key lives in one browser unless the user downloads a backup.
 - A workspace has one member; inviting teammates isn't built yet.
 - The simulator's coins, markets and bank payouts are simulated. Only its transactions, floor and reference rate are real.
+- Rate locks run on testnet only. The pool's carry and spread are illustrative, and Reflector's testnet FX feed has four currencies; mainnet adds PEN, COP, NGN, KES and more.
 
 The roadmap is on the landing page (`/#roadmap`).
 
@@ -180,6 +199,8 @@ Environment, all optional for local use:
 | `PAPPUS_PUBLIC_URL` | Origin used in receipt and approval links. Default `https://pappus.dev`. |
 | `PAPPUS_ORIGINS` | Comma-separated origins allowed to sign in to the console. Localhost is always allowed. |
 | `PAPPUS_CANONICAL_HOST` | Redirects page requests on other hosts here, so passkeys stay on one domain. |
+| `PAPPUS_APP_HOST` | Host that serves the rate-lock app at `/`. Default `app.` plus the canonical host. |
+| `PAPPUS_TESTNET_HEDGE` | FX Hedge contract id, if not the one in `deployments/testnet.json`. |
 | `PAPPUS_ACCESS_LOG=0` | Turns off the JSON access log. |
 
 ## Licences

@@ -46,6 +46,7 @@
         <li><a href="#guide-cctp">Bring USDC from Base</a></li>
         <li><a href="#cashouts">Cash out to a bank</a></li>
         <li><a href="#guide-sim">Try a corridor in the simulator</a></li>
+        <li><a href="#guide-hedge">Lock an exchange rate</a></li>
       </ul>
       <p class="toc-heading">Concepts</p>
       <ul>
@@ -64,6 +65,7 @@
         <li><a href="#ref-deposits">CCTP deposits</a></li>
         <li><a href="#ref-cashouts">Cash-outs</a></li>
         <li><a href="#ref-sim">Simulator</a></li>
+        <li><a href="#ref-hedges">Rate locks</a></li>
         <li><a href="#ref-errors">Error codes</a></li>
         <li><a href="#limits">Limits of this release</a></li>
       </ul>
@@ -420,6 +422,32 @@ curl -X POST https://pappus.dev/v1/simulations/remittance \
         <p>The response walks through the quote, the floor, the testnet transaction (settled or refused, with its hash) and, when it settles, a simulated bank payout. The payout uses the fees the real anchor for that corridor publishes. The <a href="/dashboard#simulator">dashboard</a> runs the same calls with buttons.</p>
       </section>
 
+      <section id="guide-hedge">
+        <h2>Lock an exchange rate <span class="status testnet">Testnet</span></h2>
+        <p>A business that will pay a dollar invoice in a month, or be paid in dollars, carries the exchange rate until then. A rate lock fixes it now. It's a cash-settled forward run by the <a href="https://stellar.expert/explorer/testnet/contract/CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT">FX Hedge contract</a>. Nobody exchanges pesos: on the maturity date the contract reads the oracle's rate and pays the difference from the locked rate in USDC. The business still buys or sells its dollars wherever it does today; the lock makes up the difference.</p>
+        <table class="ruled kv">
+          <tbody>
+            <tr><th scope="row">Rate</th><td>Units of the currency per US dollar, from <a href="https://reflector.network">Reflector</a>'s FX oracle. The locked rate is today's rate carried to the maturity date at the pool's yearly carry, plus its spread.</td></tr>
+            <tr><th scope="row">Side</th><td><code>buy_usd</code> for a business that will pay in dollars: a weaker currency pays it. <code>sell_usd</code> for one that will be paid in dollars: a stronger currency pays it.</td></tr>
+            <tr><th scope="row">Margin</th><td><code>capPercent</code> of the amount, 5 to 50, paid into the contract when the lock opens. The pool reserves the same amount. The payout is capped at the margin both ways, so the margin is the most either side can lose.</td></tr>
+            <tr><th scope="row">Settlement</th><td>For <code>buy_usd</code>, <code>amount × (fixing − rate) / fixing</code> USDC; for <code>sell_usd</code>, the reverse. Rounded toward the pool, never toward the business. Anyone can settle once the date has passed.</td></tr>
+            <tr><th scope="row">Fixing</th><td>The oracle's price for the exact five-minute mark of the maturity date. Reflector keeps about 20 hours of history, so settle within 20 hours. After that the contract returns both margins and the lock is <code>voided</code>.</td></tr>
+          </tbody>
+        </table>
+<pre class="code"><span class="c"># what an ARS lock for 1,000 dollars in 30 days costs, and what it pays if the peso moves</span>
+curl -X POST https://pappus.dev/v1/hedges/quote -H 'content-type: application/json' \
+  -d '{"currency":"ARS","side":"buy_usd","amount":"1000","tenor":"30d","capPercent":"20"}'
+
+<span class="c"># the same terms with the business's account: an unsigned transaction to sign in its wallet</span>
+curl -X POST https://pappus.dev/v1/hedges -H 'content-type: application/json' \
+  -d '{"currency":"ARS","side":"buy_usd","amount":"1000","tenor":"30d","capPercent":"20","account":"G…"}'
+
+<span class="c"># after it matures: build the settlement, sign it and send it like any other transaction</span>
+curl -X POST https://pappus.dev/v1/hedges/hg_12/settle -H 'content-type: application/json' -d '{"account":"G…"}'</pre>
+        <p>A signed transaction goes to <code>POST /v1/transactions</code>. The open transaction carries a limit: the locked rate plus <code>maxSlippagePercent</code> (0.5% unless set), so if the oracle moves between quote and signature the contract refuses it with <code>RATE_MOVED</code> instead of locking a worse rate. <a href="https://app.pappus.dev">app.pappus.dev</a> runs the same calls with a wallet.</p>
+        <p>Rate locks are a derivative. On testnet they use test USDC and the carry and spread are illustrative, set by Pappus as the pool's operator. Pappus will offer them with real money only through a licensed partner, so there is no mainnet contract.</p>
+      </section>
+
       <section id="guard">
         <h2>How the guard sets a floor</h2>
         <p>For each pair the guard reads two kinds of price from <a href="https://reflector.network">Reflector</a> oracles on Stellar. <strong>Market prices</strong> are what the coins trade at: Reflector's exchange feed, and for coins traded on the Stellar exchange, the median of its last hour of prices there. The <strong>official rate</strong> is the exchange rate between the currencies the coins track. The reference is the market price, kept honest by the official rate:</p>
@@ -611,6 +639,22 @@ curl -X POST https://pappus.dev/v1/simulations/remittance \
         <p><code>{"corridor":"PEN","amount":"50"}</code>, up to 500 USDC. Returns <code>quote</code>, <code>payment</code> (<code>outcome</code> settled, refused or not_sent; <code>hash</code>, <code>destMin</code>, <code>delivered</code>, <code>resultCodes</code>) and <code>payout</code> (marked <code>"simulated": true</code>, or null when nothing was delivered). 60 per client per hour.</p>
       </section>
 
+      <section id="ref-hedges" class="ref">
+        <h2>Rate locks <span class="status testnet">Testnet</span></h2>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/hedges/markets</h3>
+        <p>The settlement asset, the oracle, the pool (<code>available</code> to back new locks, <code>reserved</code> against open ones, and <code>collateral</code>: business margins held), the limits (tenors from <code>10m</code> to <code>90d</code>, <code>capPercent</code> 5 to 50, <code>settleWithinHours</code>), and each currency's terms: <code>carryPercent</code>, <code>spreadPercent</code>, <code>minAmount</code>, <code>maxAmount</code>, today's <code>spot</code> and the locked rate for 1 week, 1 month and 3 months on each side.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/hedges/quote</h3>
+        <p><code>currency</code> (<code>ARS</code>, <code>BRL</code>, <code>MXN</code> or <code>EUR</code> on testnet), <code>side</code>, <code>amount</code> in dollars, <code>tenor</code> (a number then <code>m</code>, <code>h</code> or <code>d</code>) and <code>capPercent</code>. Returns <code>spot</code>, <code>forward</code>, the locked <code>rate</code>, <code>margin</code>, <code>maxPayout</code>, <code>maturesAt</code>, <code>settleBy</code> and <code>scenarios</code>: the payout if the rate is 5, 10 or 20% higher or lower on the day. Rates are decimal strings with up to 14 places. 1,200 per client per hour.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/hedges</h3>
+        <p>The quote's fields plus <code>account</code> (a G address holding the margin in USDC) and optional <code>maxSlippagePercent</code> (0 to 3). Returns the quote, the <code>limit</code> written into the call, and an unsigned <code>xdr</code> for the account to sign. 300 per client per hour.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/hedges?account=</h3>
+        <p>The account's rate locks, newest first, up to 50. Each has <code>id</code>, the terms, <code>status</code> (<code>open</code>, <code>matured</code>, <code>settled</code> or <code>voided</code>), and once closed <code>fixing</code>, <code>payout</code> and <code>received</code> (margin plus payout). An open lock has <code>mark</code>: what it would settle for at today's rate.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/hedges/:id</h3>
+        <p>One rate lock, as in the list. The id is <code>hg_12</code> or <code>12</code>.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/hedges/:id/settle</h3>
+        <p><code>{"account":"G…"}</code>, any funded account: it pays the fee, and the contract pays the owner either way. Returns an unsigned <code>xdr</code>. 300 per client per hour.</p>
+      </section>
+
       <section id="ref-errors" class="ref">
         <h2>Error codes</h2>
         <table class="ruled params">
@@ -663,6 +707,12 @@ curl -X POST https://pappus.dev/v1/simulations/remittance \
             <tr><td><code>UNKNOWN_PASSKEY</code>, <code>PASSKEY_EXISTS</code>, <code>TOO_MANY_PASSKEYS</code>, <code>LAST_PASSKEY</code></td><td>From the console: the passkey isn't registered, is already registered, there are already 10, or it's the only one left and can't be removed.</td></tr>
             <tr><td><code>INVALID_RECOVERY_CODE</code>, <code>INVALID_NAME</code>, <code>CONFIRMATION_REQUIRED</code></td><td>From the console: a recovery code that doesn't match, an empty or over-long name, or a workspace deletion without its exact name typed.</td></tr>
             <tr><td><code>FORBIDDEN_ORIGIN</code></td><td>A console request from another site (403). Console requests without a JSON body get <code>INVALID_JSON</code> (415).</td></tr>
+            <tr><td><code>HEDGE_UNAVAILABLE</code></td><td>Rate locks run on testnet, and this server has no FX Hedge contract configured (503). On mainnet they answer <code>TESTNET_ONLY</code>.</td></tr>
+            <tr><td><code>UNSUPPORTED_CURRENCY</code>, <code>MARKET_CLOSED</code></td><td>No rate lock market for that currency (the message lists the ones there are), or its operator has paused it.</td></tr>
+            <tr><td><code>INVALID_SIDE</code>, <code>INVALID_TENOR</code>, <code>INVALID_CAP</code></td><td>Rate lock terms: <code>side</code> isn't <code>buy_usd</code> or <code>sell_usd</code>, the tenor isn't 10 minutes to 90 days written like <code>30d</code>, or <code>capPercent</code> isn't 5 to 50. <code>maxSlippagePercent</code> over 3 is <code>TOLERANCE_TOO_HIGH</code>.</td></tr>
+            <tr><td><code>PRICE_STALE</code>, <code>RATE_MOVED</code></td><td>The oracle's latest rate is older than 15 minutes, so no lock opens (503); or the rate moved past your limit between the quote and the signature (409). Quote again.</td></tr>
+            <tr><td><code>POOL_EXHAUSTED</code></td><td>The pool doesn't have enough free USDC to match the margin (409). Try a smaller amount or a lower <code>capPercent</code>.</td></tr>
+            <tr><td><code>HEDGE_NOT_FOUND</code>, <code>HEDGE_CLOSED</code>, <code>HEDGE_NOT_MATURED</code>, <code>FIXING_PENDING</code></td><td>No such rate lock (404); it's already settled or voided (409); its date hasn't come (409); or the oracle hasn't published the price for that five-minute mark yet: try again in a few minutes (409).</td></tr>
             <tr><td><code>UPSTREAM_UNAVAILABLE</code></td><td>A Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) didn’t answer in time (502, with <code>Retry-After</code>). Nothing on our side broke; send the same request again. Resending a signed transaction is safe, since Stellar applies it at most once.</td></tr>
             <tr><td><code>INTERNAL</code></td><td>A bug on our side (500). Quote the <code>requestId</code> when you report it.</td></tr>
           </tbody>
@@ -676,6 +726,7 @@ curl -X POST https://pappus.dev/v1/simulations/remittance \
           <li>ARS is priced at its Stellar exchange median within a band around the official rate. PEN and NGNC have only the official rate, because no oracle prices those tokens yet, so their floor is only as good as that one feed.</li>
           <li>Routes come from the Stellar exchange (order books and liquidity pools via path finding). Soroban exchanges are not routed yet.</li>
           <li>Cash-out runs end to end on testnet against Stellar's test anchor. On mainnet, Anclap and Link check identity on their own pages; their limits and compliance checks apply, and Pappus hasn't completed a mainnet withdrawal with them yet.</li>
+          <li>Rate locks run on testnet only, with test USDC and a pool Pappus funds. The FX Hedge contract can't be upgraded, and its operator can withdraw only USDC that no open lock reserves.</li>
           <li>An owner key lives in one browser unless backed up; recovery is not built yet.</li>
           <li>A workspace has one member. Inviting teammates is not built yet.</li>
         </ul>

@@ -16,7 +16,7 @@ Rules an integration must follow:
 
 ## Docs
 
-- [Guides and reference](https://pappus.dev/docs): quotes, payments, accounts, deposits, simulator, error codes
+- [Guides and reference](https://pappus.dev/docs): quotes, payments, accounts, deposits, simulator, rate locks, error codes
 - [How the guard sets a floor](https://pappus.dev/docs#guard): market reference bounded by the official rate, hourly medians, jump and spread limits
 - [API keys and modes](https://pappus.dev/docs#auth): secret keys for servers, publishable keys for web pages, test and live
 - [Receive webhooks](https://pappus.dev/docs#webhooks): event types, signatures and retries
@@ -48,4 +48,5 @@ Rules an integration must follow:
 - [Corridors](https://pappus.dev/docs#ref-corridors): ARS (Anclap), PEN (Anclap) and NGN (Link) cash-out terms and the size that converts safely now
 - [Payment links](https://pappus.dev/docs#guide-links): `POST /v1/payment_links` (secret key) with label, amount, currency, destination -> a hosted checkout at `url` (/pay/{id}); the price is each payment's floor; payments send payment.succeeded with paymentLink set. The checkout signs with Varial (formerly Freighter), MetaMask on mainnet (SEP-43 via @metamask/connect-stellar), or any wallet by pasting a signed XDR
 - [Cash out to a bank](https://pappus.dev/docs#cashouts): `POST /v1/cashouts/challenge` -> wallet signs -> `POST /v1/cashouts` returns the anchor's page (SEP-24) -> on `awaiting_payment`, `POST /v1/cashouts/{id}/transaction` builds the payment with the anchor's memo. Webhooks: cashout.awaiting_payment, cashout.completed, cashout.failed
+- [Rate locks](https://pappus.dev/docs#guide-hedge): testnet cash-settled FX forwards for small businesses (ARS, BRL, MXN, EUR; 10m to 90d). `POST /v1/hedges/quote` `{"currency":"ARS","side":"buy_usd","amount":"1000","tenor":"30d","capPercent":"20"}` -> locked rate, margin, payout scenarios; `POST /v1/hedges` with `account` -> unsigned XDR; `GET /v1/hedges?account=`; `POST /v1/hedges/{id}/settle` after maturity. App at https://app.pappus.dev
 - [Account contract](https://pappus.dev/docs#account): ML-DSA-44 owner, agent keys limited per token and period
