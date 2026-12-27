@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pappus"
+version = "0.1.0"
+description = "Official Python SDK for Pappus: stablecoin payments on Stellar behind an on-chain oracle price guard."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+keywords = ["pappus", "stellar", "stablecoin", "usdc", "payments", "remittance", "sdk"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+# Only for signing with a secret key, as the README shows; the SDK never imports it.
+stellar = ["stellar-sdk"]
+
+[project.urls]
+Homepage = "https://pappus.dev"
+Documentation = "https://pappus.dev/docs"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pappus = ["py.typed"]
