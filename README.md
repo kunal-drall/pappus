@@ -1,0 +1,187 @@
+# Pappus
+
+One API for stablecoin products on Stellar: quotes and payments with an on-chain price floor, accounts that AI agents can spend from within limits, and USDC from other chains through Circle CCTP V2.
+
+The site is designed for **pappus.dev**. It has a landing page, a developer console, docs, and status, security and privacy pages, and the Node server serves them all with the API.
+
+## What it does
+
+**Guarded conversions.** Pappus prices a conversion at what the coins trade at, from Reflector oracles on Stellar (for Stellar-traded coins, the median of the last hour on the Stellar exchange). It holds that price to a band around the official exchange rate, and refuses if the sources are stale, disagree, or the market is jumping. It then writes the floor (reference less your tolerance) into the payment as `destMin`. If the market can't pay the floor, the network rejects the payment and nothing is exchanged.
+
+**Corridors.** The supported coins are USDC, EURC, Argentine peso (ARS, from Anclap), Peruvian sol (PEN, from Anclap) and Nigerian naira (NGNC, from Link). For each local currency, Pappus measures live how much USDC converts at or above the floor on the Stellar exchange. It also shows which licensed anchor pays out to banks, and at what fee.
+
+**Post-quantum accounts with capped agent keys.** A Pappus Account is a Soroban smart account.
+- **Owner key:** ML-DSA-44 (FIPS 204), verified on-chain with Protocol 30's `ml_dsa_44_verify`. The key is created and kept in the user's browser.
+- **Agent keys:** Ed25519 keys that can only `transfer` named tokens out of the account itself, up to a limit per period and an optional cap per payment, to an optional list of up to 8 payees, until they expire. An agent can remove itself; `revoke_all` (or rotating the owner) switches every agent off at once.
+- **Approval links:** an agent asks for its own key with `POST /v1/grants` and sends the owner the link. The owner reviews it at `/approve`, can tighten the limits, and signs in the browser; the agent polls `GET /v1/grants/:id`.
+- **Fees:** the relayer pays network fees but has no authority over funds.
+
+**CCTP V2 deposits.** Pappus builds the approve and `depositForBurnWithHook` calls on Ethereum, Base or Arc. It then completes the mint on Stellar, including straight into a Pappus Account.
+
+**Integrator fees.** Any quote or payment can carry `feeBps`, paid to the integrator in the same transaction.
+
+**Built to integrate.**
+- **Quote ids:** an `ok` quote returns an `id` that locks its floor for 60 seconds; pass it as `quoteId` to build the payment. The id is HMAC-signed and needs no storage.
+- **Safe retries:** every POST honours an `Idempotency-Key` (24 hours), every response carries an `x-request-id`, and errors have stable codes, a request id and a docs link.
+- **Readable outcomes:** refusals tell you why (`maxSafe` says how much would clear the floor). `GET /v1/transactions/:hash` reads the payment back: sent, floor, delivered, or why it was refused. A shareable receipt page lives at `/t/:hash`.
+- **Clients:**
+  - A dependency-free JavaScript and TypeScript SDK (`sdk/`, served at `/sdk/v1/index.js`), whose `pay()` quotes, builds, signs, submits and waits.
+  - A `<pappus-pay>` web component (`/widget/v1.js`, guide at `/widget`): checkout in one tag, with Varial, MetaMask (mainnet), a SEP-7 fallback or your own signer.
+  - A dependency-free Python SDK (`sdk-python/`, package `pappus`, Python 3.9+) with the same resources, `pay()` and webhook verification.
+  - A remote MCP server at `/mcp` for AI assistants.
+
+**A console for developers.** Sign in at `/dashboard` with a passkey: no password, no email.
+- **API keys:** secret (`sk_test_`, `sk_live_`) and publishable (`pk_`) keys, stored as hashes, with roll and revoke. A test key means testnet and a live key mainnet.
+- **Logs:** every request a key makes, with its body and response, for 14 days, plus a 14-day usage chart.
+- **Payments:** each payment a key builds is followed until it settles, fails or expires, even when the payer's wallet submits it directly. Also at `GET /v1/payments`.
+- **Webhooks:** signed (HMAC-SHA256, Stripe-style `t=…,v1=…`), retried 8 times over a day and a half, with secret rotation, test events, delivery history and SSRF protection. Events are also at `GET /v1/events`.
+- **Recovery:** a one-time recovery code, extra passkeys, and workspace deletion.
+  - An OpenAPI 3.1 spec at `/openapi.json`, checked against the live routes by the test suite.
+  - `llms.txt` for coding assistants.
+
+**Simulator.** The Argentina, Peru and Nigeria corridors, rebuilt on testnet so anyone can try them without real money.
+- **Real:** the reference rate (Reflector FX on mainnet), the guard's floor, and the Stellar testnet transactions.
+- **Simulated, and labelled so everywhere:** test ARS, PEN and NGNC issued by Pappus, worth nothing; the order book, placed by a Pappus market maker; the bank payout, priced from the real anchor's published fees.
+- **Markets:** switch each corridor between healthy, thin and manipulated, then send up to 500 test USDC and watch the payment settle or be refused on-chain. The dashboard's Simulator tab and `/v1/simulations` do this.
+
+| | Status |
+|---|---|
+| Guarded quotes and payment building, corridor monitor | Live on mainnet |
+| FX Guard contract (reference computed on-chain) | Testnet |
+| Pappus Accounts and agent keys | Testnet |
+| CCTP V2 deposits | Testnet |
+| Simulator (test corridors, switchable markets) | Testnet |
+| JavaScript SDK, web component, MCP server, OpenAPI spec, receipts | Live |
+
+## Run it
+
+Requires Node 22.18 or newer (TypeScript runs directly, with no build step).
+
+```sh
+npm install
+npm test          # guard maths, CCTP encoding, quotes, simulator maths, rate limits, HTTP, static serving
+npm run typecheck
+npm start         # http://localhost:8787: landing, /dashboard, /docs, /v1
+```
+
+The landing page, quotes, corridors and payment building work right away against mainnet and testnet. Accounts, the faucet and CCTP relaying also need a testnet relayer key, as described in the next section.
+
+### Contracts and your own testnet deployment
+
+```sh
+cd contracts
+cargo test                    # 15 fx-guard tests, 19 pq-account tests
+stellar contract build        # needs stellar-cli 30 or newer (Protocol 30)
+cd ..
+npm run deploy                # creates and funds a testnet relayer in .env, uploads both contracts,
+                              # creates the guard and its pairs, writes deployments/testnet.json
+npm run demo -- --fund-relayer   # once: gives the relayer test USDC for the faucet
+npm run demo                  # mainnet quote, an on-chain refusal, and the full account lifecycle
+```
+
+`npm run demo` writes what it did to `deployments/testnet-demo.json`. The landing page's "Check it on Stellar" section reads that file.
+
+```sh
+npm run sim:setup             # funds the simulator accounts, issues test ARS/PEN/NGNC, gives the sender
+                              # 250 test USDC from the relayer, opens healthy markets; safe to re-run
+```
+
+The simulator's keys (issuer, market maker, sender, test anchor) are derived from the relayer secret, so there is nothing extra to store. The accounts and setup transactions go into `deployments/testnet.json`.
+
+### Deploy
+
+The server is one Node process with no build step and no database. On [Railway](https://railway.com):
+
+- Start command `node src/server.ts`, healthcheck `/health`. `.node-version` pins Node 22.
+- Variables: `PAPPUS_RELAYER_SECRET` and `PAPPUS_TRUST_PROXY=1`. Set the secret from `.env` without printing it: `node -e "…" | railway variable set PAPPUS_RELAYER_SECRET --stdin`.
+- `railway up` uploads the folder. `.railwayignore` keeps `.env` out and `deployments/` in.
+
+Endpoints that spend the relayer's testnet funds are limited per client per hour and submitted one at a time: account creation 10, faucet 5, account calls 120, CCTP completion 30, simulator market changes 40, simulator remittances 60.
+
+## Deployed on testnet
+
+| | |
+|---|---|
+| FX Guard contract | [`CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y`](https://stellar.expert/explorer/testnet/contract/CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y) |
+| Pappus Account wasm v2 (sha-256) | `b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211` ([upload](https://stellar.expert/explorer/testnet/tx/b6b5d91d0e81b982ba202cf903366943a119287f7ff9acc1bc9d63162490332b)) |
+| A payment the network refused below the floor | [`5e56bfc0…82b0`](https://stellar.expert/explorer/testnet/tx/5e56bfc0b826a4f56f54c90f8eaa44b9c53b1484cb96bd2725a0da5e072382b0) (`op_under_dest_min`) |
+| Account from the recorded run | [`CA6GWLEQ…5HFXI`](https://stellar.expert/explorer/testnet/contract/CA6GWLEQKBFUTEGI72F6XEUUCQQD2P76ODTVBABTQVFXH46EFGY5HFXI) |
+| Owner authorization signed with ML-DSA-44 (adds the agent) | [`c956a0f8…c944`](https://stellar.expert/explorer/testnet/tx/c956a0f861a1d55b1cc3baa835c35c9deba5e83443d77f52c10cf878930dc944) |
+| Owner revokes every agent at once | [`12f4eba6…e88d`](https://stellar.expert/explorer/testnet/tx/12f4eba6cb1a46f67e7598903cf980cf6cd52c5487d75f04cafe6a5d86c9e88d) |
+
+| Simulator test-asset issuer (home domain pappus.dev) | [`GB3YACMM…UV72`](https://stellar.expert/explorer/testnet/account/GB3YACMMNOG3BSSJAMHBKRHVNBOJG3NF443RZPSIODWEIKUDOAZJUV72) |
+
+Every transaction is listed in `deployments/testnet.json` and `deployments/testnet-demo.json`.
+
+## How it fits together
+
+```
+web/                 landing, dashboard, docs (plain HTML, CSS, ES modules; no build)
+src/server.ts        HTTP API, idempotency, request ids, static files
+src/quote.ts         quotes: routes from Horizon path finding, scored against the reference
+src/tokens.ts        HMAC-signed stateless tokens: firm quote ids
+src/mcp.ts           remote MCP server (Streamable HTTP): quotes, payments, payment links, cash-outs
+sdk/                 JavaScript/TypeScript SDK, no dependencies; served at /sdk/v1/
+web/widget/v1.js     <pappus-pay> web component (Shadow DOM, no dependencies)
+web/openapi.json     OpenAPI 3.1 spec; test/openapi.test.ts keeps it in step with the routes
+src/oracle.ts        Reflector reads; uses the guard contract when deployed, else the same rules off-chain
+src/guard.ts         the guard's maths, mirrored from the contract and tested against its vectors
+src/payments.ts      guarded path payments, submission with readable failure hints, payment read-back
+src/corridors.ts     safe-size probes and anchor SEP-24 terms per local currency
+src/links.ts         payment links: a price, a hosted checkout at /pay/{id}, payments sized so the floor covers the price
+src/cashout.ts       cash-out through anchors: stellar.toml checks, SEP-10 challenges, SEP-24 withdrawals, the payment with the anchor's memo
+src/account.ts       account creation, prepare/sign/submit calls, relayer allowlist, faucet
+src/cctp.ts          CCTP V2 calls and mint completion
+src/simulation.ts    testnet simulator: test assets, scripted order books, guarded remittances
+src/limits.ts        per-client rate limits and the relayer's one-at-a-time lock
+src/db.ts            SQLite (node:sqlite) with migrations; PAPPUS_DATA_DIR or PAPPUS_DB_PATH
+src/webauthn.ts      passkey registration and assertion checks (CBOR, COSE: Ed25519, ES256, RS256)
+src/identity.ts      console sign-up, sign-in, sessions, recovery codes, passkey management
+src/apikeys.ts       API keys: create, roll, revoke, authenticate
+src/ledger.ts        request log, usage, payment tracking and settlement watchers
+src/webhooks.ts      events, signed deliveries with retries, SSRF-safe sending, sealed secrets
+src/status.ts        live checks behind /status
+src/console.ts       the console's routes (/console/api/*)
+sdk-python/          Python SDK, standard library only
+contracts/fx-guard   Soroban: market reference bounded by the official rate, hourly medians, jump/spread/age limits, min-out
+contracts/pq-account Soroban custom account: ML-DSA-44 owner, Ed25519 agents with period and per-payment limits, payee lists, revoke_all
+src/grants.ts        approval links: signed agent-key requests and their on-chain status
+```
+
+**Security model for accounts.** The server never signs a transaction a client built. For each call it rebuilds the transaction from an allowlist: a token `transfer` from the account itself, or the account's own `add_agent`, `remove_agent` and `rotate_owner`. It attaches exactly one authorization, the account's, with no nested calls. Owner secret keys never reach the server. The dashboard can seal the key in the browser with a passphrase (PBKDF2, then AES-GCM).
+
+## Limits of this release
+
+- The contracts are not audited. Accounts and the on-chain guard run on testnet only.
+- ARS is priced at its hourly Stellar exchange median, held to a band around the official rate. PEN and NGNC have one price source, the official rate, because no oracle prices those tokens yet.
+- Routing covers the Stellar exchange (order books and AMM pools through Horizon path finding), not Soroban exchanges.
+- Cash-out runs end to end on testnet against Stellar's test anchor. Mainnet anchors (Anclap, Link) are wired in, but no mainnet withdrawal has been completed through Pappus yet.
+- There is no account recovery yet. An owner key lives in one browser unless the user downloads a backup.
+- A workspace has one member; inviting teammates isn't built yet.
+- The simulator's coins, markets and bank payouts are simulated. Only its transactions, floor and reference rate are real.
+
+The roadmap is on the landing page (`/#roadmap`).
+
+## Running it
+
+```
+npm install
+npm test              # node:test, no network
+npm start             # API, console and site on PORT (default 8787)
+```
+
+Environment, all optional for local use:
+
+| Variable | What it does |
+| --- | --- |
+| `PAPPUS_RELAYER_SECRET` | Testnet account that pays fees for accounts, the faucet and the simulator. Also the default root for derived secrets. |
+| `PAPPUS_DATA_DIR`, `PAPPUS_DB_PATH` | Where the SQLite database lives. Default `data/pappus.db`; on Railway, a volume at `/data`. |
+| `PAPPUS_DATA_KEY` | Key that seals webhook secrets at rest. Defaults to one derived from the relayer secret. |
+| `PAPPUS_PUBLIC_URL` | Origin used in receipt and approval links. Default `https://pappus.dev`. |
+| `PAPPUS_ORIGINS` | Comma-separated origins allowed to sign in to the console. Localhost is always allowed. |
+| `PAPPUS_CANONICAL_HOST` | Redirects page requests on other hosts here, so passkeys stay on one domain. |
+| `PAPPUS_ACCESS_LOG=0` | Turns off the JSON access log. |
+
+## Licences
+
+The fonts are Schibsted Grotesk and Spline Sans Mono, used under the SIL Open Font License. Their licence files are in `web/assets/fonts/`.
