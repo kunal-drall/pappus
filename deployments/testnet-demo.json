@@ -1,0 +1,65 @@
+{
+  "network": "testnet",
+  "ranAt": "2026-12-26T17:04:11.272Z",
+  "mainnetQuote": {
+    "verdict": "ok",
+    "reference": "0.93586546269273",
+    "minOut": "931.1861353",
+    "best": {
+      "venue": "stellar-dex (direct)",
+      "amountOut": "936.4468108",
+      "rate": "0.93644681080000",
+      "deviationBps": 6,
+      "safe": true,
+      "path": []
+    },
+    "at": "2026-12-26T17:04:13.978Z"
+  },
+  "guardRefusal": {
+    "tx": "0240aae435c63f8990b9f44fa6ef813e56b9c69e3ad67fb12bddf51da49138e0",
+    "resultCodes": {
+      "transaction": "tx_failed",
+      "operations": [
+        "op_under_dest_min"
+      ]
+    },
+    "floor": "9.3007112"
+  },
+  "account": {
+    "address": "CA6GWLEQKBFUTEGI72F6XEUUCQQD2P76ODTVBABTQVFXH46EFGY5HFXI",
+    "version": 2,
+    "created": "e513d0f8d4b77fe4b0bdf09d1bdb919565ecb82fdc489c0a3d1f3f2b6ac126fe",
+    "faucet": "86dae5b6d6d37da124ade5e8a88885e54b6d2816a06dd6e25e74e2ba817416e0",
+    "policy": {
+      "token": "USDC",
+      "perPeriod": "10",
+      "perTx": "5",
+      "periodHours": 24,
+      "recipients": 1,
+      "expiresInDays": 7
+    },
+    "addAgent": "c956a0f861a1d55b1cc3baa835c35c9deba5e83443d77f52c10cf878930dc944",
+    "agentSpend4": "991d34de10f8d019ac895c7e18ca064d5492deda44c10bc547c8756d06afa535",
+    "agentSpend5": "098937d9d5ec27defe1e0083f6509f9a17d2cb69b9784202faafadef258118df",
+    "agentOverLimit": "LIMIT_EXCEEDED",
+    "agentOverPerTx": "PER_TX_LIMIT_EXCEEDED",
+    "agentWrongRecipient": "RECIPIENT_NOT_ALLOWED",
+    "agentWrongToken": "TOKEN_NOT_ALLOWED",
+    "ownerSpend3": "28e5e7abf5f10e758d8789dc008e539e0c3e1f30078ddd368d244a6012c0e3e7",
+    "addSecondAgent": "b8a394da3938e0b9f278484664eae4acbcb33b8fa3fab6c2fee9865ecc7ba713",
+    "agentRemovesOther": "NOT_ALLOWED",
+    "agentRemovesItself": "b3ba7df66ed03b15c2abdcdd23e6a78942d360aec7c3236bff90d0f166923f84",
+    "removedAgentPays": "UNKNOWN_AGENT",
+    "revokeAll": "12f4eba6cb1a46f67e7598903cf980cf6cd52c5487d75f04cafe6a5d86c9e88d",
+    "removeAgent": "12f4eba6cb1a46f67e7598903cf980cf6cd52c5487d75f04cafe6a5d86c9e88d",
+    "revokedAgent": "AGENT_REVOKED",
+    "finalBalances": {
+      "XLM": "5.0000000",
+      "EURC": "0.0000000",
+      "ARS": "0.0000000",
+      "USDC": "13.0000000",
+      "NGNC": "0.0000000",
+      "PEN": "0.0000000"
+    }
+  }
+}
