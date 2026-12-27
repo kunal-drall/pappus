@@ -1,0 +1,562 @@
+/* Rate locks (app.pappus.dev). The page is quiet paper; the one loud thing is the night
+   panel with the payoff line: what comes back at any rate on the day. */
+
+.hedge-page {
+  background: var(--ground);
+}
+.topbar .app-name {
+  margin-left: -1.25rem;
+  padding-left: 1rem;
+  border-left: 1px solid var(--rule);
+  color: var(--ink-2);
+  font-size: var(--t-ui);
+  letter-spacing: -0.01em;
+}
+.status.test-mode {
+  color: var(--amber-ink);
+  background: var(--amber-wash);
+}
+.account {
+  margin-left: auto;
+}
+.acct {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: var(--t-small);
+}
+
+.linklike {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--t-small);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.hint {
+  margin-top: 0.5rem;
+  font-size: var(--t-small);
+  color: var(--ink-2);
+}
+.night .hint {
+  color: var(--on-ink-2);
+}
+.night .hint a {
+  color: var(--on-ink);
+}
+.problem {
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--serial-wash);
+  color: var(--serial);
+  font-size: var(--t-small);
+}
+.problem .hint {
+  color: var(--ink);
+}
+.night .problem {
+  background: rgb(186 37 37 / 0.16);
+  color: #ffb4ad;
+}
+.night .problem .hint {
+  color: var(--on-ink-2);
+}
+.btn.wide {
+  width: 100%;
+}
+
+/* --- Intro -------------------------------------------------------------------------- */
+
+#lock:focus {
+  outline: none;
+}
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 1.25rem clamp(2rem, 5vw, 5rem);
+  align-items: end;
+  padding-top: clamp(2rem, 6vh, 4rem);
+  padding-bottom: clamp(1.75rem, 4.5vh, 3rem);
+}
+.intro h1 {
+  max-width: 19ch;
+  font-size: clamp(2.2rem, 1.3rem + 2.6vw, 3.6rem);
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+.intro .lead {
+  max-width: 48ch;
+  font-size: var(--t-body);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+/* --- The desk: terms on the left, the payoff on the right ---------------------------- */
+
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: clamp(1.5rem, 3vw, 3rem);
+  align-items: start;
+}
+.terms-form {
+  display: grid;
+  gap: 1.75rem;
+}
+.choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.choice legend,
+.field > label {
+  display: block;
+  margin-bottom: 0.6rem;
+  font-size: var(--t-small);
+  font-weight: 600;
+}
+.legend-note {
+  font-weight: 400;
+  color: var(--ink-2);
+  margin-left: 0.4rem;
+}
+.choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.side {
+  display: grid;
+  gap: 0.6rem;
+}
+.side label span {
+  display: block;
+  padding: 0.95rem 1.1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.45;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.side label strong {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: var(--ink);
+  font-size: var(--t-ui);
+  font-weight: 600;
+}
+.side label span span {
+  display: inline;
+  padding: 0;
+  border: 0;
+}
+.side input:checked + span {
+  border-color: var(--ink);
+  background: var(--shade);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.side label:hover span {
+  border-color: var(--filament);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.chips legend {
+  width: 100%;
+}
+#currencies label {
+  flex: 1 1 0;
+  min-width: 5.5rem;
+}
+#currencies label > span {
+  width: 100%;
+  border-radius: var(--radius-sm);
+}
+.chips label > span {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: var(--t-small);
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+.chips label small {
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: var(--ink-2);
+}
+.chips label:hover > span {
+  border-color: var(--ink);
+}
+.chips input:checked + span {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--sheet);
+}
+.chips input:checked + span small {
+  color: var(--on-ink-2);
+}
+.choice input:focus-visible + span {
+  outline: 2px solid var(--foil);
+  outline-offset: 2px;
+}
+
+.amount-input {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 0.2rem;
+  max-width: 22rem;
+}
+.amount-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: 500 clamp(2rem, 1.5rem + 1.6vw, 2.75rem) / 1.1 var(--sans);
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+.amount-input input:focus {
+  outline: none;
+}
+.amount-input:focus-within {
+  border-bottom-color: var(--foil);
+}
+.amount-input span {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+/* --- The night panel ---------------------------------------------------------------- */
+
+.payoff {
+  position: sticky;
+  top: 88px;
+  padding: clamp(1.5rem, 3vw, 2.25rem);
+  border-radius: var(--radius-lg);
+  background: var(--ink-deep);
+  color: var(--on-ink);
+}
+.quote {
+  transition: opacity 0.2s;
+}
+.quote.stale {
+  opacity: 0.55;
+}
+.quote-label {
+  color: var(--on-ink-2);
+  font-size: var(--t-small);
+}
+.quote-rate {
+  margin-top: 0.35rem;
+  max-width: none;
+  line-height: 1;
+}
+.quote-rate .num {
+  font-size: clamp(2.6rem, 1.8rem + 2.6vw, 4rem);
+  font-weight: 500;
+  letter-spacing: -0.05em;
+}
+.quote-rate .unit {
+  display: inline-block;
+  margin-left: 0.35rem;
+  color: var(--on-ink-2);
+  font-size: var(--t-ui);
+}
+.quote-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0 0;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--night-line);
+}
+.quote-facts dt {
+  color: var(--on-ink-2);
+  font-size: var(--t-micro);
+}
+.quote-facts dd {
+  margin: 0.2rem 0 0;
+  font-weight: 500;
+}
+
+.chart {
+  margin: 1.5rem 0 0;
+}
+.chart svg {
+  display: block;
+  width: 100%;
+  height: clamp(210px, 28vw, 280px);
+  touch-action: none;
+  cursor: crosshair;
+}
+.chart .grid {
+  stroke: var(--night-line);
+  stroke-width: 1;
+}
+.chart .grid.even {
+  stroke: #3a4552;
+  stroke-dasharray: 3 4;
+}
+.chart .ylab,
+.chart .xlab,
+.chart .mlab {
+  fill: var(--on-ink-2);
+  font: 11px var(--mono);
+}
+.chart .mlab {
+  fill: var(--on-ink);
+}
+.chart .mlab.spot {
+  fill: var(--on-ink-2);
+}
+.chart .area {
+  fill: rgb(43 116 200 / 0.16);
+}
+.chart .curve {
+  fill: none;
+  stroke: var(--foil-soft);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.chart .mark {
+  stroke-width: 1;
+}
+.chart .mark.locked {
+  stroke: var(--on-ink);
+}
+.chart .mark.spot {
+  stroke: var(--on-ink-2);
+  stroke-dasharray: 2 3;
+}
+.chart .probe {
+  stroke: rgb(244 247 250 / 0.25);
+}
+.chart .dot {
+  fill: var(--on-ink);
+  stroke: var(--foil-night);
+  stroke-width: 3;
+}
+.readout {
+  min-height: 3.2em;
+  margin-top: 0.75rem;
+  color: var(--on-ink-2);
+  font-size: var(--t-small);
+  line-height: 1.55;
+}
+.readout strong {
+  color: var(--on-ink);
+  font-weight: 600;
+}
+.readout .gain {
+  color: #5fd3b8;
+}
+.readout .loss {
+  color: #ff9d94;
+}
+.scrub {
+  margin-top: 0.75rem;
+}
+.scrub label {
+  display: block;
+  font-size: var(--t-micro);
+  color: var(--on-ink-2);
+  margin-bottom: 0.35rem;
+}
+.scrub input {
+  width: 100%;
+  accent-color: var(--foil-soft);
+}
+.act {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--night-line);
+}
+.act:empty {
+  display: none;
+}
+.night .btn.quiet {
+  color: var(--on-ink);
+  border-color: var(--night-line);
+}
+.night .btn.quiet:hover {
+  border-color: var(--on-ink-2);
+}
+.act .linklike {
+  justify-self: start;
+  color: var(--on-ink-2);
+}
+.manual,
+.manual-sign {
+  display: grid;
+  gap: 0.5rem;
+}
+.manual label,
+.manual-sign label {
+  font-size: var(--t-small);
+  color: var(--on-ink);
+}
+.manual input,
+.manual-sign textarea {
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--night-line);
+  border-radius: var(--radius-sm);
+  background: var(--night-panel);
+  color: var(--on-ink);
+  font: 0.85rem var(--mono);
+}
+.manual-sign .btn.small {
+  justify-self: start;
+}
+.progress {
+  color: var(--on-ink-2);
+}
+.progress::before {
+  content: '';
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-right: 0.6rem;
+  border-radius: 50%;
+  background: var(--foil-soft);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+.done p strong {
+  color: #5fd3b8;
+}
+.done .btn {
+  margin-top: 1rem;
+}
+
+/* --- Rate locks table ----------------------------------------------------------------- */
+
+.locks {
+  padding-top: clamp(3.5rem, 9vh, 6rem);
+}
+.locks-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  margin-bottom: 1.25rem;
+}
+.locks h2,
+.how h2 {
+  font-size: clamp(1.75rem, 1.3rem + 1.4vw, 2.5rem);
+}
+.locks .ruled .btn.small {
+  min-height: 34px;
+}
+.locks .sub.err {
+  color: var(--serial);
+}
+.empty {
+  padding: 2rem 0;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-2);
+}
+
+/* --- How it works ------------------------------------------------------------------ */
+
+.how {
+  padding-top: clamp(3.5rem, 9vh, 6rem);
+  padding-bottom: clamp(3rem, 8vh, 5rem);
+}
+.how-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1.5rem, 3vw, 3rem);
+  margin: 1.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.how-steps li {
+  counter-increment: step;
+  padding-top: 1rem;
+  border-top: 1px solid var(--ink);
+}
+.how-steps h3::before {
+  content: counter(step) '  ';
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--t-small);
+  white-space: pre;
+}
+.how-steps p {
+  margin-top: 0.6rem;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.6;
+}
+.disclaimer {
+  margin-top: 2.5rem;
+  max-width: 78ch;
+}
+.app-foot {
+  display: flex;
+  gap: 1.5rem;
+  padding-top: 1.5rem;
+  padding-bottom: 2.5rem;
+  border-top: 1px solid var(--rule);
+  font-size: var(--t-small);
+  color: var(--ink-2);
+}
+
+@media (max-width: 900px) {
+  .intro {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .payoff {
+    position: static;
+  }
+  .how-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .topbar .app-name {
+    display: none;
+  }
+  #currencies {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .quote-facts {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

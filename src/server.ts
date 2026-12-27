@@ -531,6 +531,7 @@ const PAGES: Record<string, string> = {
   '/openapi.json': 'openapi.json',
   '/llms.txt': 'llms.txt',
   '/widget': 'widget.html',
+  '/app': 'app.html',
   '/approve': 'approve.html',
   '/status': 'status.html',
   '/privacy': 'privacy.html',
@@ -612,9 +613,10 @@ function securityHeaders(secure: boolean, hashes: string[] = []): Record<string,
   };
 }
 
-async function serveStatic(pathname: string, res: ServerResponse, secure: boolean): Promise<boolean> {
+async function serveStatic(pathname: string, res: ServerResponse, secure: boolean, onAppHost = false): Promise<boolean> {
   let file: string | null = null;
-  if (PAGES[pathname]) file = WEB_ROOT + PAGES[pathname];
+  if (onAppHost && pathname === '/') file = WEB_ROOT + 'app.html';
+  else if (PAGES[pathname]) file = WEB_ROOT + PAGES[pathname];
   else if (/^\/t\/[0-9a-f]{64}$/.test(pathname)) file = WEB_ROOT + 'receipt.html';
   else if (/^\/pay\/pl_[A-Za-z0-9]{16}$/.test(pathname)) file = WEB_ROOT + 'pay.html';
   else if (pathname.startsWith('/assets/')) file = inside(WEB_ROOT, pathname.slice(1));
@@ -771,14 +773,32 @@ function contextFor(req: IncomingMessage, id: string): RequestContext {
   };
 }
 
-/** Pages move to the canonical host (PAPPUS_CANONICAL_HOST) once it is set; the API answers on every host. */
+/** The rate-lock app's host: PAPPUS_APP_HOST, else app.<canonical host>. */
+function appHost(): string | null {
+  const canonical = process.env.PAPPUS_CANONICAL_HOST?.trim();
+  return process.env.PAPPUS_APP_HOST?.trim() || (canonical ? `app.${canonical}` : null);
+}
+
+/** The app's own paths on the app host; every other page lives on the canonical host. */
+const APP_PATHS = /^\/(?:$|assets\/|vendor\/|robots\.txt$|\.well-known\/security\.txt$)/;
+
+/**
+ * Pages move to the canonical host (PAPPUS_CANONICAL_HOST) once it is set, and the
+ * rate-lock app to its own host; the API answers on every host.
+ */
 function canonicalRedirect(req: IncomingMessage, url: URL, res: ServerResponse): boolean {
   const canonical = process.env.PAPPUS_CANONICAL_HOST?.trim();
   if (!canonical || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
   const host = headerValue(req, 'host')?.toLowerCase();
-  if (!host || host === canonical || host.startsWith('localhost') || host.startsWith('127.0.0.1')) return false;
+  if (!host || host.startsWith('localhost') || host.startsWith('127.0.0.1')) return false;
   if (url.pathname.startsWith('/v1') || url.pathname.startsWith('/console/') || url.pathname === '/mcp' || url.pathname === '/health') return false;
-  res.writeHead(301, { location: `https://${canonical}${url.pathname}${url.search}` });
+  const app = appHost();
+  let target: string | null = null;
+  if (host === app) target = APP_PATHS.test(url.pathname) ? null : `https://${canonical}${url.pathname}${url.search}`;
+  else if (url.pathname === '/app' && app) target = `https://${app}/${url.search}`;
+  else if (host !== canonical) target = `https://${canonical}${url.pathname}${url.search}`;
+  if (!target) return false;
+  res.writeHead(301, { location: target });
   res.end();
   return true;
 }
@@ -806,7 +826,8 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
   const ctx = contextFor(req, id);
   const isApi = url.pathname.startsWith('/v1') || url.pathname.startsWith('/console/api') || url.pathname === '/health';
   if ((req.method === 'GET' || req.method === 'HEAD') && !isApi) {
-    if (await serveStatic(url.pathname, res, ctx.secure)) return;
+    const onAppHost = !!appHost() && headerValue(req, 'host')?.toLowerCase() === appHost();
+    if (await serveStatic(url.pathname, res, ctx.secure, onAppHost)) return;
     if (String(req.headers.accept ?? '').includes('text/html')) return serveNotFound(res, ctx.secure);
   }
 

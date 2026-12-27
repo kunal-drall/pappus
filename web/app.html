@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rate locks · Pappus</title>
+  <meta name="description" content="Lock today's dollar rate for a payment you'll make or receive later. Settled in USDC on Stellar at the oracle's rate, never more than the margin either way.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/hedge.css">
+</head>
+<body class="hedge-page">
+  <a class="skip" href="#lock">Skip to the rate lock</a>
+
+  <header class="topbar">
+    <div class="page">
+      <a class="wordmark" href="https://pappus.dev/" aria-label="Pappus home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>pappus</a>
+      <span class="app-name">Rate locks</span>
+      <span class="status test-mode" title="Test USDC on Stellar testnet. Nothing here is real money.">Testnet</span>
+      <div class="account" id="account" aria-live="polite"></div>
+    </div>
+  </header>
+
+  <main id="lock" tabindex="-1">
+    <section class="page intro" aria-labelledby="title">
+      <h1 id="title">Know what your dollars will cost before you need them.</h1>
+      <p class="lead">Lock today's rate for a payment you'll make or receive in dollars later. On the day, the difference from the oracle's rate settles in USDC. You put up a margin, and that's the most you can lose.</p>
+    </section>
+
+    <section class="page desk" aria-label="Lock a rate">
+      <form class="terms-form" id="terms" novalidate>
+        <fieldset class="choice side">
+          <legend>What's coming up</legend>
+          <label><input type="radio" name="side" value="buy_usd" checked><span><strong>I'll pay in dollars</strong>A supplier invoice, rent, a loan. A weaker <span data-currency-name>peso</span> would cost you more.</span></label>
+          <label><input type="radio" name="side" value="sell_usd"><span><strong>I'll be paid in dollars</strong>An export sale, a client abroad. A stronger <span data-currency-name>peso</span> would leave you with less.</span></label>
+        </fieldset>
+
+        <fieldset class="choice chips" id="currencies">
+          <legend>Your currency <span class="legend-note">today, per US dollar</span></legend>
+        </fieldset>
+
+        <div class="field">
+          <label for="amount">How many dollars</label>
+          <div class="amount-input"><input id="amount" name="amount" inputmode="decimal" autocomplete="off" value="500" aria-describedby="amount-hint"><span>USD</span></div>
+          <p class="hint" id="amount-hint">10 to 1,000 on testnet.</p>
+        </div>
+
+        <fieldset class="choice chips">
+          <legend>When</legend>
+          <label><input type="radio" name="tenor" value="10m"><span>In 10 minutes<small>to try it</small></span></label>
+          <label><input type="radio" name="tenor" value="7d"><span>1 week</span></label>
+          <label><input type="radio" name="tenor" value="30d" checked><span>1 month</span></label>
+          <label><input type="radio" name="tenor" value="90d"><span>3 months</span></label>
+        </fieldset>
+
+        <fieldset class="choice chips">
+          <legend>Margin <span class="legend-note">the most you can gain or lose</span></legend>
+          <label><input type="radio" name="cap" value="10"><span>10%</span></label>
+          <label><input type="radio" name="cap" value="20" checked><span>20%</span></label>
+          <label><input type="radio" name="cap" value="30"><span>30%</span></label>
+          <label><input type="radio" name="cap" value="50"><span>50%</span></label>
+        </fieldset>
+      </form>
+
+      <section class="payoff night" aria-labelledby="payoff-title">
+        <div class="quote" id="quote" aria-live="polite">
+          <h2 id="payoff-title" class="sr-only">Your locked rate</h2>
+          <p class="muted">Pricing…</p>
+        </div>
+        <figure class="chart" id="chart">
+          <svg id="chart-svg" viewBox="0 0 640 300" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <figcaption class="readout" id="readout" aria-live="polite"></figcaption>
+        </figure>
+        <div class="scrub">
+          <label for="scrub">Try a rate on the day</label>
+          <input type="range" id="scrub" min="-25" max="25" step="0.5" value="10">
+        </div>
+        <div class="act" id="act"></div>
+      </section>
+    </section>
+
+    <section class="page locks" aria-labelledby="locks-title">
+      <div class="locks-head">
+        <h2 id="locks-title">Your rate locks</h2>
+        <p class="fine" id="locks-note">Connect a wallet to see the rates you've locked.</p>
+      </div>
+      <div class="table-scroll" id="locks"></div>
+    </section>
+
+    <section class="page how" aria-labelledby="how-title">
+      <h2 id="how-title">How a rate lock works</h2>
+      <ol class="how-steps">
+        <li><h3>You lock a rate</h3><p>The FX Hedge contract on Stellar prices it from Reflector's FX oracle: today's rate, carried to your date at the pool's yearly carry, plus its spread. You sign in your own wallet and your margin moves to the contract. The pool reserves the same amount.</p></li>
+        <li><h3>The oracle fixes the rate</h3><p>On your date the contract reads the oracle's rate for that exact five-minute mark. If the currency ended weaker than your rate, a buyer of dollars is owed the difference; if stronger, the seller is.</p></li>
+        <li><h3>Anyone settles it</h3><p>The contract pays you your margin plus what you're owed, or minus what you owe, never beyond the margin. Settle within 20 hours of maturity: after that the oracle no longer has the fixing, and both margins are simply returned.</p></li>
+      </ol>
+      <p class="fine disclaimer">Testnet only, with test USDC. A rate lock is a derivative: Pappus will offer it with real money only through a licensed partner. Carry and spread on testnet are illustrative, set by Pappus as the pool's operator. Build on it with the <a href="https://pappus.dev/docs#ref-hedges">rate-lock API</a>, or read <a href="https://stellar.expert/explorer/testnet/contract/CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT" id="contract-link" target="_blank" rel="noopener">the contract on Stellar Expert</a>.</p>
+    </section>
+  </main>
+
+  <footer class="page app-foot">
+    <a href="https://pappus.dev/">pappus.dev</a><a href="https://pappus.dev/privacy">Privacy</a><a href="https://pappus.dev/security">Security</a><a href="https://pappus.dev/status">Status</a>
+  </footer>
+
+  <script type="module" src="/assets/hedge.js"></script>
+</body>
+</html>

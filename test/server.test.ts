@@ -92,6 +92,49 @@ test('serves the pages, assets and the browser crypto modules', async () => {
   }
 });
 
+/** A GET with a chosen Host header, which fetch() won't send. */
+async function onHost(host: string, path: string): Promise<{ status: number; location: string | undefined; body: string }> {
+  const { request } = await import('node:http');
+  const { hostname, port } = new URL(base);
+  return new Promise((resolve, reject) => {
+    const req = request({ hostname, port, path, method: 'GET', headers: { host, accept: 'text/html' } }, (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, location: res.headers.location, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('the rate-lock app has its own host; the site’s pages stay on the canonical one', async () => {
+  process.env.PAPPUS_CANONICAL_HOST = 'pappus.dev';
+  try {
+    const app = await onHost('app.pappus.dev', '/');
+    assert.equal(app.status, 200);
+    assert.match(app.body, /<title>Rate locks · Pappus<\/title>/);
+    assert.equal((await onHost('app.pappus.dev', '/assets/hedge.js')).status, 200);
+    assert.equal((await onHost('app.pappus.dev', '/health')).status, 200, 'the API answers on the app host');
+
+    const docs = await onHost('app.pappus.dev', '/docs?x=1');
+    assert.equal(docs.status, 301);
+    assert.equal(docs.location, 'https://pappus.dev/docs?x=1');
+
+    const site = await onHost('pappus.dev', '/');
+    assert.equal(site.status, 200);
+    assert.doesNotMatch(site.body, /Rate locks · Pappus/);
+    const moved = await onHost('pappus.dev', '/app');
+    assert.equal(moved.status, 301);
+    assert.equal(moved.location, 'https://app.pappus.dev/');
+
+    const railway = await onHost('pappus-production.up.railway.app', '/docs');
+    assert.equal(railway.location, 'https://pappus.dev/docs');
+  } finally {
+    delete process.env.PAPPUS_CANONICAL_HOST;
+  }
+  assert.equal((await fetch(`${base}/app`)).status, 200, 'without a canonical host, /app serves the app (local development)');
+});
+
 test('serves MetaMask’s Stellar adapter as browser modules, its client import pointed at /vendor', async () => {
   const res = await fetch(base + '/vendor/@metamask/connect-stellar/dist/adapter.mjs');
   assert.equal(res.status, 200);
