@@ -1,0 +1,274 @@
+// Pappus Accounts without the network: the relayer's allowlist, agent policy
+// encoding (v2), and how an agent's on-chain status reads back.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Address, Keypair, StrKey, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { network } from '../src/config.ts';
+import { PappusError } from '../src/errors.ts';
+import {
+  ACCOUNT_ERRORS,
+  actionToInvocation,
+  agentJson,
+  agentKeyBytes,
+  agentPolicyScVal,
+  checkAllowed,
+  decodeAgentStatus,
+  parseAgentTerms,
+  parseExpiry,
+  tokenContract,
+  type AgentOnChain,
+} from '../src/account.ts';
+
+const net = network('testnet');
+const ACCOUNT = StrKey.encodeContract(Buffer.alloc(32, 1));
+const OTHER_ACCOUNT = StrKey.encodeContract(Buffer.alloc(32, 2));
+const USDC = tokenContract(net, 'USDC');
+const XLM = tokenContract(net, 'XLM');
+const AGENT = Buffer.alloc(32, 7);
+const G = Keypair.random().publicKey();
+
+const code = (expected: string) => (e: unknown) => e instanceof PappusError && e.code === expected;
+
+function entry(contract: string, fn: string, args: xdr.ScVal[], options: { for?: string; sub?: boolean; source?: boolean } = {}) {
+  const invocation = (c: string, f: string, a: xdr.ScVal[], subInvocations: xdr.SorobanAuthorizedInvocation[]) =>
+    new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({ contractAddress: new Address(c).toScAddress(), functionName: f, args: a }),
+      ),
+      subInvocations,
+    });
+  const credentials = options.source
+    ? xdr.SorobanCredentials.sorobanCredentialsSourceAccount()
+    : xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new xdr.SorobanAddressCredentials({
+          address: new Address(options.for ?? ACCOUNT).toScAddress(),
+          nonce: xdr.Int64.fromString('1'),
+          signatureExpirationLedger: 100,
+          signature: xdr.ScVal.scvVoid(),
+        }),
+      );
+  const sub = options.sub ? [invocation(USDC, 'transfer', [], [])] : [];
+  // Round-trip through XDR, as the relayer receives it.
+  return xdr.SorobanAuthorizationEntry.fromXDR(
+    new xdr.SorobanAuthorizationEntry({ credentials, rootInvocation: invocation(contract, fn, args, sub) }).toXDR('base64'),
+    'base64',
+  );
+}
+
+const bytes = (n: number) => xdr.ScVal.scvBytes(Buffer.alloc(n, 9));
+const addr = (a: string) => new Address(a).toScVal();
+const i128 = (n: bigint) => nativeToScVal(n, { type: 'i128' });
+const policyArg = () => agentPolicyScVal(parseAgentTerms(net, { limits: { USDC: '10' } }), 2_000_000_000);
+
+// --- the relayer's allowlist ------------------------------------------------------
+
+test('checkAllowed passes the account administration calls, revoke_all included', () => {
+  for (const [fn, args] of [
+    ['add_agent', [bytes(32), policyArg()]],
+    ['remove_agent', [bytes(32)]],
+    ['revoke_all', []],
+    ['rotate_owner', [bytes(1312)]],
+  ] as Array<[string, xdr.ScVal[]]>) {
+    assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, entry(ACCOUNT, fn, args)), fn);
+  }
+});
+
+test('checkAllowed passes an agent removing a key (the contract limits agents to their own)', () => {
+  // The relayer can't tell who will sign, so it accepts any single 32-byte key here;
+  // contracts/pq-account refuses an agent signature for any key but its own.
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, entry(ACCOUNT, 'remove_agent', [xdr.ScVal.scvBytes(AGENT)])));
+});
+
+test('checkAllowed passes transfers of known tokens from the account only', () => {
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, entry(USDC, 'transfer', [addr(ACCOUNT), addr(G), i128(1n)])));
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, entry(XLM, 'transfer', [addr(ACCOUNT), addr(OTHER_ACCOUNT), i128(1n)])));
+});
+
+test('checkAllowed refuses administration calls with the wrong arguments', () => {
+  const cases: Array<[string, xdr.ScVal[]]> = [
+    ['revoke_all', [bytes(32)]],
+    ['remove_agent', []],
+    ['remove_agent', [bytes(32), bytes(32)]],
+    ['remove_agent', [bytes(31)]],
+    ['remove_agent', [addr(G)]],
+    ['add_agent', [bytes(32)]],
+    ['add_agent', [bytes(32), bytes(4)]],
+    ['rotate_owner', [bytes(32)]],
+  ];
+  for (const [fn, args] of cases) {
+    assert.throws(() => checkAllowed(net, ACCOUNT, entry(ACCOUNT, fn, args)), code('NOT_ALLOWED'), `${fn}(${args.length})`);
+  }
+});
+
+test('checkAllowed refuses everything else', () => {
+  const cases: Array<[string, ReturnType<typeof entry>]> = [
+    ['revoke_all on another contract', entry(OTHER_ACCOUNT, 'revoke_all', [])],
+    ['remove_agent on another contract', entry(OTHER_ACCOUNT, 'remove_agent', [bytes(32)])],
+    ['an unknown function on the account', entry(ACCOUNT, 'upgrade', [bytes(32)])],
+    ['a transfer from another account', entry(USDC, 'transfer', [addr(OTHER_ACCOUNT), addr(G), i128(1n)])],
+    ['a transfer with a non-address from', entry(USDC, 'transfer', [bytes(32), addr(G), i128(1n)])],
+    ['a transfer of an unknown token', entry(OTHER_ACCOUNT, 'transfer', [addr(ACCOUNT), addr(G), i128(1n)])],
+    ['approve', entry(USDC, 'approve', [addr(ACCOUNT), addr(G), i128(1n), nativeToScVal(1, { type: 'u32' })])],
+    ['transfer_from', entry(USDC, 'transfer_from', [addr(ACCOUNT), addr(ACCOUNT), addr(G), i128(1n)])],
+    ['nested calls', entry(ACCOUNT, 'revoke_all', [], { sub: true })],
+    ["another account's authorization", entry(OTHER_ACCOUNT, 'revoke_all', [], { for: OTHER_ACCOUNT })],
+    ['source-account credentials', entry(ACCOUNT, 'revoke_all', [], { source: true })],
+  ];
+  for (const [label, e] of cases) {
+    assert.throws(() => checkAllowed(net, ACCOUNT, e), code('NOT_ALLOWED'), label);
+  }
+});
+
+// --- actions ----------------------------------------------------------------------
+
+test('revoke_all and remove_agent build calls on the account itself', () => {
+  assert.deepEqual(actionToInvocation(net, ACCOUNT, { type: 'revoke_all' }), { contract: ACCOUNT, fn: 'revoke_all', args: [] });
+  const byG = actionToInvocation(net, ACCOUNT, { type: 'remove_agent', agent: StrKey.encodeEd25519PublicKey(AGENT) });
+  const byHex = actionToInvocation(net, ACCOUNT, { type: 'remove_agent', agent: AGENT.toString('hex') });
+  assert.equal(byG.args[0].toXDR('base64'), byHex.args[0].toXDR('base64'));
+  assert.throws(() => actionToInvocation(net, ACCOUNT, { type: 'upgrade' }), code('INVALID_ACTION'));
+  assert.throws(() => agentKeyBytes('abc'), code('INVALID_KEY'));
+});
+
+test('add_agent accepts the v1 limits shape as a per-period limit with a daily period', () => {
+  const inv = actionToInvocation(net, ACCOUNT, { type: 'add_agent', agent: AGENT.toString('hex'), limits: { USDC: '50' }, expiresAt: 2_000_000_000 });
+  assert.equal(inv.fn, 'add_agent');
+  const policy = scValToNative(inv.args[1]) as {
+    limits: Record<string, { limit: bigint; max_per_tx: bigint }>;
+    period: bigint;
+    recipients: string[];
+    expires_at: bigint;
+  };
+  assert.deepEqual(policy.limits[USDC], { limit: 500_000_000n, max_per_tx: 0n });
+  assert.equal(policy.period, 86_400n);
+  assert.deepEqual(policy.recipients, []);
+  assert.equal(policy.expires_at, 2_000_000_000n);
+});
+
+test('add_agent encodes v2 terms with sorted map keys', () => {
+  const now = 1_900_000_000;
+  const terms = parseAgentTerms(net, {
+    limits: { USDC: { perPeriod: '50', perTx: '10' }, XLM: { perPeriod: '5.5' } },
+    periodHours: 168,
+    recipients: [G, OTHER_ACCOUNT, G],
+  });
+  assert.equal(terms.periodSec, 7 * 86_400);
+  assert.deepEqual(terms.recipients, [G, OTHER_ACCOUNT]);
+  const scv = agentPolicyScVal(terms, parseExpiry({ expiresInDays: 2 }, now));
+  const keys = (scv.type === 'scvMap' ? (scv.map ?? []) : []).map((e) => (e.key.type === 'scvSymbol' ? Buffer.from(e.key.sym.bytes).toString() : ''));
+  assert.deepEqual(keys, ['expires_at', 'limits', 'period', 'recipients']);
+  const policy = scValToNative(scv) as { limits: Record<string, { limit: bigint; max_per_tx: bigint }>; expires_at: bigint; recipients: string[] };
+  assert.deepEqual(policy.limits[USDC], { limit: 500_000_000n, max_per_tx: 100_000_000n });
+  assert.deepEqual(policy.limits[XLM], { limit: 55_000_000n, max_per_tx: 0n });
+  assert.equal(policy.expires_at, BigInt(now + 2 * 86_400));
+  assert.deepEqual(policy.recipients, [G, OTHER_ACCOUNT]);
+  // Token keys are in ScAddress order, as the host requires for a map.
+  const tokenKeys = Object.keys(policy.limits);
+  const sorted = [...tokenKeys].sort((a, b) => Buffer.compare(new Address(a).toScAddress().toXDR(), new Address(b).toScAddress().toXDR()));
+  assert.deepEqual(tokenKeys, sorted);
+});
+
+test('agent terms are validated before anything is signed', () => {
+  const cases: Array<[Record<string, unknown>, string]> = [
+    [{}, 'INVALID_AGENT'],
+    [{ limits: [] }, 'INVALID_AGENT'],
+    [{ limits: { USDC: '0' } }, 'INVALID_AMOUNT'],
+    [{ limits: { USDC: '1.00000001' } }, 'INVALID_AMOUNT'],
+    [{ limits: { USDC: { perPeriod: '10', perTx: '11' } } }, 'INVALID_AGENT'],
+    [{ limits: { USDC: { perPeriod: '10', perTx: '-1' } } }, 'INVALID_AMOUNT'],
+    [{ limits: { DOGE: '1' } }, 'UNSUPPORTED_ASSET'],
+    [{ limits: { USDC: '1' }, periodHours: 0.5 }, 'INVALID_AGENT'],
+    [{ limits: { USDC: '1' }, periodHours: 9000 }, 'INVALID_AGENT'],
+    [{ limits: { USDC: '1' }, periodHours: 'daily' }, 'INVALID_AGENT'],
+    [{ limits: { USDC: '1' }, recipients: G }, 'INVALID_AGENT'],
+    [{ limits: { USDC: '1' }, recipients: ['nope'] }, 'INVALID_ACCOUNT'],
+    [{ limits: { USDC: '1' }, recipients: Array.from({ length: 9 }, () => Keypair.random().publicKey()) }, 'INVALID_AGENT'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.throws(() => parseAgentTerms(net, input), code(expected), JSON.stringify(input).slice(0, 80));
+  }
+  const now = 1_900_000_000;
+  for (const bad of [{}, { expiresAt: now }, { expiresAt: 'soon' }, { expiresInDays: 0 }, { expiresInDays: -1 }]) {
+    assert.throws(() => parseExpiry(bad, now), code('INVALID_AGENT'), JSON.stringify(bad));
+  }
+  assert.equal(parseExpiry({ expiresAt: now + 5 }, now), now + 5);
+});
+
+// --- reading an agent back ----------------------------------------------------------
+
+function status(over: Partial<Record<string, unknown>> = {}) {
+  // What scValToNative makes of the contract's AgentStatus.
+  return {
+    grant: {
+      policy: {
+        limits: { [USDC]: { limit: 100_000_000n, max_per_tx: 50_000_000n } },
+        period: 86_400n,
+        recipients: [G],
+        expires_at: 1_900_600_000n,
+      },
+      start: 1_900_000_000n,
+      epoch: 2,
+    },
+    epoch: 2,
+    now: 1_900_100_000n,
+    window_start: 1_900_086_400n,
+    window_end: 1_900_172_800n,
+    spent: { [USDC]: 80_000_000n },
+    ...over,
+  };
+}
+
+test('an active agent reads back with its window, cap, recipients and what is left', () => {
+  const a: AgentOnChain = decodeAgentStatus(net, status());
+  const json = agentJson(AGENT, a);
+  assert.equal(json.status, 'active');
+  assert.equal(json.agentAddress, StrKey.encodeEd25519PublicKey(AGENT));
+  assert.equal(json.periodHours, 24);
+  assert.deepEqual(json.window, { start: new Date(1_900_086_400_000).toISOString(), end: new Date(1_900_172_800_000).toISOString() });
+  assert.deepEqual(json.recipients, [G]);
+  assert.deepEqual(json.epoch, { granted: 2, current: 2, valid: true });
+  assert.deepEqual(json.limits, [
+    {
+      token: 'USDC',
+      contract: USDC,
+      perPeriod: '10.0000000',
+      perTx: '5.0000000',
+      spent: '8.0000000',
+      remaining: '2.0000000',
+      perDay: '10.0000000',
+      spentToday: '8.0000000',
+    },
+  ]);
+});
+
+test('revoke_all and expiry show in the status, and nothing remains to spend', () => {
+  const revoked = agentJson(AGENT, decodeAgentStatus(net, status({ epoch: 3 })));
+  assert.equal(revoked.status, 'revoked');
+  assert.deepEqual(revoked.epoch, { granted: 2, current: 3, valid: false });
+  assert.equal(revoked.limits[0].remaining, '0.0000000');
+  const expired = agentJson(AGENT, decodeAgentStatus(net, status({ now: 1_900_600_000n })));
+  assert.equal(expired.status, 'expired');
+  assert.equal(expired.active, false);
+  const uncapped = decodeAgentStatus(net, status({ grant: { ...status().grant, policy: { ...status().grant.policy, limits: { [USDC]: { limit: 1n, max_per_tx: 0n } } } } }));
+  assert.equal(agentJson(AGENT, uncapped).limits[0].perTx, null);
+});
+
+test('every contract error has an API code, and the numbers are stable', () => {
+  assert.deepEqual(
+    Object.entries(ACCOUNT_ERRORS).map(([n, [c]]) => `${n}:${c}`),
+    [
+      '1:UNKNOWN_AGENT',
+      '2:AGENT_EXPIRED',
+      '3:NOT_ALLOWED',
+      '4:TOKEN_NOT_ALLOWED',
+      '5:LIMIT_EXCEEDED',
+      '6:INVALID_AMOUNT',
+      '7:INVALID_AGENT',
+      '8:AGENT_REVOKED',
+      '9:RECIPIENT_NOT_ALLOWED',
+      '10:PER_TX_LIMIT_EXCEEDED',
+      '11:NOT_OWN_FUNDS',
+    ],
+  );
+});
