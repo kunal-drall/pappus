@@ -1,0 +1,17 @@
+[package]
+name = "fx-hedge"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "FX rate locks for businesses: cash-settled forwards on a currency against the US dollar, fixed by a SEP-40 oracle."
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

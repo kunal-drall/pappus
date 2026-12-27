@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["fx-guard", "pq-account"]
+members = ["fx-guard", "fx-hedge", "pq-account"]
 
 [workspace.dependencies]
 soroban-sdk = "30.1.0"
