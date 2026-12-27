@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+!.env.example
+contracts/target/
+._*
+.DS_Store
+*.log
+data/

@@ -1,0 +1,33 @@
+{
+  "name": "pappus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "One API to move stablecoins into local currency on Stellar, with an on-chain oracle price guard.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/server.ts",
+    "deploy": "node --env-file-if-exists=.env scripts/deploy.ts",
+    "deploy:account": "node --env-file-if-exists=.env scripts/deploy-account.ts",
+    "demo": "node --env-file-if-exists=.env scripts/demo.ts",
+    "test": "PAPPUS_DB_PATH=:memory: PAPPUS_ACCESS_LOG=0 node --disable-warning=ExperimentalWarning --test 'test/**/*.test.ts'",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit -p .",
+    "sim:setup": "node --env-file-if-exists=.env scripts/sim-setup.ts"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@metamask/connect-stellar": "0.3.0",
+    "@noble/hashes": "2.5.1",
+    "@noble/post-quantum": "0.8.1",
+    "@stellar/stellar-sdk": "17.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  },
+  "overrides": {
+    "axios": "1.23.0"
+  }
+}
