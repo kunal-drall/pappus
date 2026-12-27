@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pappus console</title>
+  <meta name="description" content="API keys, request logs, webhooks and payments for your Pappus integration, plus testnet tools.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <link rel="stylesheet" href="/assets/console.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "@noble/post-quantum/": "/vendor/@noble/post-quantum/",
+        "@noble/curves/": "/vendor/@noble/curves/",
+        "@noble/hashes/": "/vendor/@noble/hashes/"
+      }
+    }
+  </script>
+</head>
+<body class="app" data-auth="unknown" data-mode="test">
+  <a class="skip" href="#panel">Skip to content</a>
+
+  <div class="mode-band" id="mode-band" role="status">Test mode: testnet data and test keys. Nothing here moves real money.</div>
+
+  <header class="topbar">
+    <div class="appbar">
+      <a class="wordmark" href="/" aria-label="Pappus home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
+        pappus
+      </a>
+      <span class="appbar-title" id="workspace-name">Console</span>
+      <div class="appbar-end">
+        <div class="mode-switch" role="group" aria-label="Data mode" data-signed-in>
+          <button type="button" data-mode-set="test" aria-pressed="true">Test</button>
+          <button type="button" data-mode-set="live" aria-pressed="false">Live</button>
+        </div>
+        <nav class="topnav" aria-label="Main">
+          <a href="/docs" class="hide-sm">Docs</a>
+          <a href="/status" class="hide-sm">Status</a>
+        </nav>
+        <a class="btn small accent" href="#signin" data-signed-out>Sign in</a>
+        <div class="account-menu" data-signed-in>
+          <button type="button" class="account-button" id="account-button" aria-haspopup="true" aria-expanded="false" aria-controls="account-pop">
+            <span class="avatar" id="account-initial" aria-hidden="true">P</span>
+            <span class="sr-only">Account</span>
+          </button>
+          <div class="account-pop" id="account-pop" hidden>
+            <p class="account-pop-name" id="account-pop-name"></p>
+            <a href="#settings">Settings</a>
+            <a href="/docs">Documentation</a>
+            <button type="button" id="signout">Sign out</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav class="sidebar" aria-label="Console">
+      <p class="sidebar-heading">Workspace</p>
+      <ul>
+        <li><a href="#home" data-tab="home">Home</a></li>
+        <li><a href="#payments" data-tab="payments">Payments</a></li>
+        <li><a href="#links" data-tab="links">Payment links</a></li>
+        <li><a href="#logs" data-tab="logs">Logs</a></li>
+        <li><a href="#events" data-tab="events">Events</a></li>
+      </ul>
+      <p class="sidebar-heading">Developers</p>
+      <ul>
+        <li><a href="#keys" data-tab="keys">API keys</a></li>
+        <li><a href="#webhooks" data-tab="webhooks">Webhooks</a></li>
+      </ul>
+      <p class="sidebar-heading">Tools</p>
+      <ul>
+        <li><a href="#markets" data-tab="markets">Markets</a></li>
+        <li><a href="#quotes" data-tab="quotes">Quote</a></li>
+        <li><a href="#build" data-tab="build">Build a payment</a></li>
+        <li><a href="#cashout" data-tab="cashout">Cash out to a bank</a></li>
+        <li><a href="#simulator" data-tab="simulator">Simulator <span class="status testnet">Testnet</span></a></li>
+        <li><a href="#accounts" data-tab="accounts">Accounts and agents <span class="status testnet">Testnet</span></a></li>
+        <li><a href="#deposits" data-tab="deposits">Deposits <span class="status testnet">Testnet</span></a></li>
+      </ul>
+    </nav>
+
+    <main id="panel" class="panel">
+
+      <!-- Sign in -------------------------------------------------------- -->
+      <section data-panel="signin" aria-labelledby="signin-title" hidden>
+        <div class="auth">
+          <div class="auth-main">
+            <h1 id="signin-title">Sign in to Pappus</h1>
+            <p class="intro">Use the passkey on this device, or a synced one from your phone or password manager. There's no password.</p>
+            <button class="btn accent auth-primary" type="button" id="signin-passkey">Sign in with a passkey</button>
+            <p class="error" id="signin-error" role="alert"></p>
+
+            <form class="auth-create form" id="signup-form" novalidate>
+              <h2>New to Pappus?</h2>
+              <div class="field">
+                <label for="signup-name">Company or project name</label>
+                <input id="signup-name" name="workspaceName" maxlength="60" autocomplete="organization" placeholder="Acme Remit">
+                <span class="hint">Your passkey is saved under this name.</span>
+              </div>
+              <button class="btn quiet" type="submit" id="signup-submit">Create an account with a passkey</button>
+              <p class="error" id="signup-error" role="alert"></p>
+            </form>
+
+            <details class="auth-recover">
+              <summary>Lost your device?</summary>
+              <form class="form" id="recover-form" novalidate>
+                <div class="field">
+                  <label for="recover-code">Recovery code</label>
+                  <input id="recover-code" name="code" autocomplete="one-time-code" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX">
+                </div>
+                <button class="btn quiet small" type="submit">Sign in with the code</button>
+                <p class="error" id="recover-error" role="alert"></p>
+              </form>
+            </details>
+          </div>
+          <aside class="auth-aside" aria-label="What the console gives you">
+            <h2>With an account</h2>
+            <dl class="auth-list">
+              <div><dt>API keys</dt><dd>Test keys for testnet and live keys for mainnet, each shown once and stored hashed. Publishable keys for the checkout widget.</dd></div>
+              <div><dt>Webhooks</dt><dd>Signed events when a payment settles or is refused, when an agent hits its limit, and when an owner approves an agent.</dd></div>
+              <div><dt>Logs</dt><dd>Every request your keys make for 14 days, with the body sent and the answer returned.</dd></div>
+              <div><dt>Payments</dt><dd>Each payment your integration builds, followed until it settles, fails or expires.</dd></div>
+            </dl>
+            <p class="fine">The tools in the sidebar work without an account.</p>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Home ----------------------------------------------------------- -->
+      <section data-panel="home" aria-labelledby="home-title" hidden>
+        <div class="page-head">
+          <div>
+            <h1 id="home-title">Home</h1>
+            <p class="intro" id="home-intro">Your integration at a glance.</p>
+          </div>
+        </div>
+        <div id="home-body"><p class="muted">Loading…</p></div>
+      </section>
+
+      <!-- Payments ------------------------------------------------------- -->
+      <section data-panel="payments" aria-labelledby="payments-title" hidden>
+        <div class="page-head">
+          <div>
+            <h1 id="payments-title">Payments</h1>
+            <p class="intro">Each payment your keys built or submitted, followed until it settles, is refused, or expires unsigned.</p>
+          </div>
+          <a class="btn small quiet" href="#build">Build a payment</a>
+        </div>
+        <div class="filters" role="group" aria-label="Filter payments" id="payments-filter">
+          <button type="button" data-filter="" aria-pressed="true">All</button>
+          <button type="button" data-filter="succeeded" aria-pressed="false">Settled</button>
+          <button type="button" data-filter="failed" aria-pressed="false">Refused</button>
+          <button type="button" data-filter="created" aria-pressed="false">Awaiting signature</button>
+          <button type="button" data-filter="expired" aria-pressed="false">Expired</button>
+        </div>
+        <div id="payments-body"></div>
+      </section>
+
+      <!-- Payment links ---------------------------------------------- -->
+      <section data-panel="links" aria-labelledby="links-title" hidden>
+        <div class="page-head">
+          <div>
+            <h1 id="links-title">Payment links</h1>
+            <p class="intro">A price in a stablecoin and a page that takes it. Send the link to a customer; they pay from any coin their wallet holds, and you receive at least the price.</p>
+          </div>
+          <button class="btn small" type="button" id="link-new" data-signed-in>New link</button>
+        </div>
+        <div id="links-body"></div>
+      </section>
+
+      <!-- Logs ----------------------------------------------------------- -->
+      <section data-panel="logs" aria-labelledby="logs-title" hidden>
+        <div class="page-head">
+          <div>
+            <h1 id="logs-title">Logs</h1>
+            <p class="intro">Requests made with this workspace's keys in the last 14 days. Select one to see what was sent and what came back.</p>
+          </div>
+          <button class="btn small quiet" type="button" id="logs-refresh">Refresh</button>
+        </div>
+        <div class="filter-row">
+          <div class="filters" role="group" aria-label="Filter requests" id="logs-filter">
+            <button type="button" data-filter="" aria-pressed="true">All</button>
+            <button type="button" data-filter="succeeded" aria-pressed="false">Succeeded</button>
+            <button type="button" data-filter="failed" aria-pressed="false">Failed</button>
+          </div>
+          <form class="search" id="logs-search" role="search">
+            <label class="sr-only" for="logs-q">Search requests</label>
+            <input id="logs-q" type="search" placeholder="Path, request id or error code" spellcheck="false">
+          </form>
+        </div>
+        <div id="logs-body"></div>
+      </section>
+
+      <!-- Events --------------------------------------------------------- -->
+      <section data-panel="events" aria-labelledby="events-title" hidden>
+        <div class="page-head">
+          <div>
+            <h1 id="events-title">Events</h1>
+            <p class="intro">What happened in this workspace in the last 30 days. Each event is sent to the webhook endpoints that subscribe to it.</p>
+          </div>
+          <a class="btn small quiet" href="#webhooks">Webhooks</a>
+        </div>
+        <div id="events-body"></div>
+      </section>
+
+      <!-- API keys ------------------------------------------------------- -->
+      <section data-panel="keys" aria-labelledby="keys-title" hidden>
+        <div class="page-head">
+          <div>
+            <h1 id="keys-title">API keys</h1>
+            <p class="intro" id="keys-intro">Secret keys are for your servers, and for an AI assistant connected to <a href="/docs#guide-mcp">the MCP server</a> that manages your payment links. Publishable keys can go in a web page, for the checkout widget.</p>
+          </div>
+          <button class="btn small" type="button" id="key-new" data-signed-in>Create key</button>
+        </div>
+        <div id="keys-body"></div>
+      </section>
+
+      <!-- Webhooks ------------------------------------------------------- -->
+      <section data-panel="webhooks" aria-labelledby="webhooks-title" hidden>
+        <div class="page-head">
+          <div>
+            <h1 id="webhooks-title">Webhooks</h1>
+            <p class="intro">Pappus sends signed events to your endpoints and retries a failed delivery for about a day and a half.</p>
+          </div>
+          <button class="btn small" type="button" id="hook-new" data-signed-in>Add endpoint</button>
+        </div>
+        <div id="webhooks-body"></div>
+      </section>
+
+      <!-- Settings ------------------------------------------------------- -->
+      <section data-panel="settings" aria-labelledby="settings-title" hidden>
+        <div class="page-head"><div><h1 id="settings-title">Settings</h1></div></div>
+        <div id="settings-body"></div>
+      </section>
+
+      <!-- Markets -------------------------------------------------------- -->
+      <section data-panel="markets" aria-labelledby="markets-title" hidden>
+        <h1 id="markets-title">Markets</h1>
+        <p class="intro">What the guard sees on Stellar mainnet right now, and the state of the account in this browser.</p>
+
+        <div class="grid-2">
+          <div>
+            <h2>Live quotes against the floor</h2>
+            <div class="table-scroll">
+              <table class="ruled compact">
+                <thead><tr><th scope="col">Conversion</th><th scope="col" class="num">Offered</th><th scope="col" class="num">Floor</th><th scope="col">Guard</th></tr></thead>
+                <tbody id="ov-pulse"><tr><td colspan="4" class="muted">Measuring…</td></tr></tbody>
+              </table>
+            </div>
+            <p class="fine" id="ov-pulse-time"></p>
+          </div>
+          <div>
+            <h2>Your account on testnet</h2>
+            <div id="ov-account" class="ov-account"><p class="muted">Checking this browser…</p></div>
+          </div>
+        </div>
+
+        <h2 class="spaced">Corridors</h2>
+        <div class="table-scroll">
+          <table class="ruled compact">
+            <thead><tr><th scope="col">Country</th><th scope="col">Coin</th><th scope="col" class="num">Converts safely</th><th scope="col">Cash-out</th></tr></thead>
+            <tbody id="ov-corridors"><tr><td colspan="4" class="muted">Checking…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Simulator ------------------------------------------------------ -->
+      <section data-panel="simulator" aria-labelledby="sim-title" hidden>
+        <h1 id="sim-title">Simulator</h1>
+        <p class="intro">Send money to Argentina, Peru or Nigeria on Stellar testnet and watch the guard decide. The exchange rates are real, read from Reflector on mainnet. The coins, the market and the bank payout are simulated, so nothing here has any value.</p>
+
+        <fieldset class="segmented" id="sim-corridors">
+          <legend>Send to</legend>
+        </fieldset>
+
+        <div class="sim-grid">
+          <div class="sim-market">
+            <h2>Market on the Stellar exchange</h2>
+            <div class="segmented compact-seg" id="sim-scenarios" role="group" aria-label="Market condition"></div>
+            <p class="fine" id="sim-explain"></p>
+            <div class="book" id="sim-book" aria-live="polite"><p class="muted">Reading the order book…</p></div>
+            <p class="fine" id="sim-market-tx"></p>
+          </div>
+
+          <form class="sim-send form" id="sim-form" novalidate>
+            <h2>Send a remittance</h2>
+            <div class="field">
+              <label for="sim-amount">Amount in USDC</label>
+              <input id="sim-amount" inputmode="decimal" value="100">
+              <span class="hint">Up to 500 test USDC, paid from the simulator's sender account</span>
+            </div>
+            <button class="btn" type="submit" id="sim-send">Send</button>
+          </form>
+        </div>
+
+        <ol class="sim-steps" id="sim-steps" aria-live="polite" hidden></ol>
+
+        <h2 class="spaced">Runs this session</h2>
+        <ol class="activity" id="sim-history"><li class="muted">No runs yet.</li></ol>
+        <p class="fine spaced-sm" id="sim-accounts"></p>
+      </section>
+
+      <!-- Quotes --------------------------------------------------------- -->
+      <section data-panel="quotes" aria-labelledby="quotes-title" hidden>
+        <h1 id="quotes-title">Quote</h1>
+        <p class="intro">Price a conversion against the oracle reference. The floor in the answer is what a payment built from it must deliver.</p>
+
+        <div class="work">
+          <form id="quote-form" class="form" novalidate>
+            <div class="field">
+              <label for="q-network">Network</label>
+              <select id="q-network" name="network">
+                <option value="mainnet">Mainnet (live prices)</option>
+                <option value="testnet">Testnet (guard contract)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <div class="field"><label for="q-from">From</label><select id="q-from" name="from"></select></div>
+              <div class="field"><label for="q-to">To</label><select id="q-to" name="to"></select></div>
+            </div>
+            <div class="field"><label for="q-amount">Amount to send</label><input id="q-amount" name="amount" inputmode="decimal" value="1000" required></div>
+            <div class="field-row">
+              <div class="field">
+                <label for="q-tol">Tolerance, basis points</label>
+                <input id="q-tol" name="toleranceBps" inputmode="numeric" placeholder="Pair default">
+                <span class="hint">50 = the floor sits 0.5% under the reference. Empty uses the pair's default.</span>
+              </div>
+              <div class="field">
+                <label for="q-fee">Your fee, basis points</label>
+                <input id="q-fee" name="feeBps" inputmode="numeric" value="0">
+                <span class="hint">Taken from the amount, up to 200</span>
+              </div>
+            </div>
+            <button class="btn" type="submit">Get quote</button>
+          </form>
+
+          <div class="result" id="quote-result" aria-live="polite">
+            <p class="empty">Ask for a quote to see the offered amount, the floor, and every price source the guard used.</p>
+          </div>
+        </div>
+        <details class="curl"><summary>The same request with curl</summary><pre class="code" id="quote-curl"></pre></details>
+      </section>
+
+      <!-- Payments ------------------------------------------------------- -->
+      <section data-panel="build" aria-labelledby="build-title" hidden>
+        <h1 id="build-title">Build a payment</h1>
+        <p class="intro">Build a guarded conversion payment. Pappus returns an unsigned transaction whose minimum delivery is the floor; you sign it in your own wallet, then submit it here.</p>
+
+        <div class="work">
+          <form id="pay-form" class="form" novalidate>
+            <div class="field">
+              <label for="p-network">Network</label>
+              <select id="p-network" name="network"><option value="testnet">Testnet</option><option value="mainnet">Mainnet</option></select>
+            </div>
+            <div class="field">
+              <label for="p-source">Paying account</label>
+              <input id="p-source" name="source" placeholder="G…" autocomplete="off" spellcheck="false" required>
+            </div>
+            <div class="field">
+              <label for="p-dest">Recipient</label>
+              <input id="p-dest" name="destination" placeholder="G… (leave empty to convert into the paying account)" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-row">
+              <div class="field"><label for="p-from">From</label><select id="p-from" name="from"></select></div>
+              <div class="field"><label for="p-to">To</label><select id="p-to" name="to"></select></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label for="p-amount">Amount</label><input id="p-amount" name="amount" inputmode="decimal" value="10" required></div>
+              <div class="field"><label for="p-memo">Memo</label><input id="p-memo" name="memo" maxlength="28" placeholder="Optional"></div>
+            </div>
+            <button class="btn" type="submit">Build payment</button>
+          </form>
+
+          <div class="result" id="pay-result" aria-live="polite">
+            <p class="empty">The transaction appears here with its floor, the amount the exchange expects to deliver, and when it expires.</p>
+          </div>
+        </div>
+
+        <form id="submit-form" class="form submit-form" novalidate>
+          <h2>Submit a signed transaction</h2>
+          <div class="field">
+            <label for="s-xdr">Signed transaction (base64 XDR)</label>
+            <textarea id="s-xdr" name="xdr" rows="4" spellcheck="false" required></textarea>
+          </div>
+          <div class="field-row">
+            <div class="field"><label for="s-network">Network</label><select id="s-network" name="network"><option value="testnet">Testnet</option><option value="mainnet">Mainnet</option></select></div>
+            <div class="field field-end"><button class="btn" type="submit">Submit to Stellar</button></div>
+          </div>
+          <div id="submit-result" aria-live="polite"></div>
+        </form>
+      </section>
+
+      <!-- Deposits ------------------------------------------------------- -->
+      <section data-panel="cashout" aria-labelledby="cashout-title" hidden>
+        <h1 id="cashout-title">Cash out to a bank</h1>
+        <p class="intro">Turn stablecoins into money in a bank account through a Stellar anchor. The anchor checks identity and pays out; your wallet signs each step, and Pappus never holds the money.</p>
+
+        <div class="segmented compact-seg" id="co-net" role="group" aria-label="Network">
+          <button type="button" data-net="testnet" aria-pressed="true">Testnet</button>
+          <button type="button" data-net="mainnet" aria-pressed="false">Mainnet</button>
+        </div>
+
+        <div class="cashout-grid">
+          <div id="co-steps" aria-live="polite"></div>
+          <aside class="cashout-aside" aria-labelledby="co-who">
+            <h2 id="co-who">Who sees what</h2>
+            <dl>
+              <div><dt>Your wallet</dt><dd>Signs the anchor's sign-in challenge and the payment. Keys stay in the wallet.</dd></div>
+              <div><dt>The anchor</dt><dd>Checks your identity, takes your bank details on its own page, and pays the bank.</dd></div>
+              <div><dt>Pappus</dt><dd>Checks the anchor's challenge, builds the payment with the anchor's memo, follows the withdrawal and sends webhooks. It never sees bank details, keys or funds.</dd></div>
+            </dl>
+            <p class="fine">Anchors: <a href="https://testanchor.stellar.org" target="_blank" rel="noopener">Stellar test anchor</a> on testnet; Anclap (Argentina, Peru) and Link (Nigeria) on mainnet. From code: <a href="/docs#cashouts">Cash out to a bank</a>.</p>
+          </aside>
+        </div>
+
+        <section class="co-history" id="co-history" aria-labelledby="co-history-title" hidden>
+          <h2 id="co-history-title">Your cash-outs</h2>
+          <div id="co-history-body"></div>
+        </section>
+      </section>
+
+      <section data-panel="deposits" aria-labelledby="deposits-title" hidden>
+        <h1 id="deposits-title">Deposits from other chains</h1>
+        <p class="intro">Move USDC from Ethereum, Base or Arc to any Stellar account, including a Pappus Account, with Circle CCTP V2. Testnet only for now.</p>
+
+        <div class="work">
+          <form id="dep-form" class="form" novalidate>
+            <div class="field">
+              <label for="d-chain">From chain</label>
+              <select id="d-chain" name="sourceChain">
+                <option value="base-sepolia">Base Sepolia</option>
+                <option value="ethereum-sepolia">Ethereum Sepolia</option>
+                <option value="arc-testnet">Arc testnet</option>
+              </select>
+            </div>
+            <div class="field"><label for="d-amount">USDC amount</label><input id="d-amount" name="amount" inputmode="decimal" value="25" required></div>
+            <div class="field">
+              <label for="d-recipient">Stellar recipient</label>
+              <input id="d-recipient" name="recipient" placeholder="G… or C…" autocomplete="off" spellcheck="false" required>
+              <button class="linklike" type="button" id="d-use-account" hidden>Use my Pappus Account</button>
+            </div>
+            <button class="btn" type="submit">Prepare deposit</button>
+          </form>
+
+          <div class="result" id="dep-result" aria-live="polite">
+            <p class="empty">You'll get two calls for your EVM wallet: approve USDC, then burn it with a hook that names the Stellar recipient.</p>
+          </div>
+        </div>
+
+        <form id="mint-form" class="form submit-form" novalidate>
+          <h2>Finish the mint on Stellar</h2>
+          <p class="fine">After the burn confirms, Circle signs an attestation (about 15 minutes for a standard transfer). Paste the burn transaction and Pappus relays the mint.</p>
+          <div class="field-row">
+            <div class="field">
+              <label for="m-chain">From chain</label>
+              <select id="m-chain" name="sourceChain">
+                <option value="base-sepolia">Base Sepolia</option>
+                <option value="ethereum-sepolia">Ethereum Sepolia</option>
+                <option value="arc-testnet">Arc testnet</option>
+              </select>
+            </div>
+            <div class="field"><label for="m-tx">Burn transaction hash</label><input id="m-tx" name="txHash" placeholder="0x…" spellcheck="false" required></div>
+          </div>
+          <button class="btn" type="submit">Finish mint</button>
+          <div id="mint-result" aria-live="polite"></div>
+        </form>
+      </section>
+
+      <!-- Accounts ------------------------------------------------------- -->
+      <section data-panel="accounts" aria-labelledby="accounts-title" hidden>
+        <h1 id="accounts-title">Accounts and agents</h1>
+        <p class="intro">An account on Stellar testnet that only your key can move money from. You make the key here and it stays in this browser. Agents get their own keys with an allowance the account enforces. Pappus pays the network fees but can't touch the money.</p>
+
+        <ol class="flow">
+          <li class="flow-step" id="step-key">
+            <div class="flow-head"><h2>Your key</h2><span class="flow-state" id="key-state"></span></div>
+            <div class="flow-body" id="key-body"></div>
+          </li>
+          <li class="flow-step" id="step-account">
+            <div class="flow-head"><h2>Your account</h2><span class="flow-state" id="account-state"></span></div>
+            <div class="flow-body" id="account-body"></div>
+          </li>
+          <li class="flow-step" id="step-agents">
+            <div class="flow-head"><h2>Agents</h2><span class="flow-state" id="agents-state"></span></div>
+            <div class="flow-body" id="agents-body"></div>
+          </li>
+        </ol>
+
+        <h2 class="spaced">Activity</h2>
+        <ol class="activity" id="activity"><li class="muted">Nothing yet in this browser.</li></ol>
+
+        <aside class="coming">
+          <h2>Coming next for accounts</h2>
+          <ul>
+            <li><span class="status next">Next</span> Recovery with a guardian key, so losing this browser doesn't lose the account</li>
+            <li><span class="status next">Next</span> Swaps inside the account, with the guard floor as the minimum out</li>
+            <li><span class="status next">Next</span> Mainnet accounts, after the contract audit</li>
+          </ul>
+        </aside>
+      </section>
+
+    </main>
+  </div>
+
+  <aside class="drawer" id="drawer" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head">
+      <h2 id="drawer-title"></h2>
+      <button class="btn quiet small" type="button" id="drawer-close">Close</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <dialog id="console-dialog" class="dialog wide-dialog" aria-labelledby="console-dialog-title">
+    <form method="dialog" id="console-dialog-form">
+      <h2 id="console-dialog-title"></h2>
+      <div id="console-dialog-body"></div>
+      <p class="error" id="console-dialog-error" role="alert"></p>
+      <div class="dialog-actions" id="console-dialog-actions"></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="unlock-dialog" class="dialog">
+    <form method="dialog" id="unlock-form">
+      <h2>Unlock your owner key</h2>
+      <p class="fine">Your key is sealed in this browser with your passphrase. It never leaves this device.</p>
+      <div class="field"><label for="unlock-pass">Passphrase</label><input id="unlock-pass" type="password" autocomplete="current-password" required></div>
+      <p class="error" id="unlock-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn quiet" value="cancel" formnovalidate>Not now</button>
+        <button class="btn" value="ok" id="unlock-ok">Unlock</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/assets/console.js"></script>
+</body>
+</html>
