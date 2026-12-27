@@ -1,0 +1,50 @@
+{
+  "network": "testnet",
+  "deployedAt": "2026-12-26T17:22:23.655Z",
+  "deployer": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
+  "fx_guard_upload_tx": "23a22808fc56b0bd6ff39807d2780af33fededa225e837a3d76c6bf1f732ac8e",
+  "pq_account_upload_tx": "b6b5d91d0e81b982ba202cf903366943a119287f7ff9acc1bc9d63162490332b",
+  "wasm": {
+    "fx_guard": "8df3a4b766214a87110977792954f563aa69e24fa43373ed2674f0612bb5a502",
+    "pq_account": "b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211"
+  },
+  "guard": {
+    "contract": "CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y",
+    "create_tx": "a1053a252e054a3da801e816d6e0ccd0483b1b50a1510f60efb9c2184d93ad5f",
+    "policy": {
+      "maxAgeSec": 900,
+      "maxSpreadBps": 100,
+      "minFeeds": 2,
+      "maxToleranceBps": 300
+    },
+    "set_pair_txs": {
+      "USDC->EURC": "6519002eaf3a81ec5cbcb238d650782b22af34fcffd7d562c5c467b6bec1109d",
+      "EURC->USDC": "bd11352cd259e77e7e8bae59285365b32f09b6183f0856c58a8f2b2382eebb70"
+    }
+  },
+  "simulation": {
+    "issuer": "GB3YACMMNOG3BSSJAMHBKRHVNBOJG3NF443RZPSIODWEIKUDOAZJUV72",
+    "maker": "GBLDJJBULYAMEC5KLECZFM7K6DDC7RRWXT4TRS5M2GIOSVBRNZCMHMUG",
+    "sender": "GCQLFXXRFC6ZOTX4T5VQD5WRZJPHL66WUOLGBD4ZJ3MOVSWWDOESTCCY",
+    "anchor": "GB4QKIMJZA24DUFSTSVCHOASZX6I27CR2MAJKMPSMSXBPNQLVR7GUHHJ",
+    "txs": {
+      "issuer home domain": "7ca07d0c9574e9ed2cfa6e2407abdf7d99c59a5a35b476e3afa89a6bb9e96e2b",
+      "maker trustlines": "9a297767296dbb8cde90f5fc91371035c0dee4d2d21ae3bdabe7e956e81bcadb",
+      "anchor trustlines": "0c6fb556005e436366b740ff9d5a3903909c168b5466dc33395c1099150348fd",
+      "sender trustlines": "e7828f0cc1b729fdcced2b1288e74df2dbf43337beb965c677e05289361635ab",
+      "issue test assets": "3ff5aff0bc2429a2aa86c0782cc1ce03c11691596e4e99e6b606f4881dbc77d2",
+      "fund sender with USDC": "3bbe687dc3b3b5b6d652cf36b53f4b1eb92bb0e76451be9cd4bbb62a6bd892c7",
+      "healthy ARS": "c86108cd333869ae4ebe5bd6f9c46da07faff46193a188f54aabaa6832e8926e",
+      "healthy PEN": "d5803efdc2158448b0d78f436e6e93fa99df4a4f2b958d755112a407f9e7ed87",
+      "healthy NGNC": "57c239dd4b801fd77f820f51ddd12e7149c2a6bf5b6789468421af22424e700a"
+    }
+  },
+  "pq_account_version": 2,
+  "pq_account_uploaded_at": "2026-12-26T17:01:01.847Z",
+  "pq_account_previous": [
+    {
+      "wasm": "4a560425f51c8a36ef401fc9426382462df211751d440707240c9a463f834b98",
+      "upload_tx": "02d5d748538216485c2093897b01d58b9dc80d6ddeea489ece8978c34f90f0e7"
+    }
+  ]
+}
