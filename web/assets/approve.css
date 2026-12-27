@@ -1,0 +1,146 @@
+/* Approval page: one card, centred, on the dashboard's surfaces. */
+
+.approve {
+  display: grid;
+  justify-items: center;
+  padding: clamp(1.5rem, 5vw, 4rem) clamp(1rem, 4vw, 2rem) 5rem;
+  outline: none;
+}
+#approve-root {
+  width: 100%;
+  max-width: 680px;
+}
+.approve-card {
+  display: grid;
+  gap: 1.15rem;
+  padding: clamp(1.4rem, 4vw, 2.25rem);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--lift);
+}
+.approve-card h1 {
+  font-size: clamp(1.9rem, 1.3rem + 1.8vw, 2.6rem);
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+}
+.approve-card .asker {
+  background: linear-gradient(transparent 62%, var(--foil-wash) 62%);
+}
+.approve-card .lede {
+  font-size: var(--t-body);
+  color: var(--ink-2);
+}
+.eyebrow {
+  font-size: var(--t-micro);
+  font-weight: 600;
+  color: var(--ink-2);
+  letter-spacing: 0.01em;
+}
+.approve-card .actions,
+.approve-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.approve-card .facts {
+  margin: 0;
+}
+
+/* What the agent could do, in sentences */
+.terms-now {
+  padding: 1rem 1.15rem;
+  border-radius: 14px;
+  background: var(--ground);
+  border: 1px solid var(--rule);
+  font-size: var(--t-body);
+}
+.terms-now div {
+  grid-template-columns: 3.75rem minmax(0, 1fr);
+}
+
+/* Tightening */
+.tighten {
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  padding: 0 1.1rem;
+}
+.tighten[open] {
+  padding-bottom: 1.1rem;
+}
+.tighten > summary {
+  padding: 0.85rem 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tighten > .fine {
+  margin-bottom: 0.85rem;
+}
+.tighten-form {
+  display: grid;
+  gap: 1rem;
+}
+.token-row {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+  margin: 0;
+  padding: 0 0 1rem;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+}
+.token-row .check {
+  padding-top: 2rem;
+}
+.token-row.off .field {
+  opacity: 0.45;
+}
+.tighten-form .field .error,
+.tighten-form > .error,
+.recipient-list .error {
+  font-size: var(--t-micro);
+}
+.tighten-form .field.days {
+  max-width: 14rem;
+}
+.recipient-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.recipient-list legend {
+  font-weight: 600;
+  font-size: var(--t-small);
+  margin-bottom: 0.4rem;
+  padding: 0;
+}
+.recipient-list .check {
+  font-weight: 500;
+  align-items: flex-start;
+}
+
+/* Done */
+.approved .done-mark {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: var(--foil);
+  color: var(--foil-on);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .token-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .token-row .check {
+    padding-top: 0;
+  }
+}

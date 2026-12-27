@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Approve an agent · Pappus</title>
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <link rel="stylesheet" href="/assets/approve.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "@noble/post-quantum/": "/vendor/@noble/post-quantum/",
+        "@noble/curves/": "/vendor/@noble/curves/",
+        "@noble/hashes/": "/vendor/@noble/hashes/"
+      }
+    }
+  </script>
+</head>
+<body class="app approve-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="appbar">
+      <a class="wordmark" href="/" aria-label="Pappus home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
+        pappus
+      </a>
+      <span class="appbar-title">Approve an agent</span>
+      <nav class="topnav" aria-label="Main">
+        <a href="/dashboard#accounts">Your account</a>
+        <a href="/docs" class="hide-sm">Docs</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="approve" tabindex="-1">
+    <div id="approve-root" aria-live="polite">
+      <article class="approve-card"><p class="muted">Reading the request…</p></article>
+    </div>
+  </main>
+
+  <dialog id="unlock-dialog" class="dialog">
+    <form method="dialog" id="unlock-form">
+      <h2>Unlock your owner key</h2>
+      <p class="fine">Your key is locked in this browser with your passphrase. It never leaves this device.</p>
+      <div class="field"><label for="unlock-pass">Passphrase</label><input id="unlock-pass" type="password" autocomplete="current-password" required></div>
+      <p class="error" id="unlock-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn quiet" value="cancel" formnovalidate>Not now</button>
+        <button class="btn" value="ok" id="unlock-ok">Unlock and sign</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/assets/approve.js"></script>
+</body>
+</html>
