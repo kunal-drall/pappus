@@ -439,6 +439,7 @@ async function send(xdr, built) {
 async function settle(id, el) {
   el.disabled = true;
   el.textContent = 'Preparing…';
+  state.settling = null;
   try {
     const built = await api(`/v1/hedges/${encodeURIComponent(id)}/settle`, { network: NETWORK, account: state.account });
     let signed = '';
@@ -490,7 +491,8 @@ function lockRow(h) {
   } else {
     now = '<span class="status next">Voided</span><span class="sub">Margins returned</span>';
   }
-  const error = state.settling?.id === h.id ? `<span class="sub err">${esc(state.settling.error.message)}</span>` : '';
+  // A settle error belongs to a lock still waiting to settle; once it closes, the error is moot.
+  const error = state.settling?.id === h.id && h.status === 'matured' ? `<span class="sub err">${esc(state.settling.error.message)}</span>` : '';
   return `<tr>
     <td><strong>${esc(h.currency)}</strong><span class="sub">${side} dollars</span><span class="sub hash">${esc(h.id)}</span></td>
     <td class="num">${esc(money(h.amount))}<span class="sub">margin ${esc(money(h.margin))}</span></td>
