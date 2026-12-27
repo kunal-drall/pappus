@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pappus docs</title>
+  <meta name="description" content="Pappus API reference and guides: guarded stablecoin quotes and payments on Stellar, post-quantum smart accounts with capped agent keys, and CCTP V2 deposits.">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="appbar">
+      <a class="wordmark" href="/" aria-label="Pappus home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
+        pappus
+      </a>
+      <span class="appbar-title">Docs</span>
+      <nav class="topnav" aria-label="Main">
+        <a href="/widget" class="hide-sm">Widget</a>
+        <a href="/dashboard">Console</a>
+        <a href="/v1" class="hide-sm">API index</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="docs">
+    <nav class="toc" aria-label="Documentation">
+      <p class="toc-heading">Start</p>
+      <ul>
+        <li><a href="#intro">Introduction</a></li>
+        <li><a href="#conventions">Conventions and errors</a></li>
+        <li><a href="#auth">API keys and modes</a></li>
+      </ul>
+      <p class="toc-heading">Guides</p>
+      <ul>
+        <li><a href="#guide-pay">Convert and pay with a floor</a></li>
+        <li><a href="#webhooks">Receive webhooks</a></li>
+        <li><a href="#guide-links">Sell with a payment link</a></li>
+        <li><a href="#guide-widget">Add checkout to a web page</a></li>
+        <li><a href="#guide-mcp">Connect an AI assistant</a></li>
+        <li><a href="#guide-agent">Give an agent a capped key</a></li>
+        <li><a href="#guide-cctp">Bring USDC from Base</a></li>
+        <li><a href="#cashouts">Cash out to a bank</a></li>
+        <li><a href="#guide-sim">Try a corridor in the simulator</a></li>
+      </ul>
+      <p class="toc-heading">Concepts</p>
+      <ul>
+        <li><a href="#guard">How the guard sets a floor</a></li>
+        <li><a href="#account">The account contract</a></li>
+        <li><a href="#relayer">What the relayer can and can't do</a></li>
+      </ul>
+      <p class="toc-heading">Reference</p>
+      <ul>
+        <li><a href="#ref-quotes">Quotes</a></li>
+        <li><a href="#ref-payments">Payments and transactions</a></li>
+        <li><a href="#ref-links">Payment links</a></li>
+        <li><a href="#ref-events">Events</a></li>
+        <li><a href="#ref-corridors">Pairs, corridors, pulse</a></li>
+        <li><a href="#ref-accounts">Accounts</a></li>
+        <li><a href="#ref-deposits">CCTP deposits</a></li>
+        <li><a href="#ref-cashouts">Cash-outs</a></li>
+        <li><a href="#ref-sim">Simulator</a></li>
+        <li><a href="#ref-errors">Error codes</a></li>
+        <li><a href="#limits">Limits of this release</a></li>
+      </ul>
+    </nav>
+
+    <main id="content" class="doc">
+
+      <section id="intro">
+        <h1>Pappus docs</h1>
+        <p class="lead-doc">Pappus is an HTTP API for stablecoin products on Stellar. It prices conversions against oracle references and writes a floor into every payment, so a bad market makes the payment fail instead of filling at a bad price. It also runs smart accounts whose owner key is post-quantum and whose agent keys can only spend within limits, and it brings USDC in from other chains with Circle CCTP V2.</p>
+        <table class="ruled kv">
+          <tbody>
+            <tr><th scope="row">Base URL</th><td><code>https://pappus.dev/v1</code></td></tr>
+            <tr><th scope="row">Authentication</th><td>An API key from the <a href="/dashboard">console</a>, sent as <code>Authorization: Bearer sk_test_…</code>. Optional on public endpoints, where it raises your rate limits and logs each request; required for your payments and events. See <a href="#auth">API keys and modes</a>.</td></tr>
+            <tr><th scope="row">Networks</th><td><code>mainnet</code> for quotes, corridors and payment building; <code>testnet</code> for everything, including accounts and deposits.</td></tr>
+            <tr><th scope="row">Client libraries</th><td>JavaScript and TypeScript: <a href="/sdk/v1/README.md">the SDK</a>, importable from <code>https://pappus.dev/sdk/v1/index.js</code>. Python 3.9+: the <code>pappus</code> package, with no dependencies. AI assistants: the MCP server at <code>https://pappus.dev/mcp</code>.</td></tr>
+            <tr><th scope="row">Machine-readable</th><td><a href="/openapi.json">OpenAPI 3.1 spec</a>, <a href="/llms.txt"><code>llms.txt</code></a> and the endpoint index at <a href="/v1"><code>GET /v1</code></a></td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="conventions">
+        <h2>Conventions and errors</h2>
+        <ul class="doc-list">
+          <li>Requests and responses are JSON. Send <code>content-type: application/json</code> on POST.</li>
+          <li>Amounts are decimal strings in whole units, such as <code>"100.50"</code>, with at most 7 decimal places on Stellar and 6 on EVM chains. Numbers in JSON would lose precision, so they are never used for money.</li>
+          <li>Rates are decimal strings: how much of the destination coin one unit of the source coin buys.</li>
+          <li>Basis points (bps) are hundredths of a percent: 50 bps is 0.5%.</li>
+          <li>Pappus never asks for a secret key. It returns unsigned transactions or a payload to sign, and accepts signatures.</li>
+          <li>Every response has an <code>x-request-id</code> header. Errors repeat it as <code>requestId</code>; quote it when you report a problem.</li>
+          <li>Send an <code>Idempotency-Key</code> header (up to 255 characters, such as your order id) on any POST you might retry. The same key and body within 24 hours returns the first response again, marked <code>idempotent-replayed: true</code>, without doing the work twice.</li>
+        </ul>
+        <p>Every error has the same shape, with an HTTP status that fits it:</p>
+<pre class="code">{
+  <span class="k">"error"</span>: {
+    <span class="k">"code"</span>: <span class="s">"UNSUPPORTED_PAIR"</span>,
+    <span class="k">"message"</span>: <span class="s">"supported pairs on mainnet: USDC->EURC, EURC->USDC, USDC->ARS, …"</span>,
+    <span class="k">"details"</span>: <span class="k">null</span>,
+    <span class="k">"requestId"</span>: <span class="s">"req_Qm9vZ1hFZ2xh"</span>,
+    <span class="k">"docs"</span>: <span class="s">"https://pappus.dev/docs#ref-errors"</span>
+  }
+}</pre>
+        <p>Some errors add <code>details</code>, such as the transaction hash and explorer link for a payment the network refused. All codes are listed under <a href="#ref-errors">Error codes</a>.</p>
+      </section>
+
+      <section id="auth">
+        <h2>API keys and modes</h2>
+        <p>Sign in to the <a href="/dashboard">console</a> with a passkey to get a workspace and your first key. There are no passwords and no email address. A key belongs to one workspace and one mode:</p>
+        <table class="ruled params">
+          <thead><tr><th scope="col">Key</th><th scope="col">Where it goes</th><th scope="col">What it can call</th></tr></thead>
+          <tbody>
+            <tr><td><code>sk_test_…</code>, <code>sk_live_…</code></td><td>Your servers only. Shown once, then stored as a hash.</td><td>Every endpoint, including <a href="#ref-payments">your payments</a> and <a href="#ref-events">events</a>.</td></tr>
+            <tr><td><code>pk_test_…</code>, <code>pk_live_…</code></td><td>Web pages, such as the <a href="#guide-widget">checkout widget</a>. Can be limited to your sites' origins.</td><td>Quotes, pairs, corridors, building and submitting payments, cash-outs, and status: what a page needs while the payer's own wallet signs.</td></tr>
+          </tbody>
+        </table>
+        <ul class="doc-list">
+          <li><strong>Test keys work on testnet and live keys on mainnet.</strong> A request without a <code>network</code> uses the key's network; naming the other one is refused with <code>KEY_MODE_MISMATCH</code> (403). Accounts, deposits, the faucet and the simulator are testnet only, so they refuse live keys.</li>
+          <li><strong>Keys are optional on public endpoints.</strong> Without one, limits are per IP address and nothing is logged. With one, limits are ten times higher for a secret key and twice as high for a publishable one, and each request appears in the console's logs for 14 days with its body and response.</li>
+          <li><strong>Roll a key</strong> in the console to replace it with a new one of the same name and type; the old one stops working at once. Revoke a key to switch it off for good.</li>
+        </ul>
+        <div class="snippets" data-snippets>
+          <div class="snippet-tabs" role="tablist" aria-label="Language"><button type="button" role="tab" data-lang="curl" aria-selected="true">curl</button><button type="button" role="tab" data-lang="js" aria-selected="false">JavaScript</button><button type="button" role="tab" data-lang="py" aria-selected="false">Python</button></div>
+<pre class="code" data-lang="curl">curl https://pappus.dev/v1/quotes \
+  -H "Authorization: Bearer $PAPPUS_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"from":"USDC","to":"EURC","amount":"100"}'</pre>
+<pre class="code" data-lang="js" hidden><span class="k">const</span> pappus = <span class="k">new</span> Pappus({ apiKey: process.env.PAPPUS_KEY }); <span class="c">// sk_live_ picks mainnet, sk_test_ testnet</span>
+<span class="k">const</span> quote = <span class="k">await</span> pappus.quotes.create({ from: <span class="s">'USDC'</span>, to: <span class="s">'EURC'</span>, amount: <span class="s">'100'</span> });</pre>
+<pre class="code" data-lang="py" hidden><span class="k">from</span> pappus <span class="k">import</span> Pappus
+
+pappus = Pappus(api_key=os.environ[<span class="s">"PAPPUS_KEY"</span>])
+quote = pappus.quotes.create(from_=<span class="s">"USDC"</span>, to=<span class="s">"EURC"</span>, amount=<span class="s">"100"</span>)</pre>
+        </div>
+        <p>Key errors: <code>UNAUTHENTICATED</code> (401) when an endpoint needs a secret key and none was sent, <code>INVALID_API_KEY</code> or <code>API_KEY_REVOKED</code> (401), <code>PUBLISHABLE_KEY_NOT_ALLOWED</code> (403) for a publishable key on a server-only endpoint, and <code>ORIGIN_NOT_ALLOWED</code> (403) for a publishable key used from a site it isn't limited to.</p>
+      </section>
+
+      <section id="guide-pay">
+        <h2>Convert and pay with a floor</h2>
+        <p>Send 1,000 USDC so the recipient gets EURC, and refuse if the exchange can't pay close to the market rate.</p>
+        <h3>1. Quote</h3>
+        <div class="snippets" data-snippets>
+          <div class="snippet-tabs" role="tablist" aria-label="Language"><button type="button" role="tab" data-lang="curl" aria-selected="true">curl</button><button type="button" role="tab" data-lang="js" aria-selected="false">JavaScript</button></div>
+<pre class="code" data-lang="curl">curl -X POST https://pappus.dev/v1/quotes \
+  -H 'content-type: application/json' \
+  -d '{"network":"mainnet","from":"USDC","to":"EURC","amount":"1000"}'</pre>
+<pre class="code" data-lang="js" hidden><span class="k">import</span> { Pappus } <span class="k">from</span> <span class="s">'https://pappus.dev/sdk/v1/index.js'</span>;
+
+<span class="k">const</span> pappus = <span class="k">new</span> Pappus({ network: <span class="s">'mainnet'</span> });
+<span class="k">const</span> quote = <span class="k">await</span> pappus.quotes.create({ from: <span class="s">'USDC'</span>, to: <span class="s">'EURC'</span>, amount: <span class="s">'1000'</span> });
+<span class="k">if</span> (quote.verdict !== <span class="s">'ok'</span>) <span class="k">throw new</span> Error(quote.reason);</pre>
+        </div>
+        <p>If <code>verdict</code> is <code>"ok"</code>, <code>best.amountOut</code> is what the exchange is offering and <code>minOut</code> is the floor: the reference rate less your tolerance (the pair's default unless you pass <code>toleranceBps</code>: 0.5%, or 2% for ARS). The quote's <code>id</code> locks that floor for 60 seconds. Any other verdict comes with a <code>reason</code>; when the amount is too large for the market, <code>maxSafe.amount</code> is the most that clears the floor now.</p>
+        <h3>2. Build the payment</h3>
+        <div class="snippets" data-snippets>
+          <div class="snippet-tabs" role="tablist" aria-label="Language"><button type="button" role="tab" data-lang="curl" aria-selected="true">curl</button><button type="button" role="tab" data-lang="js" aria-selected="false">JavaScript</button></div>
+<pre class="code" data-lang="curl">curl -X POST https://pappus.dev/v1/payments \
+  -H 'content-type: application/json' \
+  -H 'idempotency-key: order-1042' \
+  -d '{"quoteId":"q1.eyJu…","source":"G…SENDER","destination":"G…RECIPIENT"}'</pre>
+<pre class="code" data-lang="js" hidden><span class="k">const</span> payment = <span class="k">await</span> pappus.payments.create(
+  { quoteId: quote.id, source, destination },
+  { idempotencyKey: <span class="s">'order-1042'</span> },
+);</pre>
+        </div>
+        <p>Pappus finds a route that still pays at least the locked floor, checks the sender's balance and both trustlines, and returns an unsigned <code>xdr</code>: a path payment whose <code>destMin</code> is the floor. It expires after 120 seconds. If the market fell under the floor since the quote, the answer is <code>NO_SAFE_ROUTE</code>; ask for a new quote. You can also skip the quote and send <code>from</code>, <code>to</code> and <code>amount</code> here instead of <code>quoteId</code>.</p>
+        <h3>3. Sign and submit</h3>
+        <p>Sign the <code>xdr</code> with the sender's key in your wallet or backend, then submit it.</p>
+        <div class="snippets" data-snippets>
+          <div class="snippet-tabs" role="tablist" aria-label="Language"><button type="button" role="tab" data-lang="curl" aria-selected="true">curl</button><button type="button" role="tab" data-lang="js" aria-selected="false">JavaScript</button></div>
+<pre class="code" data-lang="curl">curl -X POST https://pappus.dev/v1/transactions \
+  -H 'content-type: application/json' \
+  -d '{"network":"mainnet","xdr":"AAAA…signed"}'</pre>
+<pre class="code" data-lang="js" hidden><span class="c">// kit: Stellar Wallets Kit, Varial or MetaMask's Stellar adapter. On a server: keypairSigner from the SDK.</span>
+<span class="k">const</span> { signedTxXdr } = <span class="k">await</span> kit.signTransaction(payment.xdr, {
+  networkPassphrase: payment.networkPassphrase,
+  address: source,
+});
+<span class="k">const</span> sent = <span class="k">await</span> pappus.transactions.submit({ xdr: signedTxXdr });
+
+<span class="c">// or all three steps in one call:</span>
+<span class="k">await</span> pappus.pay({ from: <span class="s">'USDC'</span>, to: <span class="s">'EURC'</span>, amount: <span class="s">'1000'</span>, destination, signer: kit });</pre>
+        </div>
+        <p>If prices moved under the floor before the payment reached a ledger, Stellar rejects it with <code>op_under_dest_min</code>, Pappus answers <code>TRANSACTION_FAILED</code>, and no funds move. Here is <a href="https://stellar.expert/explorer/testnet/tx/5e56bfc0b826a4f56f54c90f8eaa44b9c53b1484cb96bd2725a0da5e072382b0">one refused on testnet</a>.</p>
+        <h3>Charging your own fee</h3>
+        <p>Add <code>"feeBps": 30</code> and <code>"feeAccount": "G…YOU"</code>. The fee is taken from the amount before conversion and paid to you in the same transaction, so it settles or fails with the payment. The cap is 200 bps.</p>
+      </section>
+
+      <section id="webhooks">
+        <h2>Receive webhooks</h2>
+        <p>Pappus follows each payment your key builds, even when the payer's wallet submits it straight to Stellar, and tells your server how it ended. Add an endpoint under <strong>Webhooks</strong> in the console, choose the events it gets, and copy its <code>whsec_…</code> signing secret.</p>
+        <p>Each event is a POST with a JSON body:</p>
+<pre class="code">{
+  <span class="k">"id"</span>: <span class="s">"evt_4fT9…"</span>,
+  <span class="k">"object"</span>: <span class="s">"event"</span>,
+  <span class="k">"type"</span>: <span class="s">"payment.succeeded"</span>,
+  <span class="k">"apiVersion"</span>: <span class="s">"2026-12-01"</span>,
+  <span class="k">"created"</span>: <span class="s">"2026-12-27T10:04:12.000Z"</span>,
+  <span class="k">"mode"</span>: <span class="s">"live"</span>,
+  <span class="k">"data"</span>: { <span class="k">"id"</span>: <span class="s">"6ce74cac…"</span>, <span class="k">"status"</span>: <span class="s">"succeeded"</span>, <span class="k">"amount"</span>: <span class="s">"1000"</span>, <span class="k">"floor"</span>: <span class="s">"931.09"</span>, <span class="k">"delivered"</span>: <span class="s">"936.12"</span>, … }
+}</pre>
+        <h3>Check the signature</h3>
+        <p>The <code>Pappus-Signature</code> header is <code>t=&lt;unix seconds&gt;,v1=&lt;hex&gt;</code>, where the hex is HMAC-SHA256 of <code>t + "." + body</code> keyed with your secret. While you rotate a secret it carries a <code>v1</code> for each of the two secrets. Check it against the raw body, before parsing, and refuse timestamps more than five minutes old. The SDKs do all of this:</p>
+        <div class="snippets" data-snippets>
+          <div class="snippet-tabs" role="tablist" aria-label="Language"><button type="button" role="tab" data-lang="js" aria-selected="true">JavaScript</button><button type="button" role="tab" data-lang="py" aria-selected="false">Python</button></div>
+<pre class="code" data-lang="js"><span class="k">import</span> { verifyWebhook } <span class="k">from</span> <span class="s">'@pappus/sdk'</span>;
+
+app.post(<span class="s">'/pappus/webhooks'</span>, express.raw({ type: <span class="s">'application/json'</span> }), <span class="k">async</span> (req, res) => {
+  <span class="k">const</span> event = <span class="k">await</span> verifyWebhook(req.body, req.get(<span class="s">'Pappus-Signature'</span>), process.env.PAPPUS_WEBHOOK_SECRET);
+  <span class="k">if</span> (event.type === <span class="s">'payment.succeeded'</span>) <span class="k">await</span> markPaid(event.data.id, event.data.delivered);
+  res.sendStatus(200);
+});</pre>
+<pre class="code" data-lang="py" hidden><span class="k">from</span> pappus <span class="k">import</span> webhooks
+
+<span class="k">@app.post</span>(<span class="s">"/pappus/webhooks"</span>)
+<span class="k">def</span> pappus_webhook():
+    event = webhooks.verify(request.get_data(), request.headers.get(<span class="s">"Pappus-Signature"</span>), os.environ[<span class="s">"PAPPUS_WEBHOOK_SECRET"</span>])
+    <span class="k">if</span> event[<span class="s">"type"</span>] == <span class="s">"payment.succeeded"</span>:
+        mark_paid(event[<span class="s">"data"</span>][<span class="s">"id"</span>], event[<span class="s">"data"</span>][<span class="s">"delivered"</span>])
+    <span class="k">return</span> <span class="s">""</span>, 200</pre>
+        </div>
+        <h3>Answer quickly, expect repeats</h3>
+        <ul class="doc-list">
+          <li>Answer with any 2xx within 10 seconds; do slow work afterwards. Anything else is retried after 1 minute, 5 minutes, 30 minutes, 2, 6 and 12 hours, and a day: eight attempts over about a day and a half.</li>
+          <li>An event can arrive more than once, and out of order. Use its <code>id</code> to skip ones you've handled, and the payment's <code>status</code> rather than the order they came in.</li>
+          <li>An endpoint that has failed every delivery for three days is switched off; the console says why, and you can switch it back on and retry from there.</li>
+          <li>Each delivery also carries <code>pappus-event-id</code>, <code>pappus-event-type</code>, <code>pappus-delivery-id</code> and <code>pappus-delivery-attempt</code> headers.</li>
+          <li>Live endpoints must use https. Endpoints on private or internal addresses are refused, in both modes.</li>
+        </ul>
+        <p>The console's <strong>Send a test event</strong> sends a <code>ping</code> and shows what your server answered. The same events can be read back with <a href="#ref-events"><code>GET /v1/events</code></a>.</p>
+      </section>
+
+      <section id="guide-links">
+        <h2>Sell with a payment link</h2>
+        <p>A payment link is a price in one stablecoin and a hosted checkout page at <code>/pay/{id}</code>. Send it to a customer, put it behind a button, or print it as a QR code. There's no code to run on your side: the customer connects their Stellar wallet, picks the coin they pay with, and signs. The checkout offers Varial (the Stellar wallet once called Freighter) and, for mainnet links, MetaMask, where Stellar is a default network. Any other Stellar wallet works by copying the transaction to sign and pasting it back.</p>
+        <ul class="doc-list">
+          <li><strong>You receive at least the price.</strong> Each payment's floor (<code>destMin</code>) is the price, so the network refuses to settle for less. A customer paying from another coin gets a guarded conversion sized so its floor alone covers the price; if the market can't meet it, nothing moves.</li>
+          <li><strong>It's followed like any payment.</strong> Payments through a link belong to your workspace: they show under Payments in the console and in <code>GET /v1/payments</code>, and send <code>payment.succeeded</code> to your webhooks with <code>paymentLink</code> set to the link's id.</li>
+          <li><strong>Send people back.</strong> With a <code>returnUrl</code>, the checkout offers a way back to your site after paying, with <code>pappus_payment</code> (the transaction hash) and <code>pappus_link</code> added. Check the payment with your secret key before you fulfil the order; don't trust the address bar.</li>
+        </ul>
+        <p>Make links in the console under <a href="/dashboard#links">Payment links</a>, or from your server:</p>
+        <div class="snippets" data-snippets>
+          <div class="snippet-tabs" role="tablist" aria-label="Language"><button type="button" role="tab" data-lang="curl" aria-selected="true">curl</button><button type="button" role="tab" data-lang="js" aria-selected="false">JavaScript</button><button type="button" role="tab" data-lang="py" aria-selected="false">Python</button></div>
+<pre class="code" data-lang="curl">curl https://pappus.dev/v1/payment_links \
+  -H "Authorization: Bearer $PAPPUS_SECRET_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"label":"Annual plan","amount":"25","currency":"USDC","destination":"G…YOUR_ACCOUNT","returnUrl":"https://example.com/thanks"}'</pre>
+<pre class="code" data-lang="js" hidden><span class="k">const</span> link = <span class="k">await</span> pappus.paymentLinks.create({
+  label: <span class="s">'Annual plan'</span>, amount: <span class="s">'25'</span>, currency: <span class="s">'USDC'</span>,
+  destination: process.env.TREASURY_ACCOUNT, returnUrl: <span class="s">'https://example.com/thanks'</span>,
+});
+<span class="c">// Send link.url to the customer.</span></pre>
+<pre class="code" data-lang="py" hidden>link = pappus.payment_links.create(
+    label=<span class="s">"Annual plan"</span>, amount=<span class="s">"25"</span>, currency=<span class="s">"USDC"</span>,
+    destination=os.environ[<span class="s">"TREASURY_ACCOUNT"</span>], return_url=<span class="s">"https://example.com/thanks"</span>,
+)
+<span class="c"># Send link["url"] to the customer.</span></pre>
+        </div>
+        <p>Test keys make testnet links, which customers pay with test coins; live keys make mainnet links. The receiving account must already hold a trustline for the coin. Switch a link off with <code>POST /v1/payment_links/{id}</code> and <code>{"active": false}</code>; its page stops taking payments at once.</p>
+      </section>
+
+      <section id="guide-widget">
+        <h2>Add checkout to a web page</h2>
+        <p>The <code>&lt;pappus-pay&gt;</code> element is the whole payment flow in one tag: a live guarded quote, the floor, the wallet, and the outcome. It needs no build step and no dependencies, and runs in Shadow DOM so your styles and its styles don't mix. People sign in their own wallet; secret keys never reach your page or Pappus.</p>
+<pre class="code"><span class="c">&lt;!-- once per page --&gt;</span>
+&lt;<span class="k">script</span> type=<span class="s">"module"</span> src=<span class="s">"https://pappus.dev/widget/v1.js"</span>&gt;&lt;/<span class="k">script</span>&gt;
+
+<span class="c">&lt;!-- where the payment goes --&gt;</span>
+&lt;<span class="k">pappus-pay</span> network=<span class="s">"testnet"</span> to=<span class="s">"ARS"</span> amount=<span class="s">"100"</span>
+  destination=<span class="s">"G…"</span> lock=<span class="s">"destination"</span>&gt;&lt;/<span class="k">pappus-pay</span>&gt;
+
+&lt;<span class="k">script</span>&gt;
+  document.querySelector(<span class="s">'pappus-pay'</span>).addEventListener(<span class="s">'pappus:success'</span>, (e) =&gt; {
+    markOrderPaid(e.detail.hash);   <span class="c">// settled at or above the floor</span>
+  });
+&lt;/<span class="k">script</span>&gt;</pre>
+        <p>Without a wallet extension it falls back to a SEP-7 link and a copyable transaction, and watches the network for the result. Pass your own <code>signer</code> (Stellar Wallets Kit, Varial, MetaMask's Stellar adapter) to use your existing wallet connection. A refused quote shows why and offers the largest amount that clears the floor; <code>pappus:refused-onchain</code> fires if the network refuses the payment. Every attribute, event and style hook is on the <a href="/widget">widget page</a>, with live examples.</p>
+      </section>
+
+      <section id="guide-mcp">
+        <h2>Connect an AI assistant</h2>
+        <p>Pappus is also an MCP server, so Claude, Cursor or any MCP client can quote, check corridors, pay payment links and follow cash-outs in conversation. Those tools need no key. Add your workspace's secret key to the connection and the assistant can also create and manage your payment links; its calls then show in your request log with the tool's name.</p>
+<pre class="code"><span class="c"># Claude Code</span>
+claude mcp add --transport http pappus https://pappus.dev/mcp
+
+<span class="c"># With your workspace's tools (a test key makes testnet links)</span>
+claude mcp add --transport http pappus https://pappus.dev/mcp --header <span class="s">"Authorization: Bearer sk_test_…"</span>
+
+<span class="c"># Cursor, Windsurf and other clients: add to the MCP config</span>
+{ <span class="k">"mcpServers"</span>: { <span class="k">"pappus"</span>: { <span class="k">"url"</span>: <span class="s">"https://pappus.dev/mcp"</span>,
+  <span class="k">"headers"</span>: { <span class="k">"Authorization"</span>: <span class="s">"Bearer sk_test_…"</span> } } } }</pre>
+        <table class="ruled params">
+          <thead><tr><th scope="col">Tool</th><th scope="col">Does</th></tr></thead>
+          <tbody>
+            <tr><td><code>get_quote</code></td><td>A guarded quote with its floor, verdict and quote id.</td></tr>
+            <tr><td><code>list_corridors</code>, <code>get_market_pulse</code></td><td>Local-currency corridors and live mainnet sizes that clear the floor.</td></tr>
+            <tr><td><code>build_payment</code></td><td>An unsigned payment and a SEP-7 link (<code>web+stellar:tx?…</code>) the user opens in their wallet to sign.</td></tr>
+            <tr><td><code>get_transaction</code></td><td>Whether a payment settled, with its explorer link.</td></tr>
+            <tr><td><code>get_agent_limits</code></td><td>An agent key's limits and what it has spent this period.</td></tr>
+            <tr><td><code>simulate_remittance</code>, <code>set_simulator_market</code></td><td>The testnet simulator: send through a corridor, or make its market thin or manipulated.</td></tr>
+            <tr><td><code>get_payment_link</code>, <code>pay_payment_link</code></td><td>What a payment link charges and who it pays, and the unsigned payment of its price from the payer's account, in its coin or converted from another.</td></tr>
+            <tr><td><code>create_payment_link</code>, <code>list_payment_links</code>, <code>update_payment_link</code></td><td>With a secret key: make a checkout link, see what each link has taken, switch one off or rename it.</td></tr>
+            <tr><td><code>list_cashout_anchors</code>, <code>get_cashout</code>, <code>build_cashout_payment</code></td><td>Anchors that pay out to banks, where a cash-out stands, and the payment that funds it once the anchor is ready. The person starts a cash-out in the console, where the anchor collects their details.</td></tr>
+          </tbody>
+        </table>
+        <p>No tool can move funds. The assistant prepares; the person signs in their own wallet, and the floor is in the transaction they sign. A key on the connection only lets the assistant manage your links; it can't sign or send anything.</p>
+      </section>
+
+      <section id="guide-agent">
+        <h2>Give an agent a capped key</h2>
+        <p>An AI agent should be able to pay for things without being able to empty the account. With a Pappus Account, the owner key stays with the person and the agent gets a key the contract limits. This works on testnet. The dashboard does every step in the browser, and the snippets below show the same calls from code.</p>
+        <h3>1. Make the owner key and the account</h3>
+<pre class="code"><span class="k">import</span> { ml_dsa44 } <span class="k">from</span> <span class="s">'@noble/post-quantum/ml-dsa.js'</span>;
+<span class="k">const</span> owner = ml_dsa44.keygen(crypto.getRandomValues(<span class="k">new</span> Uint8Array(32)));
+<span class="c">// keep owner.secretKey on the user's device; send only the public key</span>
+<span class="k">const</span> { address } = <span class="k">await</span> post(<span class="s">'/v1/accounts'</span>, {
+  network: <span class="s">'testnet'</span>, ownerPublicKey: hex(owner.publicKey),
+});</pre>
+        <p>The address is derived from the public key, so calling this again with the same key returns the same account with <code>"created": false</code>.</p>
+        <h3>2. Add the agent, approved by the owner</h3>
+<pre class="code"><span class="k">const</span> action = {
+  type: <span class="s">'add_agent'</span>,
+  agent: hex(agentPublicKey),            <span class="c">// Ed25519, 32 bytes</span>
+  limits: { USDC: { perPeriod: <span class="s">'10'</span>, perTx: <span class="s">'5'</span> } }, <span class="c">// up to 8 tokens</span>
+  periodHours: 24,                       <span class="c">// periods count from the grant start</span>
+  recipients: [<span class="s">'G…MERCHANT'</span>],             <span class="c">// optional: leave out to allow anyone</span>
+  expiresInDays: 7,
+};
+<span class="k">const</span> prep = <span class="k">await</span> post(<span class="s">`/v1/accounts/${address}/calls`</span>, { network: <span class="s">'testnet'</span>, action });
+<span class="k">const</span> signature = ml_dsa44.sign(unhex(prep.payload), owner.secretKey);
+<span class="k">await</span> post(<span class="s">`/v1/accounts/${address}/calls/submit`</span>, {
+  network: <span class="s">'testnet'</span>, authEntry: prep.authEntry, validUntilLedger: prep.validUntilLedger,
+  signature: { type: <span class="s">'owner'</span>, signature: hex(signature) },
+});</pre>
+        <h3>3. The agent pays</h3>
+        <p>Same two calls, with a <code>transfer</code> action and an agent signature:</p>
+<pre class="code">action = { type: <span class="s">'transfer'</span>, token: <span class="s">'USDC'</span>, to: <span class="s">'G…MERCHANT'</span>, amount: <span class="s">'4'</span> };
+<span class="c">// …prepare as above, then</span>
+signature: { type: <span class="s">'agent'</span>, publicKey: hex(agentPublicKey), signature: hex(ed25519.sign(payload, agentSecret)) }</pre>
+        <p>If the agent goes over its limit for the period or its per-payment cap, pays someone not on its list, uses a token it wasn't given, or was removed, the account contract refuses the transaction on-chain and the API answers <code>LIMIT_EXCEEDED</code>, <code>PER_TX_LIMIT_EXCEEDED</code>, <code>RECIPIENT_NOT_ALLOWED</code>, <code>TOKEN_NOT_ALLOWED</code> or <code>UNKNOWN_AGENT</code>. Remove one agent with <code>{"type":"remove_agent","agent":"…"}</code> (the agent can also remove itself), or every agent at once with <code>{"type":"revoke_all"}</code>.</p>
+        <h3>Or let the agent ask</h3>
+        <p>An agent that doesn't hold the owner key can ask for its own. It posts the limits it wants and gets a link; the owner opens it, can tighten the limits, and approves with their key in the browser. The agent polls until the status is <code>approved</code>.</p>
+<pre class="code"><span class="k">const</span> { id, approveUrl } = <span class="k">await</span> post(<span class="s">'/v1/grants'</span>, {
+  network: <span class="s">'testnet'</span>, account: address, agentKey: hex(agentPublicKey), label: <span class="s">'shopping-bot'</span>,
+  limits: { USDC: { perPeriod: <span class="s">'10'</span>, perTx: <span class="s">'5'</span> } }, expiresInDays: 7,
+});
+<span class="c">// send approveUrl to the owner, then</span>
+<span class="k">const</span> { status } = <span class="k">await</span> get(<span class="s">`/v1/grants/${id}`</span>);   <span class="c">// pending | approved | changed | revoked | expired</span></pre>
+      </section>
+
+      <section id="guide-cctp">
+        <h2>Bring USDC from Base</h2>
+        <p>CCTP V2 burns USDC on the source chain and mints it on Stellar. Pappus prepares the two EVM calls and finishes the mint. The recipient can be any Stellar account, including a Pappus Account (<code>C…</code>).</p>
+<pre class="code">curl -X POST https://pappus.dev/v1/deposits/cctp \
+  -H 'content-type: application/json' \
+  -d '{"sourceChain":"base-sepolia","amount":"25","recipient":"C…ACCOUNT"}'</pre>
+        <ol class="doc-list">
+          <li>Send <code>calls[0]</code> (approve USDC) and then <code>calls[1]</code> (<code>depositForBurnWithHook</code>) from your EVM wallet.</li>
+          <li>Wait for Circle's attestation. A standard transfer takes about 15 minutes.</li>
+          <li><code>POST /v1/deposits/cctp/complete</code> with <code>sourceChain</code> and the burn <code>txHash</code>. On testnet Pappus relays the mint itself; otherwise pass <code>submitter</code> to get a transaction to sign.</li>
+        </ol>
+        <p>The burn names Circle's Stellar forwarder as both mint recipient and caller, and the hook data carries your Stellar address, so only the forwarder can complete the mint and it can only pay the address you chose.</p>
+      </section>
+
+      <section id="cashouts">
+        <h2>Cash out to a bank</h2>
+        <p>Stellar anchors turn stablecoins into money in a bank account. Pappus speaks their standard protocols (SEP-1, SEP-10 and SEP-24), so one integration reaches each of them: Stellar's test anchor on testnet, Anclap (Argentina and Peru) and Link (Nigeria) on mainnet. <code>GET /v1/anchors</code> lists them with the coins and limits each takes right now.</p>
+        <p>The payer's wallet signs twice and the anchor's own page collects identity and bank details, so <strong>Pappus never sees bank details, keys or funds</strong>. It checks the anchor, builds the payment with the anchor's memo, follows the withdrawal and tells your webhooks. Try it end to end on testnet in the console under <a href="/dashboard#cashout">Cash out to a bank</a>. Cash-outs you start there while signed in belong to your workspace: they're listed on that page, <code>GET /v1/cashouts</code> returns them, and your webhook endpoints get their events.</p>
+        <ol class="doc-list">
+          <li><strong>Get the anchor's challenge.</strong> <code>POST /v1/cashouts/challenge</code> with <code>anchor</code> and <code>account</code>. Pappus reads the anchor's <code>stellar.toml</code> and checks the challenge is signed by its <code>SIGNING_KEY</code>, names this account and has sequence number 0, so it can never be submitted or move money.</li>
+          <li><strong>Sign it in the wallet</strong> and start: <code>POST /v1/cashouts</code> with <code>asset</code>, an optional <code>amount</code> and <code>signedChallenge</code>. Pappus checks the anchor's <code>stellar.toml</code> lists the very coin, issuer included, before anything is sent there. The answer's <code>url</code> is the anchor's page: open it in a popup. It carries a short-lived session, so it's shown once and never stored.</li>
+          <li><strong>Wait for <code>awaiting_payment</code>.</strong> Pappus follows the anchor in the background and sends <code>cashout.awaiting_payment</code>; or poll <code>GET /v1/cashouts/{id}</code>. <code>payment</code> then holds the anchor's account, the amount and the memo that tells it which withdrawal the money is for.</li>
+          <li><strong>Pay.</strong> <code>POST /v1/cashouts/{id}/transaction</code> builds it, memo included. Pass <code>from</code> to pay from another coin: a guarded path payment converts it first, and if the market can't meet the floor, the network fails the whole transaction and nothing reaches the anchor. Sign it, then <code>POST /v1/transactions</code>.</li>
+          <li><strong>Done.</strong> <code>cashout.completed</code> when the anchor has paid out, or <code>cashout.failed</code> if it refunded, expired or failed.</li>
+        </ol>
+        <div class="snippets" data-snippets>
+          <div class="snippet-tabs" role="tablist" aria-label="Language"><button type="button" role="tab" data-lang="js" aria-selected="true">JavaScript</button><button type="button" role="tab" data-lang="py" aria-selected="false">Python</button></div>
+<pre class="code" data-lang="js"><span class="k">const</span> { challenge, networkPassphrase } = <span class="k">await</span> pappus.cashouts.challenge({ anchor: <span class="s">'testanchor'</span>, account });
+<span class="k">const</span> signedChallenge = <span class="k">await</span> wallet.signTransaction(challenge, { networkPassphrase });
+<span class="k">const</span> cashout = <span class="k">await</span> pappus.cashouts.create({ anchor: <span class="s">'testanchor'</span>, account, asset: <span class="s">'USDC'</span>, amount: <span class="s">'5'</span>, signedChallenge });
+window.open(cashout.url); <span class="c">// identity and bank details, on the anchor's page</span>
+
+<span class="c">// On cashout.awaiting_payment:</span>
+<span class="k">const</span> { xdr } = <span class="k">await</span> pappus.cashouts.transaction(cashout.id);
+<span class="k">await</span> pappus.transactions.submit({ xdr: <span class="k">await</span> wallet.signTransaction(xdr, { networkPassphrase }) });</pre>
+<pre class="code" data-lang="py" hidden><span class="k">from</span> stellar_sdk <span class="k">import</span> TransactionEnvelope
+
+c = pappus.cashouts.challenge(anchor=<span class="s">"testanchor"</span>, account=keypair.public_key)
+envelope = TransactionEnvelope.from_xdr(c[<span class="s">"challenge"</span>], c[<span class="s">"networkPassphrase"</span>])
+envelope.sign(keypair)  <span class="c"># a server-held account; a person's account signs in their wallet</span>
+signed = envelope.to_xdr()
+cashout = pappus.cashouts.create(anchor=<span class="s">"testanchor"</span>, account=keypair.public_key, asset=<span class="s">"USDC"</span>, amount=<span class="s">"5"</span>, signed_challenge=signed)
+<span class="c"># Send cashout["url"] to the user. On cashout.awaiting_payment:</span>
+tx = pappus.cashouts.transaction(cashout[<span class="s">"id"</span>])</pre>
+        </div>
+        <p>A cash-out started with a key belongs to its workspace and mode: it's listed by <code>GET /v1/cashouts</code> and other workspaces' keys can't see it. Pappus keeps the anchor's session token sealed (AES-256-GCM) only while the withdrawal is open, and drops it when it ends; if the session expires first, <code>tracking</code> says <code>stopped</code>.</p>
+      </section>
+
+      <section id="guide-sim">
+        <h2>Try a corridor in the simulator</h2>
+        <p>Real local-currency liquidity on Stellar is thin, and nobody should test against it with real money. The simulator rebuilds the Argentina, Peru and Nigeria corridors on testnet:</p>
+        <table class="ruled kv">
+          <tbody>
+            <tr><th scope="row">Real</th><td>Stellar testnet transactions, the guard's floor, and the reference rate, read from Reflector's FX oracle on mainnet.</td></tr>
+            <tr><th scope="row">Simulated</th><td>The coins (test ARS, PEN and NGNC issued by Pappus, worth nothing), the order book (placed by a Pappus market maker), and the bank payout.</td></tr>
+          </tbody>
+        </table>
+<pre class="code"><span class="c"># make the Argentine market look manipulated: best price 15% under the official rate</span>
+curl -X POST https://pappus.dev/v1/simulations/market \
+  -H 'content-type: application/json' -d '{"corridor":"ARS","scenario":"manipulated"}'
+
+<span class="c"># send 40 USDC: the quote is below the floor, so the network refuses the payment</span>
+curl -X POST https://pappus.dev/v1/simulations/remittance \
+  -H 'content-type: application/json' -d '{"corridor":"ARS","amount":"40"}'</pre>
+        <p>The response walks through the quote, the floor, the testnet transaction (settled or refused, with its hash) and, when it settles, a simulated bank payout. The payout uses the fees the real anchor for that corridor publishes. The <a href="/dashboard#simulator">dashboard</a> runs the same calls with buttons.</p>
+      </section>
+
+      <section id="guard">
+        <h2>How the guard sets a floor</h2>
+        <p>For each pair the guard reads two kinds of price from <a href="https://reflector.network">Reflector</a> oracles on Stellar. <strong>Market prices</strong> are what the coins trade at: Reflector's exchange feed, and for coins traded on the Stellar exchange, the median of its last hour of prices there. The <strong>official rate</strong> is the exchange rate between the currencies the coins track. The reference is the market price, kept honest by the official rate:</p>
+        <table class="ruled kv">
+          <tbody>
+            <tr><th scope="row">Fresh</th><td>A price counts only if it is under 15 minutes old. At least 2 must be fresh, or every configured price where a pair has fewer.</td></tr>
+            <tr><th scope="row">Reference</th><td>The median of the fresh market prices. Pairs with no market price (PEN and NGNC today) use the official rate.</td></tr>
+            <tr><th scope="row">Agreement</th><td>The market prices may differ by at most 1%. <code>SPREAD_TOO_WIDE</code> otherwise.</td></tr>
+            <tr><th scope="row">Near the official rate</th><td>The market may sit at most 1% from the official rate, or 12% for ARS, whose token trades about 9% from it. <code>BASIS_TOO_WIDE</code> beyond that: a depeg or a pushed market.</td></tr>
+            <tr><th scope="row">Not moving</th><td>The latest Stellar exchange price may be at most 1% from its hourly median, or 3% for ARS. <code>MARKET_MOVING</code> otherwise; ask again in a few minutes.</td></tr>
+            <tr><th scope="row">Tolerance</th><td>Yours to choose, at most 3%. The default is 0.5%, or 2% for ARS, whose order book is about 3% wide.</td></tr>
+          </tbody>
+        </table>
+<pre class="code">floor = amount × reference × (10000 − toleranceBps) / 10000</pre>
+        <p>The floor becomes <code>destMin</code> on a Stellar path payment, so the network itself enforces it. On testnet the reference is computed by the <a href="https://stellar.expert/explorer/testnet/contract/CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y">FX Guard contract</a> and quotes say <code>"source": "contract"</code>. On mainnet, until the contract is deployed there, the API computes it with the same rules (<code>"source": "off-chain"</code>); the test suite checks both give the same answers.</p>
+        <p>Why the market price and not the official rate: a local-currency token can trade well away from its official rate. A floor at the official rate would refuse every ARS payment in one direction and let a 9% loss through in the other. The hourly median means one large order can't move the reference, and the official-rate band means a slow push can't move it far.</p>
+      </section>
+
+      <section id="account">
+        <h2>The account contract</h2>
+        <p>A Pappus Account is a Soroban custom account. It accepts two kinds of signature over the 32-byte authorization payload:</p>
+        <table class="ruled">
+          <thead><tr><th scope="col">Signer</th><th scope="col">Scheme</th><th scope="col">May do</th></tr></thead>
+          <tbody>
+            <tr><td>Owner</td><td>ML-DSA-44 (FIPS 204), 1,312-byte public key, 2,420-byte signature, empty context. Verified on-chain with Protocol 30's <code>ml_dsa_44_verify</code>.</td><td>Anything: transfers, adding and removing agents, rotating the owner key</td></tr>
+            <tr><td>Agent</td><td>Ed25519, 32-byte public key</td><td>Only <code>transfer</code> calls on tokens it was given, within each token's daily limit, before it expires</td></tr>
+          </tbody>
+        </table>
+        <p>Daily limits reset at 00:00 UTC. The spend for each agent, token and day is kept in contract storage, so a limit holds even if the agent sends many transactions at once.</p>
+      </section>
+
+      <section id="relayer">
+        <h2>What the relayer can and can't do</h2>
+        <p>On testnet, Pappus pays network fees with its own key so users need no XLM. That key never has authority over an account. For every call the server:</p>
+        <ul class="doc-list">
+          <li>rebuilds the transaction itself instead of signing one the client sent;</li>
+          <li>allows only a token <code>transfer</code> from the account, or the account's own <code>add_agent</code>, <code>remove_agent</code> and <code>rotate_owner</code>;</li>
+          <li>attaches exactly one authorization: the account's, for that call, with no nested calls;</li>
+          <li>sets the authorization to expire about 10 minutes (120 ledgers) after it is prepared.</li>
+        </ul>
+        <p>The worst a compromised relayer can do is refuse to submit.</p>
+      </section>
+
+      <section id="ref-quotes" class="ref">
+        <h2>Quotes</h2>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/quotes</h3>
+        <table class="ruled params">
+          <thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>network</code></td><td>string</td><td><code>mainnet</code> or <code>testnet</code>. Default <code>testnet</code>.</td></tr>
+            <tr><td><code>from</code>, <code>to</code></td><td>string</td><td>Coin codes from <code>GET /v1/pairs</code>, such as <code>USDC</code>, <code>EURC</code>, <code>ARS</code>, <code>PEN</code>, <code>NGNC</code>.</td></tr>
+            <tr><td><code>amount</code></td><td>decimal string</td><td>Amount of <code>from</code> to send.</td></tr>
+            <tr><td><code>toleranceBps</code></td><td>integer</td><td>Optional. How far under the reference the floor sits. Default 50, max 300.</td></tr>
+            <tr><td><code>feeBps</code></td><td>integer</td><td>Optional. Your fee, taken from <code>amount</code>. Max 200.</td></tr>
+          </tbody>
+        </table>
+        <p>Response fields: <code>verdict</code> (<code>ok</code>, <code>no_safe_route</code>, <code>no_route</code>, <code>no_reference</code>), <code>reason</code>, <code>minOut</code>, <code>best</code>, <code>routes[]</code> (each with <code>venue</code>, <code>amountOut</code>, <code>rate</code>, <code>deviationBps</code>, <code>safe</code>, <code>path</code>), <code>reference</code> (<code>rate</code>; <code>basis</code>, <code>market</code> or <code>official</code>; <code>marketRate</code>, <code>officialRate</code>, <code>basisBps</code> between them, <code>jumpBps</code>, <code>spreadBps</code>, <code>source</code>, <code>limits</code>, <code>error</code>, and <code>feeds[]</code> with each oracle's <code>kind</code>, rate, <code>spot</code>, <code>records</code> and age), <code>fee</code>, <code>netIn</code>, <code>quotedAt</code>. An <code>ok</code> quote also has an <code>id</code> and <code>expiresAt</code>; a <code>no_safe_route</code> quote has <code>maxSafe</code>, the largest amount that would clear the floor now.</p>
+      </section>
+
+      <section id="ref-payments" class="ref">
+        <h2>Payments and transactions</h2>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/payments</h3>
+        <p>Takes the quote fields plus <code>source</code> (G…), <code>destination</code> (G… or M…, defaults to <code>source</code>), optional <code>memo</code> (up to 28 bytes) and <code>feeAccount</code> when <code>feeBps</code> is set. Returns <code>xdr</code>, <code>hash</code>, <code>destMin</code>, <code>expectedOut</code>, <code>expiresAt</code> and the <code>quote</code>. If the quote isn't <code>ok</code>, it refuses with the verdict as the code (<code>NO_SAFE_ROUTE</code>, <code>NO_ROUTE</code>, <code>NO_REFERENCE</code>). It also refuses with <code>SOURCE_NO_TRUSTLINE</code>, <code>DESTINATION_NO_TRUSTLINE</code> or <code>INSUFFICIENT_BALANCE</code>, all before you sign anything.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/transactions</h3>
+        <p><code>{"network", "xdr"}</code> with a signed envelope. Returns <code>hash</code>, <code>ledger</code>, <code>explorer</code>, or <code>TRANSACTION_FAILED</code> with the result codes and a plain hint.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/transactions/:hash?network=</h3>
+        <p>Status of a submitted transaction. For a guarded payment, <code>payment</code> reads back what was sent, the floor, what arrived (<code>delivered</code>) and, if it was refused, why (<code>resultCode</code>, such as <code>under_destmin</code>). <code>receipt</code> is a page you can show the sender or share: <a href="/t/6ce74cac53f502eede1d9e095f0024ef51887d7753be6d0bcef3a5f4fe1e0ef3?network=testnet">a settled one</a>, <a href="/t/5e56bfc0b826a4f56f54c90f8eaa44b9c53b1484cb96bd2725a0da5e072382b0?network=testnet">a refused one</a>.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/payments <span class="status next">Secret key</span></h3>
+        <p>Payments your keys built or submitted in this key's mode, newest first: <code>{"data": [...], "hasMore"}</code>. Filter with <code>status</code> (<code>created</code>, <code>submitted</code>, <code>succeeded</code>, <code>failed</code>, <code>expired</code>); page with <code>limit</code> (1 to 100, default 25) and <code>starting_after</code>, the last <code>id</code> you have. A payment's <code>id</code> is its transaction hash, known as soon as it is built, so you can store it with your order before the payer signs.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/payments/:id <span class="status next">Secret key</span></h3>
+        <p>One payment: <code>status</code>, <code>amount</code> and <code>from</code>, the <code>floor</code> and <code>expected</code> amount in <code>to</code>, what was <code>delivered</code>, the <code>resultCode</code> when it failed, the <code>ledger</code>, and <code>receipt</code> and <code>explorer</code> links. A built payment that isn't submitted by its <code>expiresAt</code> becomes <code>expired</code>.</p>
+      </section>
+
+      <section id="ref-links" class="ref">
+        <h2>Payment links</h2>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/payment_links <span class="status next">Secret key</span></h3>
+        <p><code>label</code> (1 to 60 characters), <code>amount</code> (up to 1,000,000), <code>currency</code>, <code>destination</code> (G…, with a trustline for the currency), optional <code>description</code> (up to 280), <code>memo</code> (28 bytes) and <code>returnUrl</code>. Returns the link with its checkout <code>url</code>. A workspace can have 500 links in each mode.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/payment_links <span class="status next">Secret key</span></h3>
+        <p>This mode's links, newest first, each with <code>paid.count</code> and <code>paid.total</code> (what settled payments delivered). Page with <code>limit</code> and <code>starting_after</code>.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/payment_links/:id</h3>
+        <p>Anyone gets what the checkout shows: <code>merchant</code> (your workspace name), <code>label</code>, <code>description</code>, <code>amount</code>, <code>currency</code>, <code>active</code>, <code>returnUrl</code> and a <code>destinationHint</code>. Your own keys also get <code>destination</code>, <code>memo</code> and <code>paid</code>.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/payment_links/:id <span class="status next">Secret key</span></h3>
+        <p><code>active</code>, <code>label</code>, <code>description</code>. The price and account can't change; make a new link instead.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/payment_links/:id/payments</h3>
+        <p>What the checkout calls for one payer: <code>source</code> and optional <code>from</code>. Returns an unsigned <code>xdr</code> with <code>pays</code> (coin and amount), <code>receives</code> (<code>atLeast</code>, the price, and <code>expected</code>) and a <code>receipt</code> link. Sign it, then <code>POST /v1/transactions</code>. 600 per client per hour.</p>
+      </section>
+
+      <section id="ref-events" class="ref">
+        <h2>Events</h2>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/events <span class="status next">Secret key</span></h3>
+        <p>The events of this key's mode, newest first, kept for 30 days: the same ones sent to <a href="#webhooks">your webhooks</a>. Filter with <code>type</code>; page with <code>limit</code> and <code>starting_after</code>.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/events/:id <span class="status next">Secret key</span></h3>
+        <p>One event, as it was delivered.</p>
+        <table class="ruled params">
+          <thead><tr><th scope="col">Type</th><th scope="col">Sent when</th></tr></thead>
+          <tbody>
+            <tr><td><code>payment.succeeded</code></td><td>A payment your key built settled at or above its floor. <code>data</code> is the payment.</td></tr>
+            <tr><td><code>payment.failed</code></td><td>The network refused it, usually because the market couldn't pay the floor (<code>resultCode</code> <code>under_destmin</code>). Nothing moved.</td></tr>
+            <tr><td><code>payment.expired</code></td><td>It was built but not submitted before its time limit.</td></tr>
+            <tr><td><code>transfer.succeeded</code></td><td>An account transfer you submitted settled.</td></tr>
+            <tr><td><code>account.created</code>, <code>account.owner_rotated</code></td><td>An account you created exists, or its owner key was replaced.</td></tr>
+            <tr><td><code>agent.added</code>, <code>agent.removed</code>, <code>agent.revoked_all</code></td><td>An agent key was given limits, taken off an account, or every agent was revoked at once.</td></tr>
+            <tr><td><code>agent.refused</code></td><td>The account contract refused an agent's call: over its limit, to a recipient not on its list, or past its end date. <code>data.code</code> says which.</td></tr>
+            <tr><td><code>grant.approved</code>, <code>grant.expired</code></td><td>An owner approved an agent you asked for with <code>POST /v1/grants</code>, or the request lapsed.</td></tr>
+            <tr><td><code>deposit.completed</code></td><td>A CCTP deposit was minted on Stellar.</td></tr>
+            <tr><td><code>cashout.awaiting_payment</code></td><td>The anchor has the payer's details and waits for the stablecoins. <code>data</code> is the cash-out; <code>data.payment</code> says what to send.</td></tr>
+            <tr><td><code>cashout.completed</code>, <code>cashout.failed</code></td><td>The anchor paid out to the bank account, or the cash-out was refunded, expired or failed at the anchor.</td></tr>
+            <tr><td><code>ping</code></td><td>Sent only by the console's test button.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="ref-corridors" class="ref">
+        <h2>Pairs, corridors, pulse, status</h2>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/pairs?network=</h3>
+        <p>Supported coins and pairs, the price sources for each pair, the guard contract, and the CCTP source chains.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/corridors?network=mainnet</h3>
+        <p>For each local currency: the reference rate per USD, the largest USDC amount that converts at or above the floor right now (<code>onChain.maxSafeUsdc</code>), and the anchor that pays out to banks, with its fees and limits from its public SEP-24 information. Cached for 60 seconds.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/pulse</h3>
+        <p>A fixed set of mainnet quotes, small and large, with offered amount, floor and verdict. Cached for 60 seconds. The landing page draws it.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/proof</h3>
+        <p>The deployed contract IDs and the transactions from the recorded testnet run.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/status</h3>
+        <p>Pappus and the services it depends on, checked live and cached for 30 seconds: the API, the console database, webhook delivery, Horizon and Soroban RPC on both networks, and the Reflector oracles. <code>state</code> is <code>operational</code>, <code>degraded</code> or <code>down</code>, and each of <code>components</code> has its own <code>state</code>, <code>detail</code> and <code>latencyMs</code>. The same answer is shown at <a href="/status">pappus.dev/status</a>.</p>
+      </section>
+
+      <section id="ref-accounts" class="ref">
+        <h2>Accounts <span class="status testnet">Testnet</span></h2>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/accounts</h3>
+        <p><code>{"network":"testnet","ownerPublicKey":"…2624 hex characters"}</code>. Returns <code>address</code>, <code>created</code>, <code>txHash</code>.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/accounts/:address?network=testnet</h3>
+        <p>Balances in XLM, USDC and EURC.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/accounts/:address/agents/:key?network=testnet</h3>
+        <p>An agent's <code>status</code> (<code>active</code>, <code>expired</code> or <code>revoked</code>), the current spending <code>window</code>, its <code>recipients</code> (empty means anyone) and expiry, and per token its <code>perPeriod</code>, <code>perTx</code>, <code>spent</code> and <code>remaining</code>. <code>NOT_FOUND</code> if it was never added or was removed.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/accounts/:address/calls</h3>
+        <p><code>{"network":"testnet","action":{…}}</code> where <code>action.type</code> is one of:</p>
+        <table class="ruled params">
+          <tbody>
+            <tr><td><code>transfer</code></td><td><code>token</code> (XLM, USDC, EURC), <code>to</code> (G… or C…), <code>amount</code></td></tr>
+            <tr><td><code>add_agent</code></td><td><code>agent</code> (64 hex), <code>limits</code> (<code>{"USDC":{"perPeriod":"10","perTx":"5"}}</code>, or <code>{"USDC":"10"}</code>), optional <code>periodHours</code> (default 24) and <code>recipients</code> (up to 8), and <code>expiresInDays</code> or <code>expiresAt</code> (unix seconds)</td></tr>
+            <tr><td><code>remove_agent</code></td><td><code>agent</code>. Signed by the owner, or by that agent itself.</td></tr>
+            <tr><td><code>revoke_all</code></td><td>Nothing else. Switches off every agent at once.</td></tr>
+            <tr><td><code>rotate_owner</code></td><td><code>newOwner</code> (2624 hex). Also switches off every agent.</td></tr>
+          </tbody>
+        </table>
+        <p>Simulates the call and returns <code>payload</code> (32 bytes, hex: sign this), <code>authEntry</code> and <code>validUntilLedger</code>. If the call would fail, it fails here with the reason, before anyone signs.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/accounts/:address/calls/submit</h3>
+        <p><code>{"network","authEntry","validUntilLedger","signature"}</code> where <code>signature</code> is <code>{"type":"owner","signature":"…4840 hex"}</code> or <code>{"type":"agent","publicKey":"…","signature":"…128 hex"}</code>. Returns <code>hash</code>, <code>ledger</code>, <code>explorer</code>.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/faucet</h3>
+        <p><code>{"network":"testnet","account":"C…"}</code>. Sends 25 test USDC and 5 XLM, once per account per hour.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/grants</h3>
+        <p><code>account</code>, <code>agentKey</code> (64 hex), <code>label</code> (up to 40 characters), <code>limits</code>, optional <code>periodHours</code>, <code>recipients</code>, <code>expiresInDays</code> (default 7) and <code>returnUrl</code>. Returns <code>id</code> and <code>approveUrl</code>, a link to <code>/approve</code> that works for 24 hours. Nothing is stored: the id is signed by the server.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/grants/:id</h3>
+        <p><code>status</code>: <code>pending</code>, <code>approved</code> (within the terms asked; the owner may have tightened them), <code>changed</code> (granted with other terms), <code>revoked</code> or <code>expired</code>; and <code>onChain</code>, the key as granted.</p>
+        <p>Accounts made before 26 December 2026 run version 1 of the contract, which has no periods, caps, recipient lists or <code>revoke_all</code>; those actions answer <code>ACCOUNT_OUTDATED</code>. Make a new account with the same owner key and move the funds.</p>
+      </section>
+
+      <section id="ref-deposits" class="ref">
+        <h2>CCTP deposits <span class="status testnet">Testnet</span></h2>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/deposits/cctp</h3>
+        <p><code>sourceChain</code> (<code>ethereum-sepolia</code>, <code>base-sepolia</code>, <code>arc-testnet</code>), <code>amount</code>, <code>recipient</code> (G… or C…), optional <code>maxFee</code>. Returns <code>calls[]</code> (each with <code>to</code>, <code>data</code>, <code>value</code>), <code>expectedOnStellar</code> and any <code>warnings</code>, such as a recipient with no USDC trustline.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/deposits/cctp/complete</h3>
+        <p><code>sourceChain</code>, <code>txHash</code>, optional <code>submitter</code>. Returns <code>status</code>: <code>pending</code> while Circle attests, <code>forwarded</code> with the Stellar hash when Pappus relayed the mint, or <code>ready_to_submit</code> with an <code>xdr</code>.</p>
+      </section>
+
+      <section id="ref-cashouts" class="ref">
+        <h2>Cash-outs</h2>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/anchors</h3>
+        <p><code>network</code> (default mainnet). Each anchor's <code>id</code>, <code>name</code>, <code>homeDomain</code>, <code>payout</code>, whether it's <code>available</code> (with <code>error</code> when not), and <code>assets[]</code> with <code>enabled</code>, <code>minAmount</code> and <code>maxAmount</code> from its SEP-24 <code>/info</code>. Cached 10 minutes.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/cashouts/challenge</h3>
+        <p><code>anchor</code> (<code>testanchor</code>, <code>anclap</code>, <code>link</code>), <code>account</code> (G…), optional <code>network</code>. Returns the checked <code>challenge</code> (base64 XDR), <code>networkPassphrase</code> and <code>expiresAt</code>. 120 per client per hour.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/cashouts</h3>
+        <p><code>anchor</code>, <code>account</code>, <code>asset</code>, <code>signedChallenge</code>, optional <code>amount</code> and <code>lang</code>. Returns the cash-out with <code>url</code>, the anchor's page, shown only in this answer. 60 per client per hour.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/cashouts/:id</h3>
+        <p><code>status</code>: <code>needs_info</code>, <code>awaiting_payment</code>, <code>processing</code>, then <code>completed</code>, <code>refunded</code>, <code>expired</code> or <code>failed</code>; the anchor's own <code>anchorStatus</code>; <code>amountIn</code>, <code>amountOut</code>, <code>amountOutCurrency</code>, <code>amountFee</code>, <code>message</code>; <code>payment</code> (<code>destination</code>, <code>amount</code>, <code>memo</code>, <code>memoType</code>) while awaiting payment; <code>stellarTransaction</code>; and <code>tracking</code> (<code>active</code>, <code>stopped</code> or <code>done</code>).</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/cashouts <span class="status next">Secret key</span></h3>
+        <p>Cash-outs your keys started in this mode, newest first. Page with <code>limit</code> and <code>starting_after</code>.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/cashouts/:id/transaction</h3>
+        <p>Optional <code>from</code>. Returns an unsigned <code>xdr</code> paying the anchor with its memo, its <code>hash</code>, <code>pays</code>, and <code>conversion</code> (<code>sendAmount</code>, <code>floor</code>, <code>expectedOut</code>) when paying from another coin. 300 per client per hour.</p>
+      </section>
+
+      <section id="ref-sim" class="ref">
+        <h2>Simulator <span class="status testnet">Testnet</span></h2>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/simulations</h3>
+        <p>Each corridor's reference rate, its order book as price levels (<code>discountBps</code> under the reference, <code>depthUsdc</code>), and the market condition read back from the chain: <code>healthy</code>, <code>thin</code>, <code>manipulated</code> or <code>empty</code>. Also the simulator's accounts on testnet.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/simulations/market</h3>
+        <p><code>{"corridor":"ARS","scenario":"thin"}</code>. Replaces the market maker's offers for that corridor in one testnet transaction. Returns its <code>hash</code>. 40 per client per hour.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/simulations/remittance</h3>
+        <p><code>{"corridor":"PEN","amount":"50"}</code>, up to 500 USDC. Returns <code>quote</code>, <code>payment</code> (<code>outcome</code> settled, refused or not_sent; <code>hash</code>, <code>destMin</code>, <code>delivered</code>, <code>resultCodes</code>) and <code>payout</code> (marked <code>"simulated": true</code>, or null when nothing was delivered). 60 per client per hour.</p>
+      </section>
+
+      <section id="ref-errors" class="ref">
+        <h2>Error codes</h2>
+        <table class="ruled params">
+          <thead><tr><th scope="col">Code</th><th scope="col">Means</th></tr></thead>
+          <tbody>
+            <tr><td><code>INVALID_JSON</code>, <code>BODY_TOO_LARGE</code></td><td>The body isn't a JSON object, or is over 64 KB.</td></tr>
+            <tr><td><code>INVALID_NETWORK</code>, <code>INVALID_AMOUNT</code>, <code>INVALID_FEE</code>, <code>INVALID_MEMO</code>, <code>TOLERANCE_TOO_HIGH</code></td><td>A field is missing, malformed or out of range; the message names it.</td></tr>
+            <tr><td><code>NO_SAFE_ROUTE</code>, <code>NO_ROUTE</code>, <code>NO_REFERENCE</code></td><td>From <code>POST /v1/payments</code>: the quote was refused, so no payment was built. The message says why.</td></tr>
+            <tr><td><code>NOT_ENOUGH_FRESH_FEEDS</code>, <code>SPREAD_TOO_WIDE</code>, <code>BASIS_TOO_WIDE</code>, <code>MARKET_MOVING</code></td><td>In <code>reference.error</code> of a quote with verdict <code>no_reference</code>: too few fresh prices, the market prices disagree, the market is too far from the official rate, or its latest price jumped from its hourly median. See <a href="#guard">how the guard sets a floor</a>.</td></tr>
+            <tr><td><code>UNSUPPORTED_ASSET</code>, <code>UNSUPPORTED_PAIR</code>, <code>SAME_ASSET</code></td><td>The coins or pair aren't offered; the message lists what is.</td></tr>
+            <tr><td><code>INVALID_ACCOUNT</code>, <code>SOURCE_NOT_FOUND</code>, <code>DESTINATION_NOT_FOUND</code></td><td>An address is malformed or doesn't exist on that network.</td></tr>
+            <tr><td><code>NOT_FOUND</code></td><td>No such endpoint, transaction, account or agent (404).</td></tr>
+            <tr><td><code>INVALID_XDR</code></td><td>The signed transaction is missing or isn't an envelope for that network.</td></tr>
+            <tr><td><code>SOURCE_NO_TRUSTLINE</code>, <code>DESTINATION_NO_TRUSTLINE</code>, <code>FEE_ACCOUNT_NO_TRUSTLINE</code></td><td>An account can't hold the coin yet.</td></tr>
+            <tr><td><code>INSUFFICIENT_BALANCE</code></td><td>Not enough funds for the amount.</td></tr>
+            <tr><td><code>INVALID_QUOTE</code>, <code>QUOTE_EXPIRED</code></td><td>From <code>POST /v1/payments</code> with a <code>quoteId</code>: the id wasn't issued by Pappus or was altered (400), or its 60 seconds have passed (409). Ask for a new quote.</td></tr>
+            <tr><td><code>INVALID_IDEMPOTENCY_KEY</code>, <code>IDEMPOTENCY_KEY_REUSED</code>, <code>IDEMPOTENCY_IN_PROGRESS</code></td><td>The <code>Idempotency-Key</code> header is over 255 characters, was already used with a different request (422), or its first request is still running (409; retry after a second).</td></tr>
+            <tr><td><code>TRANSACTION_FAILED</code></td><td>The network rejected a submitted transaction, for example under the floor. <code>details</code> has the result codes.</td></tr>
+            <tr><td><code>SUBMISSION_PENDING</code></td><td>The network didn't confirm in time (504). The transaction may still be applied: look up <code>details.hash</code> with <code>GET /v1/transactions/{hash}</code> before sending it again.</td></tr>
+            <tr><td><code>LIMIT_EXCEEDED</code>, <code>PER_TX_LIMIT_EXCEEDED</code>, <code>RECIPIENT_NOT_ALLOWED</code>, <code>TOKEN_NOT_ALLOWED</code>, <code>UNKNOWN_AGENT</code>, <code>AGENT_EXPIRED</code>, <code>AGENT_REVOKED</code>, <code>NOT_OWN_FUNDS</code></td><td>The account contract refused an agent's call: over its limit for the current period, over its per-payment cap, to an address not on its list, a token it wasn't given, a key that isn't on the account, past its end date, granted before the owner revoked all agents, or a transfer from an account other than this one.</td></tr>
+            <tr><td><code>ACCOUNT_OUTDATED</code></td><td>The account runs version 1 of the contract, which has no periods, caps, recipient lists or <code>revoke_all</code> (409). <code>details</code> has <code>version</code> and <code>current</code>. Make a new account with the same owner key.</td></tr>
+            <tr><td><code>INVALID_GRANT</code></td><td>From <code>GET /v1/grants/{id}</code>: the id wasn't issued by Pappus or was altered.</td></tr>
+            <tr><td><code>INVALID_LABEL</code>, <code>INVALID_RETURN_URL</code></td><td>From <code>POST /v1/grants</code> and <code>POST /v1/payment_links</code>: the label is empty, too long (40 characters for grants, 60 for links) or has control characters; or <code>returnUrl</code> isn't https (http only for localhost), is over 300 characters or carries credentials.</td></tr>
+            <tr><td><code>DEAUTHORIZED</code></td><td>The coin's issuer has frozen this balance.</td></tr>
+            <tr><td><code>INVALID_KEY</code>, <code>INVALID_AUTH</code></td><td>A public key isn't the right length of hex, or the authorization from the prepare step is missing.</td></tr>
+            <tr><td><code>INVALID_SIGNATURE</code></td><td>The signature doesn't verify for this account and payload.</td></tr>
+            <tr><td><code>NOT_ALLOWED</code>, <code>INVALID_ACTION</code></td><td>The call isn't one the relayer will submit, or the signer may not make it (an agent removing another agent, for example).</td></tr>
+            <tr><td><code>INVALID_AGENT</code></td><td>Agent terms are out of range: 1 to 8 tokens, <code>perTx</code> at most <code>perPeriod</code>, <code>periodHours</code> 1 to 8784, at most 8 recipients, an end date in the future.</td></tr>
+            <tr><td><code>INVALID_CONTRACT</code>, <code>INVALID_EVM_ADDRESS</code>, <code>ABI_ERROR</code></td><td>From CCTP deposits: a recipient that isn't a valid contract, an EVM address that isn't 20 bytes, or a value out of range for the EVM call.</td></tr>
+            <tr><td><code>TESTNET_ONLY</code>, <code>RELAYER_UNAVAILABLE</code>, <code>NOT_DEPLOYED</code></td><td>Accounts run on testnet with a configured relayer and the account contract uploaded.</td></tr>
+            <tr><td><code>SUBMIT_FAILED</code></td><td>The network refused the relayer's transaction before it ran (502). <code>details</code> has the reason.</td></tr>
+            <tr><td><code>RATE_LIMITED</code></td><td>Too many requests from this client; the <code>retry-after</code> header says when to try again. Limits apply where Pappus pays fees or moves the simulator's markets.</td></tr>
+            <tr><td><code>FAUCET_EMPTY</code></td><td>The testnet faucet needs refilling.</td></tr>
+            <tr><td><code>SIMULATOR_NOT_SET_UP</code>, <code>SIMULATOR_FUNDS_LOW</code>, <code>INVALID_SCENARIO</code></td><td>Simulator state or inputs.</td></tr>
+            <tr><td><code>UNKNOWN_ANCHOR</code>, <code>INVALID_CHALLENGE</code></td><td>From cash-outs: no such anchor on that network, or the challenge isn't this anchor's SEP-10 challenge for this account (wrong signing key, sequence, domain or time bounds) (422).</td></tr>
+            <tr><td><code>ANCHOR_UNAVAILABLE</code>, <code>ANCHOR_REFUSED</code>, <code>ANCHOR_ASSET_MISMATCH</code></td><td>The anchor's <code>stellar.toml</code> or server can't be reached or fails checks (502); the anchor answered with an error, quoted in the message; or its <code>stellar.toml</code> lists another issuer for the coin, so Pappus won't send it there (502).</td></tr>
+            <tr><td><code>LINK_NOT_FOUND</code>, <code>LINK_INACTIVE</code>, <code>TOO_MANY_LINKS</code></td><td>No such payment link for this workspace (404); the merchant switched it off (410); or a mode already has 500 links (409).</td></tr>
+            <tr><td><code>INVALID_DESCRIPTION</code></td><td>A payment link's description isn't plain text of at most 280 characters.</td></tr>
+            <tr><td><code>CASHOUT_NOT_FOUND</code>, <code>CASHOUT_NOT_READY</code></td><td>No such cash-out for this workspace (404), or the anchor isn't waiting for the payment yet: finish its form first (409).</td></tr>
+            <tr><td><code>UNSUPPORTED_CHAIN</code>, <code>INVALID_HASH</code>, <code>ATTESTATION_ERROR</code>, <code>SUBMITTER_REQUIRED</code></td><td>CCTP inputs, or Circle's attestation service.</td></tr>
+            <tr><td><code>HORIZON_ERROR</code>, <code>SIMULATION_FAILED</code>, <code>TIMEOUT</code></td><td>A Stellar service failed or was slow; retry.</td></tr>
+            <tr><td><code>INVALID_ARGUMENTS</code></td><td>From the MCP server: a tool's arguments don't match its input schema; the message names the field.</td></tr>
+            <tr><td><code>UNAUTHENTICATED</code>, <code>INVALID_API_KEY</code>, <code>API_KEY_REVOKED</code></td><td>The endpoint needs a secret key and none was sent, or the key is unknown or revoked (401).</td></tr>
+            <tr><td><code>KEY_MODE_MISMATCH</code></td><td>A test key on mainnet or a live key on testnet (403). Leave <code>network</code> out to use the key's own.</td></tr>
+            <tr><td><code>PUBLISHABLE_KEY_NOT_ALLOWED</code>, <code>ORIGIN_NOT_ALLOWED</code></td><td>A publishable key on an endpoint that needs a secret key, or from a site the key isn't limited to (403).</td></tr>
+            <tr><td><code>INVALID_WEBHOOK_SIGNATURE</code></td><td>Raised by the SDKs' webhook check, never by the API: the <code>Pappus-Signature</code> header is missing, malformed, doesn't match the body and secret, or is too old.</td></tr>
+            <tr><td><code>INVALID_WEBHOOK_URL</code>, <code>INVALID_EVENTS</code>, <code>TOO_MANY_ENDPOINTS</code></td><td>From the console: an endpoint URL that isn't http(s), points at a private address, or isn't https in live mode; an unknown event type; or more than 10 endpoints in a mode.</td></tr>
+            <tr><td><code>INVALID_KEY_OPTIONS</code>, <code>TOO_MANY_KEYS</code>, <code>INVALID_MODE</code></td><td>From the console: a key's kind, mode or allowed origins are malformed, there are already 25 active keys, or the mode isn't <code>test</code> or <code>live</code>.</td></tr>
+            <tr><td><code>INVALID_CREDENTIAL</code>, <code>UNSUPPORTED_CREDENTIAL</code>, <code>INVALID_ORIGIN</code>, <code>CHALLENGE_EXPIRED</code></td><td>From console sign-in: the passkey's response didn't verify, uses an algorithm other than Ed25519, ES256 or RS256, came from another site, or took longer than five minutes.</td></tr>
+            <tr><td><code>UNKNOWN_PASSKEY</code>, <code>PASSKEY_EXISTS</code>, <code>TOO_MANY_PASSKEYS</code>, <code>LAST_PASSKEY</code></td><td>From the console: the passkey isn't registered, is already registered, there are already 10, or it's the only one left and can't be removed.</td></tr>
+            <tr><td><code>INVALID_RECOVERY_CODE</code>, <code>INVALID_NAME</code>, <code>CONFIRMATION_REQUIRED</code></td><td>From the console: a recovery code that doesn't match, an empty or over-long name, or a workspace deletion without its exact name typed.</td></tr>
+            <tr><td><code>FORBIDDEN_ORIGIN</code></td><td>A console request from another site (403). Console requests without a JSON body get <code>INVALID_JSON</code> (415).</td></tr>
+            <tr><td><code>UPSTREAM_UNAVAILABLE</code></td><td>A Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) didn’t answer in time (502, with <code>Retry-After</code>). Nothing on our side broke; send the same request again. Resending a signed transaction is safe, since Stellar applies it at most once.</td></tr>
+            <tr><td><code>INTERNAL</code></td><td>A bug on our side (500). Quote the <code>requestId</code> when you report it.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="limits">
+        <h2>Limits of this release</h2>
+        <ul class="doc-list">
+          <li>The contracts are not audited. Accounts and the on-chain guard run on testnet; mainnet is quotes, corridors and payment building only.</li>
+          <li>ARS is priced at its Stellar exchange median within a band around the official rate. PEN and NGNC have only the official rate, because no oracle prices those tokens yet, so their floor is only as good as that one feed.</li>
+          <li>Routes come from the Stellar exchange (order books and liquidity pools via path finding). Soroban exchanges are not routed yet.</li>
+          <li>Cash-out runs end to end on testnet against Stellar's test anchor. On mainnet, Anclap and Link check identity on their own pages; their limits and compliance checks apply, and Pappus hasn't completed a mainnet withdrawal with them yet.</li>
+          <li>An owner key lives in one browser unless backed up; recovery is not built yet.</li>
+          <li>A workspace has one member. Inviting teammates is not built yet.</li>
+        </ul>
+        <p>What's coming is on the <a href="/#roadmap">roadmap</a>.</p>
+      </section>
+    </main>
+  </div>
+  <script>
+    // Language tabs: one choice applies to every sample on the page and is remembered.
+    const LANG_KEY = 'pappus-docs-lang';
+    function showLang(lang) {
+      for (const group of document.querySelectorAll('[data-snippets]')) {
+        if (!group.querySelector(`[data-lang="${lang}"]`)) continue;
+        for (const tab of group.querySelectorAll('[role="tab"]')) tab.setAttribute('aria-selected', String(tab.dataset.lang === lang));
+        for (const pane of group.querySelectorAll('[data-lang]:not([role="tab"])')) pane.hidden = pane.dataset.lang !== lang;
+      }
+    }
+    for (const tab of document.querySelectorAll('.snippet-tabs [role="tab"]')) {
+      tab.addEventListener('click', () => {
+        showLang(tab.dataset.lang);
+        try { localStorage.setItem(LANG_KEY, tab.dataset.lang); } catch {}
+      });
+    }
+    try { const saved = localStorage.getItem(LANG_KEY); if (saved) showLang(saved); } catch {}
+
+    // A copy button on every code sample.
+    for (const pre of document.querySelectorAll('.doc pre.code')) {
+      const wrap = document.createElement('div');
+      wrap.className = 'code-wrap';
+      pre.replaceWith(wrap);
+      wrap.append(pre);
+      // A language pane's tab state moves to the wrapper, so the button hides with it.
+      if (pre.dataset.lang) {
+        wrap.dataset.lang = pre.dataset.lang;
+        wrap.hidden = pre.hidden;
+        pre.hidden = false;
+        delete pre.dataset.lang;
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'copy-code';
+      button.textContent = 'Copy';
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(pre.textContent);
+          button.textContent = 'Copied';
+          button.dataset.done = '';
+          setTimeout(() => { button.textContent = 'Copy'; delete button.dataset.done; }, 1500);
+        } catch {
+          button.textContent = 'Select and copy';
+        }
+      });
+      wrap.append(button);
+    }
+
+    // Highlight the section in view in the table of contents.
+    const links = new Map([...document.querySelectorAll('.toc a')].map((a) => [a.hash.slice(1), a]));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          for (const a of links.values()) a.removeAttribute('aria-current');
+          links.get(entry.target.id)?.setAttribute('aria-current', 'true');
+        }
+      },
+      { rootMargin: '-20% 0px -70% 0px' },
+    );
+    document.querySelectorAll('.doc section[id]').forEach((s) => observer.observe(s));
+  </script>
+</body>
+</html>

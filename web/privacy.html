@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · Pappus</title>
+  <meta name="description" content="What Pappus stores, for how long, who else sees it, and how to delete it.">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/page.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="page">
+      <a class="wordmark" href="/" aria-label="Pappus home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
+        pappus
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a class="hide-sm" href="/docs">Docs</a>
+        <a class="hide-sm" href="/widget">Widget</a>
+        <a class="hide-sm" href="/status">Status</a>
+        <a class="btn small accent" href="/dashboard">Console</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content" class="info">
+    <h1>Privacy</h1>
+    <p class="lead">Pappus is built to know as little about you as it can. There is no password and no email address, and we never hold anyone's funds or secret keys.</p>
+    <p class="updated">Last updated 27 December 2026.</p>
+    <div class="prose">
+      <h2>People who pay or hold an account</h2>
+      <p>If you pay through a site that uses Pappus, or own a Pappus account, you never sign up with us. Your wallet or your browser signs each transaction; your secret key and your account's post-quantum owner key are made and kept on your device and never sent to our servers. What we see is what anyone can see on the Stellar network: your public address, the amounts and the transaction. We keep a record of payments that a developer's API key built, so that developer can see whether they settled.</p>
+      <p>A payment link's checkout page shows the payer your workspace name, the link's label, description and price, and the first and last characters of the account it pays. When someone pays a link, we keep the same public facts as for any payment: their Stellar address, the amounts and the transaction. The checkout sets no cookies and asks the payer for nothing else.</p>
+      <p>If you cash out to a bank through Pappus, your identity and bank details go to the anchor on the anchor's own page, never to us. We keep the cash-out's public facts (your Stellar address, the anchor, the coin, the amounts and statuses the anchor reports, and the Stellar transaction) so it can be followed to the end, and the anchor's session token, encrypted, only until the cash-out ends or the session expires. The anchor's own privacy policy covers what it collects.</p>
+
+      <h2>Developers with a console workspace</h2>
+      <p>Creating a workspace stores:</p>
+      <ul>
+        <li><strong>Passkeys.</strong> The public half of each passkey, its name and when it was last used. Fingerprints and face scans never leave your device; the passkey's private half never leaves your device or password manager.</li>
+        <li><strong>The workspace name</strong> you choose.</li>
+        <li><strong>Sessions.</strong> A cookie named <code>__Host-pappus_session</code> that keeps you signed in for up to 30 days. We store only a hash of it, plus the browser's user-agent string so you can recognise the session.</li>
+        <li><strong>A hash of your recovery code,</strong> never the code itself.</li>
+        <li><strong>API keys,</strong> as hashes. We show a secret key once and cannot show it again.</li>
+        <li><strong>Webhook endpoints:</strong> their URLs, and their signing secrets encrypted at rest.</li>
+      </ul>
+
+      <h2>Requests made with an API key</h2>
+      <p>So you can debug your integration, each request made with one of your keys is logged to your workspace: the method, path, status, time taken, error code, the calling IP address and origin, and the first 8 KB of the request and response bodies. Only your workspace can read it.</p>
+      <table>
+        <thead><tr><th scope="col">Record</th><th scope="col">Kept for</th></tr></thead>
+        <tbody>
+          <tr><td>Request logs</td><td>14 days</td></tr>
+          <tr><td>Events and webhook deliveries</td><td>30 days</td></tr>
+          <tr><td>Idempotency keys and their stored answers</td><td>24 hours</td></tr>
+          <tr><td>Payment links, payment and cash-out records</td><td>Until you delete the workspace</td></tr>
+          <tr><td>Cash-outs started without a key</td><td>30 days after their last change</td></tr>
+          <tr><td>An anchor's session token for a cash-out</td><td>Until the cash-out ends or the session expires</td></tr>
+          <tr><td>Signed-out sessions</td><td>Removed at once; expired ones within a day</td></tr>
+        </tbody>
+      </table>
+      <p>Requests without a key are not logged to any workspace. Our server's operational log records each request's method, path, status and timing, without IP addresses or bodies.</p>
+
+      <h2>Cookies and tracking</h2>
+      <p>The session cookie above is the only cookie, and only the console sets it. There is no analytics, advertising or tracking script on any Pappus page, and we don't sell or share data with advertisers.</p>
+
+      <h2>Services we rely on</h2>
+      <ul>
+        <li><strong>Railway</strong> hosts the API, the console and its database.</li>
+        <li><strong>The Stellar network</strong> and its public Horizon and RPC servers carry every payment. Stellar is a public ledger: what is written there can't be changed or deleted, by us or anyone.</li>
+        <li><strong>Circle</strong> attests CCTP deposits from other chains, when you use them.</li>
+        <li><strong>Anchors</strong> such as Anclap and Link pay out to bank accounts. When you cash out, you deal with the anchor directly, under its own terms and identity checks; Pappus doesn't receive what you give them.</li>
+      </ul>
+
+      <h2>Deleting your data</h2>
+      <p>In the console, <strong>Settings → Delete workspace</strong> removes your workspace, passkeys, sessions, keys, webhooks, logs, events, payment links, payment and cash-out records straight away. Transactions already on Stellar stay there, because the network is public and permanent.</p>
+
+      <h2>Questions</h2>
+      <p>Write to <a href="mailto:privacy@pappus.dev">privacy@pappus.dev</a>. Pappus is made by 29projects Lab.</p>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="page">
+      <a class="wordmark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>pappus</a>
+      <nav aria-label="Footer">
+        <a href="/docs">Docs</a>
+        <a href="/status">Status</a>
+        <a href="/security">Security</a>
+        <a href="/privacy" aria-current="page">Privacy</a>
+        <a href="/openapi.json">OpenAPI</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

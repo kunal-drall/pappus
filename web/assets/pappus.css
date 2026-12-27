@@ -1,0 +1,507 @@
+/* Pappus design system.
+   A pappus is the dandelion seed's parachute: it carries the seed across borders
+   on the wind. Cool blue-black night, white paper, and one cobalt blue for the
+   thing that matters on each screen. Settled is green, refused is red, test mode
+   is amber. */
+
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  src: url('/assets/fonts/schibsted-grotesk.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  src: url('/assets/fonts/schibsted-grotesk-italic.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Spline Sans Mono';
+  src: url('/assets/fonts/spline-sans-mono.woff2') format('woff2');
+  font-weight: 400 600;
+  font-display: swap;
+}
+
+:root {
+  /* Surfaces */
+  --ground: #ffffff;
+  --sheet: #ffffff;
+  --shade: #f6f7f8;
+  --rule: #e5e7ea;
+  /* Ink */
+  --ink: #111519;
+  --ink-deep: #0d1116;
+  --ink-2: #546475;
+  --filament: #959fa9;
+  /* On night */
+  --on-ink: #f4f7fa;
+  --on-ink-2: #a3b1bf;
+  --ink-rule: #1f2731;
+  --night-panel: #151a20;
+  --night-line: #252d37;
+  /* Cobalt: the one accent */
+  --foil: #0058b2;
+  --foil-hover: #004a96;
+  --foil-on: #ffffff;
+  --foil-ink: #0058b2;
+  --foil-soft: #6ea1d6;
+  --foil-night: #2b74c8;
+  --foil-wash: #eef4fb;
+  --foil-line: #cfe2f3;
+  /* States */
+  --serial: #ba2525;
+  --serial-wash: #fbeaea;
+  --settle: #008773;
+  --settle-wash: #e2f3f0;
+  --amber: #d97a00;
+  --amber-ink: #8a4b00;
+  --amber-wash: #fdf1dc;
+
+  --sans: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Spline Sans Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Type scale: 13 / 15 / 16 / 17 / 20 / 24 / 40–60 / 52–104 */
+  --t-micro: 0.8125rem;
+  --t-small: 0.9375rem;
+  --t-ui: 1rem;
+  --t-body: 1.0625rem;
+  --t-lead: 1.25rem;
+  --t-h3: 1.5rem;
+  --t-h2: clamp(2.4rem, 1.5rem + 2.8vw, 3.75rem);
+  --t-h1: clamp(3rem, 1.4rem + 4.6vw, 5.5rem);
+
+  --radius-lg: 22px;
+  --radius: 14px;
+  --radius-sm: 10px;
+  --lift: 0 1px 2px rgb(17 21 25 / 0.05), 0 12px 32px -12px rgb(17 21 25 / 0.16);
+
+  --measure: 62ch;
+  --page: 1240px;
+  --gutter: clamp(1.25rem, 4vw, 3.5rem);
+}
+
+/* The hidden attribute always wins over a component's display rule. */
+[hidden] {
+  display: none !important;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--t-body);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+h1 {
+  font-size: var(--t-h1);
+  letter-spacing: -0.055em;
+  line-height: 0.96;
+}
+h2 {
+  font-size: var(--t-h2);
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+h3 {
+  font-size: var(--t-lead);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+h4 {
+  font-size: var(--t-ui);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+p {
+  margin: 0;
+  max-width: var(--measure);
+  text-wrap: pretty;
+}
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+code,
+kbd,
+pre,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  font-feature-settings: normal;
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+::selection {
+  background: var(--foil-line);
+  color: var(--ink);
+}
+
+.page {
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+.skip:focus {
+  left: 1rem;
+  top: 1rem;
+  z-index: 10;
+  background: var(--sheet);
+  padding: 0.5rem 0.75rem;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- Night: dark surfaces --------------------------------------------------- */
+
+.night {
+  background: var(--ink-deep);
+  color: var(--on-ink);
+}
+.night .muted,
+.night .fine {
+  color: var(--on-ink-2);
+}
+.night :focus-visible {
+  outline-color: var(--foil-soft);
+}
+
+/* --- Top bar -------------------------------------------------------------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: color-mix(in srgb, var(--ground) 86%, transparent);
+  backdrop-filter: saturate(1.4) blur(14px);
+  border-bottom: 1px solid var(--rule);
+}
+.topbar {
+  transition: background-color 0.25s, border-color 0.25s, color 0.25s;
+}
+.topbar.night {
+  background: color-mix(in srgb, var(--ink-deep) 78%, transparent);
+  border-bottom-color: transparent;
+}
+.topbar .page {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  height: 72px;
+}
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+  font-size: 1.45rem;
+  letter-spacing: -0.05em;
+  line-height: 1;
+  text-decoration: none;
+}
+.wordmark svg {
+  width: 28px;
+  height: 28px;
+  margin-top: -3px;
+}
+.topnav {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  margin-left: auto;
+  font-size: var(--t-small);
+  font-weight: 500;
+}
+.topnav a {
+  text-decoration: none;
+  color: var(--ink-2);
+}
+.night .topnav a:not(.btn) {
+  color: var(--on-ink-2);
+}
+.topnav .btn {
+  color: var(--sheet);
+}
+.night .topnav .btn {
+  color: var(--ink);
+}
+.topnav a:hover,
+.topnav a[aria-current='page'] {
+  color: var(--ink);
+}
+.night .topnav a:not(.btn):hover {
+  color: var(--on-ink);
+}
+@media (max-width: 760px) {
+  .topnav .hide-sm {
+    display: none;
+  }
+}
+
+/* --- Buttons: pills --------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 48px;
+  padding: 0.75rem 1.5rem;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 500 var(--t-ui) / 1 var(--sans);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.15s;
+}
+.btn:hover {
+  background: #232b34;
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn.quiet {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--rule);
+}
+.btn.quiet:hover {
+  border-color: var(--ink);
+}
+.btn.accent {
+  background: var(--foil);
+  border-color: var(--foil);
+  color: var(--foil-on);
+}
+.btn.accent:hover {
+  background: var(--foil-hover);
+  border-color: var(--foil-hover);
+}
+.night .btn {
+  background: var(--on-ink);
+  border-color: var(--on-ink);
+  color: var(--ink);
+}
+.night .btn:hover {
+  background: #fff;
+}
+.night .btn.accent {
+  background: var(--foil-night);
+  border-color: var(--foil-night);
+  color: var(--foil-on);
+}
+.night .btn.accent:hover {
+  background: #3b82d4;
+  border-color: #3b82d4;
+}
+.night .btn.quiet {
+  background: rgb(255 255 255 / 0.04);
+  border-color: rgb(255 255 255 / 0.22);
+  color: var(--on-ink);
+}
+.night .btn.quiet:hover {
+  border-color: rgb(255 255 255 / 0.6);
+}
+.btn.small {
+  min-height: 36px;
+  padding: 0.45rem 1rem;
+  font-size: var(--t-small);
+}
+.btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn .arrow {
+  width: 0.9em;
+  height: 0.9em;
+}
+
+/* --- Status words ---------------------------------------------------------- */
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 500;
+  font-size: var(--t-micro);
+  line-height: 1;
+  padding: 0.3rem 0.6rem 0.3rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.status::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.status.settles {
+  color: var(--settle);
+  background: var(--settle-wash);
+}
+.status.refused {
+  color: var(--serial);
+  background: var(--serial-wash);
+}
+.status.testnet {
+  color: var(--ink-2);
+  background: var(--shade);
+}
+.status.testnet::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.status.next {
+  color: var(--ink-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.status.next::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.night .status.settles {
+  color: #5fd3b8;
+  background: rgb(95 211 184 / 0.12);
+}
+.night .status.refused {
+  color: #ff9d94;
+  background: rgb(255 157 148 / 0.12);
+}
+.night .status.testnet {
+  color: var(--on-ink-2);
+  background: rgb(255 255 255 / 0.06);
+}
+
+/* --- Code ------------------------------------------------------------------ */
+
+.code {
+  margin: 0;
+  padding: 1.25rem 1.4rem;
+  background: var(--night-panel);
+  color: #e4e9ee;
+  border-radius: var(--radius);
+  overflow: auto;
+  font-size: 0.84rem;
+  line-height: 1.7;
+}
+.code .k {
+  color: #8fbcec;
+}
+.code .s {
+  color: #7fd4c1;
+}
+.code .c {
+  color: #7d8a98;
+}
+.code .r {
+  color: #ff9d94;
+}
+
+/* --- Tables ---------------------------------------------------------------- */
+
+.ruled {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-ui);
+}
+.ruled th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--ink-2);
+  font-size: var(--t-micro);
+  padding: 0 1.25rem 0.75rem 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: bottom;
+}
+.ruled td {
+  padding: 1rem 1.25rem 1rem 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+.ruled .num {
+  text-align: right;
+}
+.ruled .sub {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--t-micro);
+}
+.table-scroll {
+  overflow-x: auto;
+}
+
+.hash {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+.muted {
+  color: var(--ink-2);
+}
+.fine {
+  font-size: var(--t-small);
+  color: var(--ink-2);
+}
+.label {
+  font-family: var(--mono);
+  font-size: var(--t-micro);
+  color: var(--ink-2);
+  letter-spacing: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

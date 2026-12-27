@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /console/
+Disallow: /approve
+Disallow: /t/
+
+Sitemap: https://pappus.dev/sitemap.xml

@@ -1,0 +1,237 @@
+/* Plain information pages: status, security, privacy and the 404. One column of
+   readable text under the site bar, with the same quiet footer on each. */
+
+.info {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(3rem, 6vw, 5.5rem) var(--gutter) 5rem;
+}
+.info h1 {
+  font-size: clamp(2.4rem, 1.6rem + 2.6vw, 3.6rem);
+  letter-spacing: -0.055em;
+  line-height: 1.02;
+  margin: 0 0 1rem;
+}
+.info .lead {
+  font-size: var(--t-lead);
+  color: var(--ink-2);
+  line-height: 1.5;
+  max-width: 56ch;
+  margin: 0 0 2.5rem;
+}
+.info .updated {
+  font-size: var(--t-small);
+  color: var(--ink-2);
+  margin: -1.5rem 0 2.5rem;
+}
+.prose h2 {
+  font-size: var(--t-h3);
+  letter-spacing: -0.035em;
+  margin: 3rem 0 0.75rem;
+}
+.prose h3 {
+  font-size: var(--t-ui);
+  margin: 1.75rem 0 0.4rem;
+}
+.prose p,
+.prose li {
+  line-height: 1.65;
+  max-width: var(--measure);
+}
+.prose ul {
+  padding-left: 1.2rem;
+}
+.prose li + li {
+  margin-top: 0.45rem;
+}
+.prose code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--shade);
+  padding: 0.1rem 0.35rem;
+  border-radius: 5px;
+}
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-small);
+  margin: 1rem 0;
+}
+.prose th,
+.prose td {
+  text-align: left;
+  padding: 0.7rem 1rem 0.7rem 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+.prose th {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.callout {
+  border-left: 3px solid var(--foil);
+  background: var(--foil-wash);
+  padding: 1rem 1.25rem;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  margin: 1.5rem 0;
+}
+.callout p {
+  margin: 0;
+}
+
+/* --- Status --------------------------------------------------------------- */
+
+.headline-state {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.5rem 1.75rem;
+  border-radius: var(--radius);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  margin-bottom: 2.75rem;
+}
+.headline-state .dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--filament);
+}
+.headline-state[data-state='operational'] .dot {
+  background: var(--settle);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--settle) 16%, transparent);
+}
+.headline-state[data-state='degraded'] .dot {
+  background: var(--amber);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--amber) 22%, transparent);
+}
+.headline-state[data-state='down'] .dot {
+  background: var(--serial);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--serial) 16%, transparent);
+}
+.headline-state h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  letter-spacing: -0.03em;
+}
+.headline-state p {
+  margin: 0.15rem 0 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.status-group {
+  margin-bottom: 2.25rem;
+}
+.status-group h2 {
+  font-size: var(--t-ui);
+  color: var(--ink-2);
+  font-weight: 500;
+  margin: 0 0 0.5rem;
+}
+.status-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+.status-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 1.5rem;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--rule);
+  align-items: center;
+}
+.status-list .name {
+  font-weight: 500;
+}
+.status-list .detail {
+  grid-column: 1;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.status-list .state {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--t-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.status-list .state::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.state.operational {
+  color: var(--settle);
+}
+.state.degraded {
+  color: var(--amber-ink);
+}
+.state.down {
+  color: var(--serial);
+}
+.status-list .latency {
+  color: var(--ink-2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.status-foot {
+  font-size: var(--t-small);
+  color: var(--ink-2);
+}
+
+/* --- 404 --------------------------------------------------------------------- */
+
+.lost {
+  min-height: calc(100vh - 72px - 160px);
+  display: grid;
+  align-content: center;
+}
+.lost-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+/* --- Footer -------------------------------------------------------------------- */
+
+.site-foot {
+  border-top: 1px solid var(--rule);
+  padding: 2rem 0 2.5rem;
+  font-size: var(--t-small);
+}
+.site-foot .page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+}
+.site-foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+}
+.site-foot a {
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.site-foot a:hover,
+.site-foot a[aria-current='page'] {
+  color: var(--ink);
+}
+.site-foot .wordmark {
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+.site-foot .wordmark svg {
+  width: 22px;
+  height: 22px;
+}

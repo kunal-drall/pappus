@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Status · Pappus</title>
+  <meta name="description" content="Live status of the Pappus API and the Stellar networks, RPC servers and price oracles it depends on.">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/page.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="page">
+      <a class="wordmark" href="/" aria-label="Pappus home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
+        pappus
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a class="hide-sm" href="/docs">Docs</a>
+        <a class="hide-sm" href="/widget">Widget</a>
+        <a class="hide-sm" href="/status" aria-current="page">Status</a>
+        <a class="btn small accent" href="/dashboard">Console</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content" class="info">
+    <h1>Status</h1>
+    <p class="lead">Pappus and the services it depends on, checked live from the server that answers your API calls.</p>
+    <section class="headline-state" id="headline" data-state="unknown" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <div>
+        <h2 id="headline-text">Checking…</h2>
+        <p id="headline-sub">Asking each service now.</p>
+      </div>
+    </section>
+    <div id="groups"></div>
+    <p class="status-foot">Checks run at most every 30 seconds and this page refreshes itself. Machines can read the same answer at <a href="/v1/status"><code class="mono">GET /v1/status</code></a>, and <a href="/health"><code class="mono">GET /health</code></a> for a plain liveness check.</p>
+  </main>
+
+  <footer class="site-foot">
+    <div class="page">
+      <a class="wordmark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>pappus</a>
+      <nav aria-label="Footer">
+        <a href="/docs">Docs</a>
+        <a href="/status" aria-current="page">Status</a>
+        <a href="/security">Security</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/openapi.json">OpenAPI</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="/assets/status.js"></script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security · Pappus</title>
+  <meta name="description" content="How Pappus protects payments, accounts and developer keys, what is and is not audited, and how to report a vulnerability.">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/page.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="page">
+      <a class="wordmark" href="/" aria-label="Pappus home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
+        pappus
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a class="hide-sm" href="/docs">Docs</a>
+        <a class="hide-sm" href="/widget">Widget</a>
+        <a class="hide-sm" href="/status">Status</a>
+        <a class="btn small accent" href="/dashboard">Console</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content" class="info">
+    <h1>Security</h1>
+    <p class="lead">Pappus never holds funds or secret keys, so the worst a breach of our servers can do is refuse service. Here is how each part is protected, and how to tell us about a problem.</p>
+    <div class="callout"><p><strong>Status of the code.</strong> The FX Guard and Pappus Account contracts have unit tests and run on Stellar testnet. They have not had an external audit yet, so accounts are testnet only. Mainnet quotes and payment building are live because the payer's own wallet signs each payment and the network itself enforces the floor.</p></div>
+    <div class="prose">
+      <h2>Payments</h2>
+      <ul>
+        <li><strong>Non-custodial.</strong> Pappus builds an unsigned transaction; the payer's wallet signs it. We can't move anyone's money.</li>
+        <li><strong>The floor is enforced by Stellar, not by us.</strong> The guard's minimum becomes the <code>destMin</code> of a path payment, so the network refuses the payment rather than deliver less. A compromised Pappus server could refuse to quote, but can't make a signed payment deliver below the floor the payer saw.</li>
+        <li><strong>Oracle checks.</strong> The reference price needs several fresh Reflector feeds that agree within the policy's spread, and is refused when the market is moving fast or drifts too far from the official rate. The same rule runs in the on-chain FX Guard contract and in the API, tested against shared vectors.</li>
+      </ul>
+
+      <h2>Pappus Accounts</h2>
+      <ul>
+        <li>The owner key is ML-DSA-44 (FIPS 204), a post-quantum signature scheme, made in the owner's browser. Its secret never reaches our servers.</li>
+        <li>Agent keys are Ed25519 with limits the contract enforces: an amount per period, a list of allowed recipients and an expiry. The owner can remove one agent or revoke every agent at once.</li>
+        <li>Our relayer only pays fees. It submits only the calls on a fixed allowlist, each already authorised by the owner's or an agent's signature, and is covered by tests.</li>
+      </ul>
+
+      <h2>The console and API keys</h2>
+      <ul>
+        <li><strong>Passkeys only.</strong> Sign-in uses WebAuthn, bound to the site's domain, so it can't be phished on another site. No passwords exist to leak or reuse.</li>
+        <li>Sessions are <code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code> cookies, and state-changing console requests must come from our own origin with a JSON body.</li>
+        <li>API keys and recovery codes are stored as SHA-256 hashes. Test and live keys are separate, and a key can't be used on the other network.</li>
+        <li>Publishable keys can only call the endpoints a web page needs, and can be pinned to your site's origin.</li>
+        <li>Rate limits apply per key and per IP address.</li>
+      </ul>
+
+      <h2>Webhooks</h2>
+      <ul>
+        <li>Each delivery is signed with HMAC-SHA256 over the timestamp and the body. Our SDKs check it in constant time and refuse old timestamps, which stops replays.</li>
+        <li>Signing secrets are encrypted at rest with AES-256-GCM. When you rotate a secret, the old one keeps working for 24 hours.</li>
+        <li>Deliveries can't be aimed at private or internal addresses: each address is checked when the connection is made, which also defeats DNS rebinding. Live endpoints must use HTTPS.</li>
+      </ul>
+
+      <h2>Cash-outs</h2>
+      <ul>
+        <li>Before anything is sent to an anchor, Pappus reads its <code>stellar.toml</code> over HTTPS and checks the network, the signing key, the HTTPS endpoints, and that it lists the very coin, issuer included.</li>
+        <li>The anchor's sign-in challenge is checked against that signing key, the account, the domains and its time bounds, and must have sequence number 0, so the signature the wallet gives can never be submitted as a transaction.</li>
+        <li>The wallet signs; Pappus never holds keys or funds. Identity and bank details go straight to the anchor on its own page.</li>
+        <li>The anchor's session token is encrypted at rest with AES-256-GCM and dropped as soon as the cash-out ends. The link to the anchor's page is shown once and never stored.</li>
+        <li>A payment from another coin converts with a guarded path payment in the same transaction: below the floor, the network refuses all of it and nothing reaches the anchor.</li>
+      </ul>
+
+      <h2>The web pages</h2>
+      <p>Every page is served with a strict Content Security Policy that allows only our own scripts, along with HSTS and <code>frame-ancestors 'none'</code>. Cryptography in the browser uses the audited <code>@noble</code> libraries, served from our own origin.</p>
+
+      <h2>Reporting a vulnerability</h2>
+      <p>Email <a href="mailto:security@pappus.dev">security@pappus.dev</a> with the steps to reproduce it. We'll reply within two working days and keep you updated until it is fixed. Please give us a reasonable time to fix it before you publish anything.</p>
+      <h3>In scope</h3>
+      <ul>
+        <li>pappus.dev and its API, console, widget and SDKs</li>
+        <li>The FX Guard and Pappus Account contracts on testnet</li>
+      </ul>
+      <h3>Out of scope</h3>
+      <ul>
+        <li>Denial of service, load testing and spam</li>
+        <li>Stellar, Reflector, Circle or the anchors themselves: report to them directly</li>
+        <li>Findings that need a compromised device or browser</li>
+      </ul>
+      <p>We won't take legal action against research done in good faith that respects these limits, avoids other people's data, and doesn't move funds that aren't yours. Our <a href="/.well-known/security.txt">security.txt</a> has the same contact details.</p>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="page">
+      <a class="wordmark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>pappus</a>
+      <nav aria-label="Footer">
+        <a href="/docs">Docs</a>
+        <a href="/status">Status</a>
+        <a href="/security" aria-current="page">Security</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/openapi.json">OpenAPI</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

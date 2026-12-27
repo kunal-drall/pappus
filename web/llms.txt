@@ -1,0 +1,51 @@
+# Pappus
+
+> One HTTP API for stablecoin payments on Stellar. Every conversion is priced against Reflector oracle prices and carries a floor (`destMin`) that the Stellar network enforces, so a thin or manipulated market makes the payment fail instead of filling at a bad price. Pappus also runs smart accounts with a post-quantum (ML-DSA-44) owner key and capped Ed25519 agent keys, and brings USDC in from other chains with Circle CCTP V2.
+
+Base URL: https://pappus.dev/v1. Authenticate with `Authorization: Bearer sk_test_…` (or `sk_live_…`) from the console at https://pappus.dev/dashboard. A key is optional on public endpoints and required for GET /v1/payments and /v1/events; a test key uses testnet and a live key mainnet when a request names no network. Mainnet: quotes, corridors and payment building. Testnet: everything, including accounts, deposits and the simulator.
+
+Rules an integration must follow:
+
+- Amounts are decimal strings ("100.50"), never JSON numbers. Rates are decimal strings with 14 decimals.
+- Pappus never takes a secret key. It returns unsigned transactions (base64 XDR) for the user's wallet to sign, then accepts the signed XDR.
+- A quote with verdict "ok" has an `id` that locks its floor for 60 seconds. Pass it as `quoteId` to POST /v1/payments.
+- A refused quote is not an error: verdict is "no_safe_route", "no_route" or "no_reference" with a `reason`. For "no_safe_route", `maxSafe.amount` is the largest amount that clears the floor now.
+- Errors are `{"error": {"code", "message", "details", "requestId", "docs"}}`. Codes are stable.
+- Webhooks are POSTs signed with `Pappus-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`; verify against the raw body with the SDK's `verifyWebhook` (JS) or `webhooks.verify` (Python), answer 2xx within 10 s, and dedupe on the event `id`.
+- Send an `Idempotency-Key` header on POSTs you may retry. A 504 with code SUBMISSION_PENDING means the transaction may still settle: look it up by hash before resending.
+
+## Docs
+
+- [Guides and reference](https://pappus.dev/docs): quotes, payments, accounts, deposits, simulator, error codes
+- [How the guard sets a floor](https://pappus.dev/docs#guard): market reference bounded by the official rate, hourly medians, jump and spread limits
+- [API keys and modes](https://pappus.dev/docs#auth): secret keys for servers, publishable keys for web pages, test and live
+- [Receive webhooks](https://pappus.dev/docs#webhooks): event types, signatures and retries
+- [Error codes](https://pappus.dev/docs#ref-errors)
+
+## API
+
+- [OpenAPI 3.1 spec](https://pappus.dev/openapi.json): every endpoint, schema and error
+- [Endpoint index](https://pappus.dev/v1): GET /v1 lists each endpoint with a one-line description
+- [POST /v1/quotes](https://pappus.dev/docs#ref-quotes): `{"network":"mainnet","from":"USDC","to":"EURC","amount":"1000"}`
+- [POST /v1/payments](https://pappus.dev/docs#ref-payments): `{"quoteId":"q1…","source":"G…","destination":"G…"}` returns unsigned XDR with the floor as destMin
+- [POST /v1/transactions](https://pappus.dev/docs#ref-payments): `{"network":"mainnet","xdr":"…signed"}` submits; GET /v1/transactions/{hash} checks status
+- [GET /v1/payments](https://pappus.dev/docs#ref-payments): payments your keys built, followed to succeeded, failed or expired (secret key)
+- [GET /v1/events](https://pappus.dev/docs#ref-events): the events sent to your webhooks (secret key)
+- [GET /v1/status](https://pappus.dev/status): live status of Pappus, Horizon, Soroban RPC and the oracles
+
+## Client libraries
+
+- [JavaScript and TypeScript SDK](https://pappus.dev/sdk/v1/README.md): `import { Pappus } from 'https://pappus.dev/sdk/v1/index.js'`; `pappus.pay({ from, to, amount, destination, signer })` does quote, build, sign, submit and wait
+- Python: the `pappus` package (Python 3.9+, no dependencies): `Pappus(api_key=…).quotes.create(from_="USDC", to="EURC", amount="100")`
+- [Web component](https://pappus.dev/widget): `<script type="module" src="https://pappus.dev/widget/v1.js"></script>` then `<pappus-pay network="testnet" to="ARS" amount="100" destination="G…"></pappus-pay>`; listen for `pappus:success`
+- [Receipts](https://pappus.dev/docs#ref-payments): `https://pappus.dev/t/{hash}?network=mainnet` shows sent, floor and delivered for any guarded payment
+- [MCP server](https://pappus.dev/docs#guide-mcp): `https://pappus.dev/mcp` (Streamable HTTP). Without a key: get_quote, list_corridors, get_market_pulse, build_payment, get_transaction, get_agent_limits, simulate_remittance, set_simulator_market, get_payment_link, pay_payment_link, list_cashout_anchors, get_cashout, build_cashout_payment. With `Authorization: Bearer sk_…` on the connection, also create_payment_link, list_payment_links, update_payment_link (logged in the workspace's request log)
+
+## Optional
+
+- [Console](https://pappus.dev/dashboard): passkey sign-in, API keys, request logs, payments, events and webhooks; plus quotes, corridors, cash-out, accounts and the simulator with buttons
+- [Security](https://pappus.dev/security) and [privacy](https://pappus.dev/privacy)
+- [Corridors](https://pappus.dev/docs#ref-corridors): ARS (Anclap), PEN (Anclap) and NGN (Link) cash-out terms and the size that converts safely now
+- [Payment links](https://pappus.dev/docs#guide-links): `POST /v1/payment_links` (secret key) with label, amount, currency, destination -> a hosted checkout at `url` (/pay/{id}); the price is each payment's floor; payments send payment.succeeded with paymentLink set. The checkout signs with Varial (formerly Freighter), MetaMask on mainnet (SEP-43 via @metamask/connect-stellar), or any wallet by pasting a signed XDR
+- [Cash out to a bank](https://pappus.dev/docs#cashouts): `POST /v1/cashouts/challenge` -> wallet signs -> `POST /v1/cashouts` returns the anchor's page (SEP-24) -> on `awaiting_payment`, `POST /v1/cashouts/{id}/transaction` builds the payment with the anchor's memo. Webhooks: cashout.awaiting_payment, cashout.completed, cashout.failed
+- [Account contract](https://pappus.dev/docs#account): ML-DSA-44 owner, agent keys limited per token and period

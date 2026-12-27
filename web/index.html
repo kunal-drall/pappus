@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pappus: stablecoin payments that refuse a bad price</title>
+  <meta name="description" content="One API to convert, send and hold stablecoins on Stellar. Every payment carries a minimum the network enforces; agent keys can't spend past their limit.">
+  <meta name="theme-color" content="#0d1116">
+  <link rel="canonical" href="https://pappus.dev/">
+  <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/pappus.css">
+  <link rel="stylesheet" href="/assets/landing.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="topbar night">
+    <div class="page">
+      <a class="wordmark" href="/" aria-label="Pappus home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
+        pappus
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a class="hide-sm" href="#guard">How it works</a>
+        <a class="hide-sm" href="#corridors">Corridors</a>
+        <a class="hide-sm" href="#accounts">Accounts</a>
+        <a class="hide-sm" href="/widget">Widget</a>
+        <a class="hide-sm" href="/docs">Docs</a>
+        <a class="btn small accent" href="/dashboard">Console</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero night" aria-labelledby="hero-title">
+      <div class="drift" id="drift" aria-hidden="true"></div>
+      <div class="page hero-grid">
+        <div class="hero-copy">
+          <p class="live-pill"><span class="pulse" aria-hidden="true"></span>Guarded quotes live on Stellar mainnet</p>
+          <h1 id="hero-title">Stablecoin payments that refuse a bad&nbsp;price</h1>
+          <p class="lead">One API to convert, send and hold stablecoins on Stellar. Every payment carries a minimum the network itself enforces, so a broken market fails the payment instead of draining it.</p>
+          <div class="actions">
+            <a class="btn accent" href="/dashboard#simulator">Open the simulator</a>
+            <a class="btn quiet" href="/docs">Read the docs</a>
+          </div>
+        </div>
+
+        <form class="send" id="send" aria-labelledby="send-title" novalidate>
+          <h2 class="sr-only" id="send-title">Live guarded quote</h2>
+          <div class="send-to" role="group" aria-label="Receive currency" id="send-to">
+            <button type="button" data-to="EURC" aria-pressed="true">Euro</button>
+            <button type="button" data-to="ARS" aria-pressed="false">Argentina</button>
+            <button type="button" data-to="PEN" aria-pressed="false">Peru</button>
+            <button type="button" data-to="NGNC" aria-pressed="false">Nigeria</button>
+          </div>
+          <div class="send-row">
+            <label for="send-amount">You send</label>
+            <div class="send-amount">
+              <input id="send-amount" size="1" inputmode="decimal" value="1,000" autocomplete="off" spellcheck="false">
+              <span class="coin"><span class="coin-dot usdc" aria-hidden="true"></span>USDC</span>
+            </div>
+          </div>
+          <div class="send-row receive">
+            <span class="send-label" id="send-min-label">They receive at least</span>
+            <div class="send-amount">
+              <output id="send-min" aria-labelledby="send-min-label">&nbsp;</output>
+              <span class="coin"><span class="coin-dot" id="send-coin-dot" aria-hidden="true"></span><span id="send-coin">EURC</span></span>
+            </div>
+          </div>
+          <dl class="send-facts">
+            <div><dt>Best route now</dt><dd id="send-best">…</dd></div>
+            <div><dt>Reference rate</dt><dd id="send-ref">…</dd></div>
+            <div><dt>Guard floor</dt><dd id="send-floor-rule">Reference less 0.5%</dd></div>
+          </dl>
+          <p class="send-verdict" id="send-verdict" aria-live="polite">Asking Stellar mainnet…</p>
+        </form>
+      </div>
+      <div class="built page" aria-label="Built on">
+        <span class="label">Built on</span>
+        <ul>
+          <li>Stellar</li>
+          <li>Soroban</li>
+          <li>Reflector oracles</li>
+          <li>Circle CCTP V2</li>
+          <li>ML-DSA-44 (FIPS 204)</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band floor-section" aria-labelledby="floor-title">
+      <div class="page">
+        <div class="section-head">
+          <span class="status settles">Live on mainnet</span>
+          <h2 id="floor-title">Above the floor it settles. Below&nbsp;it, nothing&nbsp;moves.</h2>
+          <p class="lead-sm" id="floor-caption">Each seed is a quote the Stellar exchange is offering right now, placed by how far it clears its guard floor. A quote under the floor never becomes a payment.</p>
+        </div>
+        <figure class="panel floor">
+          <figcaption class="floor-status" id="floor-status">Measuring live quotes…</figcaption>
+          <div class="floor-band" id="floor-band" aria-hidden="true"></div>
+          <ol class="floor-list" id="floor-list"></ol>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band" id="guard" aria-labelledby="guard-title">
+      <div class="page split">
+        <div>
+          <h2 id="guard-title">Every payment carries its own floor</h2>
+          <p class="lead-sm">The guard prices each conversion at what the coins actually trade at, from Reflector oracles on Stellar, and holds that price to a band around the official exchange rate. If the market strays from the band, jumps or goes stale, it refuses to answer.</p>
+          <ol class="steps">
+            <li><h3>Quote</h3><p>Ask for a conversion. Pappus finds routes on the Stellar exchange and scores each against the reference.</p></li>
+            <li><h3>Set the floor</h3><p>The reference less your tolerance becomes <code>destMin</code> on the payment. With the contract deployed, the reference is computed on-chain.</p></li>
+            <li><h3>Settle or refuse</h3><p>The network checks the floor itself. A thin or manipulated market fails the payment, and nothing is exchanged.</p></li>
+          </ol>
+        </div>
+        <div class="code-stack">
+          <div class="window">
+            <p class="window-bar"><b>POST /v1/quotes</b><span class="label">mainnet</span></p>
+<pre class="code" aria-label="Example request"><span class="c"># a guarded quote, live on mainnet</span>
+curl -X POST https://pappus.dev/v1/quotes \
+  -d '{"network":"mainnet","from":"USDC",
+       "to":"EURC","amount":"1000"}'</pre>
+<pre class="code response" id="quote-sample" aria-label="Example response"><span class="c">// loading a live response…</span></pre>
+          </div>
+          <p class="fine" id="refusal-proof"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="corridors" aria-labelledby="corridors-title">
+      <div class="page">
+        <div class="section-head">
+          <h2 id="corridors-title">Where it pays out today</h2>
+          <p class="lead-sm">People in Argentina, Peru and Nigeria already hold local-currency coins on Stellar, and licensed anchors pay them out to banks. What's missing is safe conversion. Pappus measures, live, how much converts above the floor and what each anchor charges.</p>
+        </div>
+        <div class="panel table-panel">
+          <div class="table-scroll">
+            <table class="ruled corridors">
+              <thead>
+                <tr>
+                  <th scope="col">Corridor</th>
+                  <th scope="col" class="num">Official rate, per USD</th>
+                  <th scope="col" class="num">Converts safely now</th>
+                  <th scope="col">Cash-out</th>
+                  <th scope="col">Anchor fee</th>
+                </tr>
+              </thead>
+              <tbody id="corridor-rows">
+                <tr><td colspan="5" class="muted">Checking oracles, liquidity and anchors on mainnet…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="fine" id="corridor-note">Official rate: Reflector FX oracle. Converts safely: the largest USDC amount the Stellar exchange converts at or above the guard floor, at the pair's default tolerance (2% for ARS, 0.5% otherwise). Fees and limits: each anchor's published SEP-24 terms.</p>
+        </div>
+        <div class="sim-cta">
+          <div>
+            <h3>Try these corridors in the simulator</h3>
+            <p>Test coins on Stellar testnet, real exchange rates. Switch a market from healthy to manipulated and watch payments settle or be refused on-chain.</p>
+          </div>
+          <a class="btn" href="/dashboard#simulator">Open the simulator</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="band night accounts" id="accounts" aria-labelledby="accounts-title">
+      <div class="page split">
+        <div>
+          <span class="status testnet">Testnet</span>
+          <h2 id="accounts-title">Keys for people, limits for agents</h2>
+          <p class="lead-sm">A Pappus Account is a smart account on Stellar. Its owner key is post-quantum (ML-DSA-44, checked on-chain since Protocol 30) and is created on your device. We never see it.</p>
+          <p class="lead-sm">The owner hands out agent keys that can move only named tokens, up to a limit per period and per payment, to the payees they allow, until they expire. An agent can ask for a key with a link the owner approves. If an agent is prompt-injected or its server is breached, the most it can lose is what's left of its limit, and one call switches every agent off.</p>
+          <div class="actions"><a class="btn" href="/dashboard#accounts">Create an account on testnet</a></div>
+        </div>
+        <div class="feed">
+          <p class="feed-title"><span>The recorded run</span><span class="label">Stellar testnet</span></p>
+          <ol class="ledger" id="transcript"><li class="muted">Loading the recorded run…</li></ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="crosschain" aria-labelledby="cctp-title">
+      <div class="page split">
+        <div>
+          <span class="status testnet">Testnet</span>
+          <h2 id="cctp-title">USDC in from other chains</h2>
+          <p class="lead-sm">Circle's CCTP V2 burns USDC on Ethereum, Base or Arc and mints it on Stellar. Pappus builds both wallet calls and finishes the mint, straight into a Pappus Account if you like, so a payroll run on Base can land in an agent's wallet on Stellar.</p>
+<pre class="code" aria-label="Deposit request"><span class="c"># two wallet calls: approve, then burn with a Stellar hook</span>
+curl -X POST https://pappus.dev/v1/deposits/cctp \
+  -d '{"sourceChain":"base-sepolia","amount":"25",
+       "recipient":"C…your account"}'</pre>
+        </div>
+        <div class="panel route-panel">
+          <svg class="route" id="route" viewBox="0 0 520 400" role="img" aria-label="USDC is burned on Ethereum, Base or Arc, attested by Circle, and minted on Stellar into a Pappus Account"></svg>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="proof" aria-labelledby="proof-title">
+      <div class="page">
+        <div class="section-head">
+          <h2 id="proof-title">Check it on Stellar</h2>
+          <p class="lead-sm">Contracts and transactions from the current release. Every line opens in Stellar Expert.</p>
+        </div>
+        <div class="panel">
+          <table class="register">
+            <tbody id="proof-rows"><tr><td class="muted">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="roadmap" aria-labelledby="roadmap-title">
+      <div class="page">
+        <div class="section-head">
+          <h2 id="roadmap-title">What's live, and what's next</h2>
+        </div>
+        <ol class="timeline">
+          <li class="now">
+            <h3>Now <span class="when">December 2026</span></h3>
+            <ul>
+              <li><span class="status settles">Live</span> Guarded quotes from Reflector oracles, on mainnet</li>
+              <li><span class="status settles">Live</span> Corridor monitor for Argentina, Peru and Nigeria</li>
+              <li><span class="status testnet">Testnet</span> FX Guard contract, with payments the network refuses below the floor</li>
+              <li><span class="status testnet">Testnet</span> Post-quantum accounts with agent keys: limits per period and per payment, payee lists, approval links and a kill switch</li>
+              <li><span class="status testnet">Testnet</span> CCTP V2 deposits from Ethereum, Base and Arc</li>
+              <li><span class="status settles">Live</span> Payment links with a hosted checkout: a price in one stablecoin, paid from any coin, never settled below it</li>
+              <li><span class="status testnet">Testnet</span> Cash-out to a bank through Stellar anchors (SEP-10 and SEP-24): the wallet signs, the anchor pays out, Pappus follows it to the end</li>
+              <li><span class="status testnet">Testnet</span> Simulator for all three corridors, with healthy, thin and manipulated markets</li>
+              <li><span class="status settles">Live</span> Developer console: passkey sign-in, test and live API keys, request logs, and every payment followed to the end</li>
+              <li><span class="status settles">Live</span> Signed webhooks for payments, accounts, agents, deposits and cash-outs, with retries and secret rotation</li>
+              <li><span class="status settles">Live</span> JavaScript and Python SDKs, a checkout web component, an MCP server for AI assistants, and an OpenAPI spec</li>
+            </ul>
+          </li>
+          <li>
+            <h3>Q1 2027</h3>
+            <ul>
+              <li><span class="status next">Next</span> Mainnet launch after an external audit of both contracts</li>
+              <li><span class="status next">Next</span> Mainnet cash-outs with Anclap and Link, and SEP-6 for anchors without a web page</li>
+              <li><span class="status next">Next</span> Account recovery with a guardian key, and passkey-protected owner keys</li>
+              <li><span class="status next">Next</span> Team workspaces with roles, and usage-based plans</li>
+            </ul>
+          </li>
+          <li>
+            <h3>Q2 2027</h3>
+            <ul>
+              <li><span class="status next">Next</span> Swaps inside accounts through Soroban exchanges, with the guard floor as the minimum out</li>
+              <li><span class="status next">Next</span> Post-quantum signers for regular Stellar accounts, once the network supports them</li>
+              <li><span class="status next">Next</span> More corridors (Mexico, Brazil, Kenya) as anchors with liquidity come online</li>
+            </ul>
+          </li>
+          <li>
+            <h3>Later</h3>
+            <ul>
+              <li><span class="status next">Next</span> Yield on idle account balances from regulated sources</li>
+              <li><span class="status next">Next</span> Email and social sign-in for accounts, with the owner key still held by the user</li>
+              <li><span class="status next">Next</span> Guarded routes across chains, not just into Stellar</li>
+            </ul>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="closing night" aria-labelledby="closing-title">
+      <div class="page">
+        <h2 id="closing-title">Send money that knows its&nbsp;floor</h2>
+        <div class="actions">
+          <a class="btn accent" href="/dashboard#simulator">Open the simulator</a>
+          <a class="btn quiet" href="/docs">Read the docs</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer night">
+    <div class="page footer-grid">
+      <a class="wordmark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>pappus</a>
+      <nav class="footnav" aria-label="Footer">
+        <a href="/docs">Docs</a>
+        <a href="/widget">Widget</a>
+        <a href="/dashboard">Console</a>
+        <a href="/dashboard#simulator">Simulator</a>
+        <a href="/v1">API index</a>
+        <a href="/status">Status</a>
+        <a href="/security">Security</a>
+        <a href="/privacy">Privacy</a>
+      </nav>
+      <p class="fine footer-legal">Built on Stellar, Soroban, Reflector oracles and Circle CCTP V2. The contracts are not audited yet, so accounts run on testnet; on mainnet Pappus quotes and builds payments that the payer's own wallet signs. Pappus never holds funds and is not a money transmitter; cash-out is provided by independent anchors.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="/assets/landing.js"></script>
+</body>
+</html>
