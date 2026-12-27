@@ -1,4 +1,4 @@
-// Rate locks (app.pappus.dev): price a hedge with the FX Hedge contract, draw what it
+// Rate locks (/app, or app.pappus.dev): price a hedge with the FX Hedge contract, draw what it
 // settles at any rate on the day, and open and settle it from the business's wallet.
 // Money and rates stay decimal strings or BigInt; plain numbers only place the chart.
 

@@ -773,10 +773,9 @@ function contextFor(req: IncomingMessage, id: string): RequestContext {
   };
 }
 
-/** The rate-lock app's host: PAPPUS_APP_HOST, else app.<canonical host>. */
+/** The rate-lock app's own host (PAPPUS_APP_HOST). Unset, the app lives at /app on every host. */
 function appHost(): string | null {
-  const canonical = process.env.PAPPUS_CANONICAL_HOST?.trim();
-  return process.env.PAPPUS_APP_HOST?.trim() || (canonical ? `app.${canonical}` : null);
+  return process.env.PAPPUS_APP_HOST?.trim().toLowerCase() || null;
 }
 
 /** The app's own paths on the app host; every other page lives on the canonical host. */

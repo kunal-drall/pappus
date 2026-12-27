@@ -25,7 +25,7 @@
         <a class="hide-sm" href="#guard">How it works</a>
         <a class="hide-sm" href="#corridors">Corridors</a>
         <a class="hide-sm" href="#accounts">Accounts</a>
-        <a class="hide-sm" href="https://app.pappus.dev">Rate locks</a>
+        <a class="hide-sm" href="/app">Rate locks</a>
         <a class="hide-sm" href="/widget">Widget</a>
         <a class="hide-sm" href="/docs">Docs</a>
         <a class="btn small accent" href="/dashboard">Console</a>
@@ -203,7 +203,7 @@ curl -X POST https://pappus.dev/v1/deposits/cctp \
           <span class="status testnet">Testnet</span>
           <h2 id="locks-title">Lock the rate before the invoice is due</h2>
           <p class="lead-sm">An importer in Buenos Aires pays a supplier in dollars next month. A rate lock fixes today's peso rate now. On the day, the FX Hedge contract reads Reflector's rate and settles the difference in USDC, capped at the margin both ways. For ARS, BRL, MXN and EUR, from 10 minutes to 90 days.</p>
-          <p><a class="btn accent" href="https://app.pappus.dev">Open rate locks</a></p>
+          <p><a class="btn accent" href="/app">Open rate locks</a></p>
         </div>
 <pre class="code" aria-label="Rate lock quote"><span class="c"># the locked rate, the margin, and what it pays if the peso moves</span>
 curl -X POST https://pappus.dev/v1/hedges/quote \
@@ -298,7 +298,7 @@ curl -X POST https://pappus.dev/v1/hedges/quote \
         <a href="/widget">Widget</a>
         <a href="/dashboard">Console</a>
         <a href="/dashboard#simulator">Simulator</a>
-        <a href="https://app.pappus.dev">Rate locks</a>
+        <a href="/app">Rate locks</a>
         <a href="/v1">API index</a>
         <a href="/status">Status</a>
         <a href="/security">Security</a>

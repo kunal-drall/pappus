@@ -107,8 +107,10 @@ async function onHost(host: string, path: string): Promise<{ status: number; loc
   });
 }
 
-test('the rate-lock app has its own host; the site’s pages stay on the canonical one', async () => {
+test('the rate-lock app has its own host once it is set; the site’s pages stay on the canonical one', async () => {
   process.env.PAPPUS_CANONICAL_HOST = 'pappus.dev';
+  assert.equal((await onHost('pappus.dev', '/app')).status, 200, 'without an app host, /app serves the app');
+  process.env.PAPPUS_APP_HOST = 'app.pappus.dev';
   try {
     const app = await onHost('app.pappus.dev', '/');
     assert.equal(app.status, 200);
@@ -131,8 +133,9 @@ test('the rate-lock app has its own host; the site’s pages stay on the canonic
     assert.equal(railway.location, 'https://pappus.dev/docs');
   } finally {
     delete process.env.PAPPUS_CANONICAL_HOST;
+    delete process.env.PAPPUS_APP_HOST;
   }
-  assert.equal((await fetch(`${base}/app`)).status, 200, 'without a canonical host, /app serves the app (local development)');
+  assert.equal((await fetch(`${base}/app`)).status, 200, 'locally, /app serves the app');
 });
 
 test('serves MetaMask’s Stellar adapter as browser modules, its client import pointed at /vendor', async () => {

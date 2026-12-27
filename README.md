@@ -44,7 +44,7 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 - **Simulated, and labelled so everywhere:** test ARS, PEN and NGNC issued by Pappus, worth nothing; the order book, placed by a Pappus market maker; the bank payout, priced from the real anchor's published fees.
 - **Markets:** switch each corridor between healthy, thin and manipulated, then send up to 500 test USDC and watch the payment settle or be refused on-chain. The dashboard's Simulator tab and `/v1/simulations` do this.
 
-**Rate locks for small businesses** at [app.pappus.dev](https://app.pappus.dev). A business that will pay or be paid in dollars later fixes today's exchange rate for ARS, BRL, MXN or EUR, from 10 minutes to 90 days.
+**Rate locks for small businesses** at [pappus.dev/app](https://pappus.dev/app). A business that will pay or be paid in dollars later fixes today's exchange rate for ARS, BRL, MXN or EUR, from 10 minutes to 90 days.
 - **The contract:** `contracts/fx-hedge` is a cash-settled forward. The locked rate is the Reflector FX rate carried to the date plus a spread. The business pays a margin (5 to 50% of the amount) and the pool reserves the same, so the payout is capped at the margin both ways.
 - **Settlement:** at maturity the contract reads the oracle's price for that exact five-minute mark and pays the difference in USDC. Anyone can settle. If the fixing is gone from the oracle's history, both margins go back.
 - **Operator limits:** the operator can withdraw only free liquidity, never reserved liquidity or margins. The oracle and token are fixed at deployment, and there is no upgrade function.
@@ -58,7 +58,7 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 | Pappus Accounts and agent keys | Testnet |
 | CCTP V2 deposits | Testnet |
 | Simulator (test corridors, switchable markets) | Testnet |
-| Rate locks (FX Hedge contract, app.pappus.dev) | Testnet |
+| Rate locks (FX Hedge contract, `/app`) | Testnet |
 | JavaScript SDK, web component, MCP server, OpenAPI spec, receipts | Live |
 
 ## Run it
@@ -149,7 +149,7 @@ src/account.ts       account creation, prepare/sign/submit calls, relayer allowl
 src/cctp.ts          CCTP V2 calls and mint completion
 src/simulation.ts    testnet simulator: test assets, scripted order books, guarded remittances
 src/hedge.ts         rate locks: the contract's maths mirrored, quotes, open/settle calls, contract errors mapped
-web/app.html         app.pappus.dev: rate locks for small businesses, with a payoff chart and a wallet
+web/app.html         /app (or PAPPUS_APP_HOST): rate locks for small businesses, with a payoff chart and a wallet
 src/limits.ts        per-client rate limits and the relayer's one-at-a-time lock
 src/db.ts            SQLite (node:sqlite) with migrations; PAPPUS_DATA_DIR or PAPPUS_DB_PATH
 src/webauthn.ts      passkey registration and assertion checks (CBOR, COSE: Ed25519, ES256, RS256)
@@ -199,7 +199,7 @@ Environment, all optional for local use:
 | `PAPPUS_PUBLIC_URL` | Origin used in receipt and approval links. Default `https://pappus.dev`. |
 | `PAPPUS_ORIGINS` | Comma-separated origins allowed to sign in to the console. Localhost is always allowed. |
 | `PAPPUS_CANONICAL_HOST` | Redirects page requests on other hosts here, so passkeys stay on one domain. |
-| `PAPPUS_APP_HOST` | Host that serves the rate-lock app at `/`. Default `app.` plus the canonical host. |
+| `PAPPUS_APP_HOST` | Host that serves the rate-lock app at `/`, for example `app.pappus.dev`. Unset, the app is at `/app`. |
 | `PAPPUS_TESTNET_HEDGE` | FX Hedge contract id, if not the one in `deployments/testnet.json`. |
 | `PAPPUS_ACCESS_LOG=0` | Turns off the JSON access log. |
 

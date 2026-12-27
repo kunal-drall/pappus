@@ -444,7 +444,7 @@ curl -X POST https://pappus.dev/v1/hedges -H 'content-type: application/json' \
 
 <span class="c"># after it matures: build the settlement, sign it and send it like any other transaction</span>
 curl -X POST https://pappus.dev/v1/hedges/hg_12/settle -H 'content-type: application/json' -d '{"account":"G…"}'</pre>
-        <p>A signed transaction goes to <code>POST /v1/transactions</code>. The open transaction carries a limit: the locked rate plus <code>maxSlippagePercent</code> (0.5% unless set), so if the oracle moves between quote and signature the contract refuses it with <code>RATE_MOVED</code> instead of locking a worse rate. <a href="https://app.pappus.dev">app.pappus.dev</a> runs the same calls with a wallet.</p>
+        <p>A signed transaction goes to <code>POST /v1/transactions</code>. The open transaction carries a limit: the locked rate plus <code>maxSlippagePercent</code> (0.5% unless set), so if the oracle moves between quote and signature the contract refuses it with <code>RATE_MOVED</code> instead of locking a worse rate. <a href="/app">The rate-lock app</a> runs the same calls with a wallet.</p>
         <p>Rate locks are a derivative. On testnet they use test USDC and the carry and spread are illustrative, set by Pappus as the pool's operator. Pappus will offer them with real money only through a licensed partner, so there is no mainnet contract.</p>
       </section>
 
