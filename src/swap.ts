@@ -2,13 +2,21 @@
 // USDC and a local-currency coin at Reflector's FX rate plus a known spread. However
 // thin the order book is, a swap fills at the published rate. Between two local
 // currencies the FX Router (contracts/fx-router) runs both pools in one transaction:
-// the first coin for dollars, the dollars for the second. Pappus builds the unsigned
-// transaction; the account signs it in its own wallet.
+// the first coin for dollars, the dollars for the second. The router also delivers to
+// another account, so a payer can pay a supplier in the supplier's currency.
+//
+// Best execution against an oracle floor: the pools' price (the oracle's rate less
+// their spread) is the least any swap gets. The Stellar order book fills instead when
+// it gives more, and when the pools can't (paused, short of inventory, at a trading
+// limit), but never below that price: it is the path payment's destMin, so the network
+// itself refuses a worse fill. With no fresh, steady oracle rate, nothing swaps.
+// Pappus builds the unsigned transaction; the account signs it in its own wallet.
 //
 //   GET  /v1/swaps/markets      each pool: the oracle rate, what a dollar buys and costs,
 //                               reserves, what the trading limits still allow, and status
-//   POST /v1/swaps/quote        { sell, buy, amount } -> what the contracts give right now
-//   POST /v1/swaps              { ...quote, account, maxSlippagePercent? } -> unsigned XDR
+//   POST /v1/swaps/quote        { sell, buy, amount, venue? } -> the best fill right now,
+//                               and what each venue gives
+//   POST /v1/swaps              { ...quote, account, to?, maxSlippagePercent? } -> unsigned XDR
 //
 // The pool stops itself when the oracle's rate is stale or jumps between records (circuit
 // breakers), caps the net dollars in or out per 5 minutes and per day (trading limits),
@@ -22,7 +30,8 @@ import { fromStroops, toStroops } from './amount.ts';
 import { SIMULATED_CORRIDORS, SWAP_ONLY_COINS, isNetworkName, network, type NetworkConfig, type Stablecoin } from './config.ts';
 import { PappusError } from './errors.ts';
 import { tokenContract } from './account.ts';
-import { balanceOf, loadAccount, type AccountInfo } from './horizon.ts';
+import { balanceOf, loadAccount, stellarDexRoutes, type AccountInfo, type PathAsset } from './horizon.ts';
+import { buildGuardedPathPayment } from './payments.ts';
 import { SimulationError, prepareContractCall, simulateRead } from './soroban.ts';
 
 /** Rates are units of the currency per US dollar, with 14 decimals. */
@@ -50,6 +59,7 @@ export const chain = {
   read: simulateRead,
   prepare: prepareContractCall,
   account: loadAccount,
+  dex: stellarDexRoutes,
   now: () => Math.floor(Date.now() / 1000),
 };
 
@@ -144,9 +154,18 @@ function parseSlippage(value: unknown): number {
   return bps;
 }
 
-function parseAccount(value: unknown): string {
-  if (typeof value !== 'string' || !StrKey.isValidEd25519PublicKey(value)) throw new PappusError('INVALID_ACCOUNT', 'account must be a G... Stellar account');
+function parseAccount(value: unknown, field = 'account'): string {
+  if (typeof value !== 'string' || !StrKey.isValidEd25519PublicKey(value)) throw new PappusError('INVALID_ACCOUNT', `${field} must be a G... Stellar account`);
   return value;
+}
+
+/** Where a swap may fill: the best of both (the default), or only one. */
+export type Venue = 'fx_pool' | 'stellar_dex';
+
+function parseVenue(value: unknown): Venue | 'best' {
+  if (value === undefined || value === null || value === 'best') return 'best';
+  if (value === 'fx_pool' || value === 'stellar_dex') return value;
+  throw new PappusError('INVALID_VENUE', 'venue must be "best", "fx_pool" or "stellar_dex"');
 }
 
 // --- Contract errors ------------------------------------------------------------------
@@ -167,7 +186,7 @@ const CONTRACT_ERRORS: Record<number, [string, string, number]> = {
   13: ['SWAP_UNAVAILABLE', 'the pool is misconfigured; try again later', 503],
   // The FX Router's own errors; a pool's pass through it unchanged.
   101: ['INVALID_AMOUNT', 'the amount must be more than zero', 400],
-  102: ['SWAP_UNAVAILABLE', 'the two pools trade different dollar coins; try again later', 503],
+  102: ['SWAP_UNAVAILABLE', 'the pools on this route don’t join: one doesn’t trade the coin the route holds there; try again later', 503],
   103: ['SAME_ASSET', 'sell and buy must be different assets', 400],
   104: ['RATE_MOVED', 'the rates moved past your limit since the quote; get a new quote', 409],
 };
@@ -344,13 +363,14 @@ interface Terms {
   net: NetworkConfig;
   pair: Pair;
   amount: bigint;
+  venue: Venue | 'best';
 }
 
 function parseTerms(input: Record<string, unknown>): Terms {
   const net = swapNetwork(input.network);
   const pair = parsePair(net, input.sell, input.buy);
   const amount = toStroops(typeof input.amount === 'number' ? String(input.amount) : (input.amount as string), 'amount');
-  return { net, pair, amount };
+  return { net, pair, amount, venue: parseVenue(input.venue) };
 }
 
 interface RawQuote {
@@ -361,26 +381,35 @@ interface RawQuote {
   fee: bigint;
 }
 
-/** Each leg's quote: one pool's own, or the router's two in a row. */
+/** The router's arguments for a route: the coin sold, then the pools in order. */
+const routeArgs = (net: NetworkConfig, pair: Pair) => [
+  new Address(coinContract(net, pair.sell)).toScVal(),
+  xdr.ScVal.scvVec(pair.legs.map((l) => new Address(l.contract).toScVal())),
+];
+
+/** Each leg's quote: one pool's own, or the router's, leg by leg. */
 async function legQuotes(net: NetworkConfig, pair: Pair, amount: bigint): Promise<RawQuote[]> {
   const amountVal = nativeToScVal(amount, { type: 'i128' });
   if (pair.legs.length === 1) {
     const [leg] = pair.legs;
-    const sellToken = coinContract(net, leg.usdIn ? 'USDC' : leg.currency);
-    return [(await read(net, leg.contract, 'quote', [new Address(sellToken).toScVal(), amountVal])) as RawQuote];
+    return [(await read(net, leg.contract, 'quote', [new Address(coinContract(net, pair.sell)).toScVal(), amountVal])) as RawQuote];
   }
-  const [first, second] = pair.legs;
-  const route = (await read(net, net.swapRouter!, 'quote', [new Address(first.contract).toScVal(), new Address(second.contract).toScVal(), amountVal])) as {
-    first: RawQuote;
-    second: RawQuote;
-  };
-  return [route.first, route.second];
+  const route = (await read(net, net.swapRouter!, 'quote', [...routeArgs(net, pair), amountVal])) as { legs: RawQuote[] };
+  return route.legs;
 }
 
-async function quoteTerms(t: Terms) {
-  const { net, pair, amount } = t;
-  const [quotes, states] = await Promise.all([legQuotes(net, pair, amount), Promise.all(pair.legs.map((l) => poolState(net, l.currency, l.contract)))]);
-  const now = chain.now();
+/** The order book's best strict-send fill for the whole pair, or null when it has none (or Horizon doesn't answer). */
+async function orderBook(net: NetworkConfig, pair: Pair, amount: bigint): Promise<{ amountOut: bigint; path: PathAsset[] } | null> {
+  try {
+    const routes = await chain.dex(net, poolCoin(net, pair.sell)!, poolCoin(net, pair.buy)!, amount);
+    return routes.reduce<{ amountOut: bigint; path: PathAsset[] } | null>((best, r) => (!best || r.amountOut > best.amountOut ? r : best), null);
+  } catch {
+    return null;
+  }
+}
+
+/** Throws why the pools can't fill this now: paused, short of what's bought, or past a trading limit. */
+function checkPools(pair: Pair, amount: bigint, quotes: RawQuote[], states: PoolState[], now: number) {
   const routed = pair.legs.length > 1;
   pair.legs.forEach((leg, i) => {
     const q = quotes[i];
@@ -408,8 +437,52 @@ async function quoteTerms(t: Terms) {
       }
     }
   });
+}
 
+async function quoteTerms(t: Terms) {
+  const { net, pair, amount, venue } = t;
+  // The pools' quote is the oracle's rate less each pool's spread: the price every venue must meet. It
+  // fails when the oracle has no fresh, steady rate, and then nothing swaps.
+  const [quotes, states, book] = await Promise.all([
+    legQuotes(net, pair, amount),
+    Promise.all(pair.legs.map((l) => poolState(net, l.currency, l.contract))),
+    venue === 'fx_pool' ? null : orderBook(net, pair, amount),
+  ]);
+  const routed = pair.legs.length > 1;
   const last = quotes[quotes.length - 1];
+  const poolOut = last.amount_out;
+  let refusal: PappusError | null = null;
+  try {
+    checkPools(pair, amount, quotes, states, chain.now());
+  } catch (error) {
+    if (!(error instanceof PappusError)) throw error;
+    refusal = error;
+  }
+
+  // The order book fills when it gives more than the pools, or when they can't fill; never for less.
+  const bookFills = book !== null && book.amountOut >= poolOut;
+  const onBook = venue === 'stellar_dex' || (venue === 'best' && bookFills && (refusal !== null || book.amountOut > poolOut));
+  if (onBook && !bookFills) {
+    throw book === null
+      ? new PappusError('NO_ROUTE', `the Stellar order book has no path from ${pair.sell} to ${pair.buy} for this amount right now`, 422)
+      : new PappusError(
+          'NO_SAFE_ROUTE',
+          `the order book gives ${fromStroops(book.amountOut)} ${pair.buy}, less than the ${fromStroops(poolOut)} the pools give at the oracle’s rate`,
+          422,
+          { orderBook: fromStroops(book.amountOut), floor: fromStroops(poolOut) },
+        );
+  }
+  if (!onBook && refusal) {
+    if (venue === 'fx_pool' || book === null) throw refusal;
+    const details = (refusal.details ?? {}) as Record<string, unknown>;
+    throw new PappusError(refusal.code, `${refusal.message}; the order book gives only ${fromStroops(book.amountOut)} ${pair.buy}, below the pools’ price`, refusal.status, {
+      ...details,
+      orderBook: fromStroops(book.amountOut),
+    });
+  }
+  const amountOut = onBook ? book!.amountOut : poolOut;
+
+
   const legView = (leg: Leg, q: RawQuote, i: number) => {
     const sold = leg.usdIn ? 'USDC' : leg.currency;
     const bought = leg.usdIn ? leg.currency : 'USDC';
@@ -423,52 +496,46 @@ async function quoteTerms(t: Terms) {
       fee: { asset: bought, amount: fromStroops(q.fee) },
     };
   };
-  const shared = {
+  // The oracle's rate: units of the currency per dollar, or between two currencies, units bought per unit sold.
+  const [first] = quotes;
+  const single = pair.legs[0];
+  const rate = routed ? (last.rate * ONE) / first.rate : first.rate;
+  const atOracle = routed ? (amount * last.rate) / first.rate : single.usdIn ? (amount * first.rate) / ONE : (amount * ONE) / first.rate;
+  const effective = routed || single.usdIn ? (amountOut * ONE) / amount : (amount * ONE) / amountOut;
+  const view = {
     network: net.name,
     sell: { asset: pair.sell, amount: fromStroops(amount) },
-    buy: { asset: pair.buy, amount: fromStroops(last.amount_out) },
+    buy: { asset: pair.buy, amount: fromStroops(amountOut) },
+    venue: (onBook ? 'stellar_dex' : 'fx_pool') as Venue,
+    // The pool contract, or the router between two currencies; null on the order book.
+    contract: onBook ? null : routed ? net.swapRouter! : single.contract,
+    rate: formatRate(rate),
+    rateUnit: routed ? `${pair.buy} per ${pair.sell}` : `${single.currency} per USDC`,
+    // The older of the oracle rates the swap is priced from.
+    rateAt: iso(quotes.reduce((at, q) => (q.rate_at < at ? q.rate_at : at), first.rate_at)),
+    // Each pool keeps its spread on its own leg; the order book's price is its own.
+    spreadPercent: onBook ? null : percent(quotes.reduce((sum, q) => sum + Number(q.spread_bps), 0)),
+    // What the swap gives up against the oracle's rate.
+    fee: { asset: pair.buy, amount: fromStroops(atOracle > amountOut ? atOracle - amountOut : 0n) },
+    // Units of the currency per dollar this swap actually gets (or pays); between two currencies, units bought per unit sold.
+    effectiveRate: formatRate(effective),
+    ...(routed && !onBook ? { via: { asset: 'USDC', amount: fromStroops(first.amount_out) } } : {}),
+    route: onBook ? [] : pair.legs.map((leg, i) => legView(leg, quotes[i], i)),
+    ...(onBook ? { path: book!.path.map((p) => p.code) } : {}),
+    // What each venue gives for the same amount: the pools' figure is the floor for both.
+    compared: {
+      fxPool: { amount: fromStroops(poolOut), available: refusal === null, ...(refusal ? { reason: refusal.message } : {}) },
+      stellarDex:
+        venue === 'fx_pool'
+          ? null
+          : book === null
+            ? { amount: null, available: false, reason: 'no order book path for this amount' }
+            : { amount: fromStroops(book.amountOut), available: bookFills, ...(bookFills ? {} : { reason: 'below the pools’ price at the oracle’s rate' }) },
+    },
     weekend: states[0].weekend,
     simulated: pair.legs.some((l) => !!l.coin.simulated),
-    route: pair.legs.map((leg, i) => legView(leg, quotes[i], i)),
   };
-  if (!routed) {
-    const [leg] = pair.legs;
-    const q = quotes[0];
-    return {
-      amountOut: q.amount_out,
-      view: {
-        ...shared,
-        contract: leg.contract,
-        rate: formatRate(q.rate),
-        rateUnit: `${leg.currency} per USDC`,
-        rateAt: iso(q.rate_at),
-        spreadPercent: percent(Number(q.spread_bps)),
-        fee: { asset: pair.buy, amount: fromStroops(q.fee) },
-        // Units of the currency per dollar this swap actually gets (or pays).
-        effectiveRate: formatRate(leg.usdIn ? (q.amount_out * ONE) / amount : (amount * ONE) / q.amount_out),
-      },
-    };
-  }
-  // Between two currencies, rates are units of the one bought per unit of the one sold.
-  const [first, second] = quotes;
-  const crossRate = (second.rate * ONE) / first.rate;
-  const atOracle = (amount * second.rate) / first.rate;
-  return {
-    amountOut: last.amount_out,
-    view: {
-      ...shared,
-      contract: net.swapRouter!,
-      via: { asset: 'USDC', amount: fromStroops(first.amount_out) },
-      rate: formatRate(crossRate),
-      rateUnit: `${pair.buy} per ${pair.sell}`,
-      // The older of the two oracle rates.
-      rateAt: iso(first.rate_at < second.rate_at ? first.rate_at : second.rate_at),
-      // Each pool keeps its spread on its own leg.
-      spreadPercent: percent(Number(first.spread_bps) + Number(second.spread_bps)),
-      fee: { asset: pair.buy, amount: fromStroops(atOracle > last.amount_out ? atOracle - last.amount_out : 0n) },
-      effectiveRate: formatRate((last.amount_out * ONE) / amount),
-    },
-  };
+  return { amountOut, poolOut, path: onBook ? book!.path : null, view };
 }
 
 export async function quoteSwap(input: Record<string, unknown>) {
@@ -487,11 +554,14 @@ async function trustlineXdr(net: NetworkConfig, account: string, info: AccountIn
 export async function buildSwap(input: Record<string, unknown>) {
   const t = parseTerms(input);
   const account = parseAccount(input.account);
+  // Whoever receives what's bought: the account itself, or someone it pays in their currency.
+  const to = input.to === undefined || input.to === null || input.to === '' ? account : parseAccount(input.to, 'to');
   const slippageBps = parseSlippage(input.maxSlippagePercent);
   const { net, pair, amount } = t;
-  const { amountOut, view } = await quoteTerms(t);
+  if (to !== account && !net.swapRouter) throw new PappusError('SWAP_UNAVAILABLE', 'paying another account needs the FX Router, which isn’t deployed here yet', 503);
+  const q = await quoteTerms(t);
 
-  const info = await chain.account(net, account);
+  const [info, payee] = await Promise.all([chain.account(net, account), to === account ? null : chain.account(net, to)]);
   if (!info) throw new PappusError('SOURCE_NOT_FOUND', `${account.slice(0, 6)}… doesn't exist on testnet yet; fund it with friendbot first`, 404);
   const sellCoin = poolCoin(net, pair.sell)!;
   const buyCoin = poolCoin(net, pair.buy)!;
@@ -499,7 +569,7 @@ export async function buildSwap(input: Record<string, unknown>) {
   if (held === null || held < amount) {
     throw new PappusError('INSUFFICIENT_BALANCE', `${account.slice(0, 6)}… holds ${fromStroops(held ?? 0n)} ${pair.sell} and the swap sells ${fromStroops(amount)}`, 422);
   }
-  if (balanceOf(info, buyCoin) === null) {
+  if (to === account && balanceOf(info, buyCoin) === null) {
     throw new PappusError(
       'TRUSTLINE_REQUIRED',
       `${account.slice(0, 6)}… can't hold ${pair.buy} yet: sign details.xdr (a trustline) first, then build the swap again`,
@@ -507,28 +577,54 @@ export async function buildSwap(input: Record<string, unknown>) {
       { asset: pair.buy, issuer: buyCoin.issuer, xdr: await trustlineXdr(net, account, info, buyCoin), networkPassphrase: net.passphrase },
     );
   }
+  if (to !== account) {
+    // Only the recipient can add a trustline to its own account.
+    if (!payee) throw new PappusError('DESTINATION_NOT_FOUND', `${to.slice(0, 6)}… doesn't exist on testnet`, 422);
+    if (balanceOf(payee, buyCoin) === null) {
+      throw new PappusError('DESTINATION_NO_TRUSTLINE', `${to.slice(0, 6)}… can't hold ${pair.buy} yet: it needs a ${pair.buy} trustline before it can be paid`, 422, {
+        asset: pair.buy,
+        issuer: buyCoin.issuer,
+      });
+    }
+  }
 
-  const minOut = (amountOut * (BPS - BigInt(slippageBps))) / BPS;
-  const amounts = [nativeToScVal(amount, { type: 'i128' }), nativeToScVal(minOut, { type: 'i128' })];
-  let tx;
-  try {
-    tx =
-      pair.legs.length === 1
-        ? await chain.prepare(net, account, pair.legs[0].contract, 'swap', [new Address(account).toScVal(), new Address(coinContract(net, pair.sell)).toScVal(), ...amounts])
-        : // The router: the account signs for the route and the coin it sells; the dollars stay between the pools.
-          await chain.prepare(net, account, net.swapRouter!, 'swap', [
-            new Address(account).toScVal(),
-            ...pair.legs.map((l) => new Address(l.contract).toScVal()),
-            ...amounts,
-          ]);
-  } catch (error) {
-    throw contractError(error);
+  const slipped = (q.amountOut * (BPS - BigInt(slippageBps))) / BPS;
+  let minOut = slipped;
+  let unsigned: string;
+  if (q.path) {
+    // On the order book the pools' price is the floor: the network fails the payment rather than deliver less.
+    minOut = slipped > q.poolOut ? slipped : q.poolOut;
+    unsigned = buildGuardedPathPayment(net, {
+      source: account,
+      sequence: info.sequence,
+      destination: to,
+      from: sellCoin,
+      to: buyCoin,
+      amountIn: amount,
+      destMin: minOut,
+      path: q.path,
+    }).toXDR();
+  } else {
+    const amounts = [nativeToScVal(amount, { type: 'i128' }), nativeToScVal(minOut, { type: 'i128' })];
+    try {
+      const tx =
+        pair.legs.length === 1 && to === account
+          ? await chain.prepare(net, account, pair.legs[0].contract, 'swap', [new Address(account).toScVal(), new Address(coinContract(net, pair.sell)).toScVal(), ...amounts])
+          : // The router: the account signs for the route and the coin it sells; any dollars in the middle stay between the pools.
+            await chain.prepare(net, account, net.swapRouter!, 'swap', [new Address(account).toScVal(), ...routeArgs(net, pair), ...amounts, new Address(to).toScVal()]);
+      unsigned = tx.toXDR();
+    } catch (error) {
+      throw contractError(error);
+    }
   }
   return {
-    ...view,
+    ...q.view,
+    // Paying another account always runs through the router, even with one pool.
+    ...(to !== account && !q.path ? { contract: net.swapRouter! } : {}),
     account,
+    ...(to !== account ? { to } : {}),
     minReceived: { asset: pair.buy, amount: fromStroops(minOut) },
-    xdr: tx.toXDR(),
+    xdr: unsigned,
     networkPassphrase: net.passphrase,
     submit: 'Sign the transaction in the wallet, then POST it to /v1/transactions',
   };

@@ -3214,7 +3214,7 @@
           "Swaps"
         ],
         "summary": "Quote a swap",
-        "description": "What the pools give right now for selling amount of sell, priced by the contracts at the oracle's rate less the spread: one pool against USDC, or between two currencies the FX Router's two legs, the first pool then the second. Checks each pool's inventory and trading limits too, so a quote that would fail at signing fails here.",
+        "description": "The best fill right now for selling amount of sell. The FX Pools price it at the oracle's rate less their spread: one pool against USDC, or between two currencies the FX Router's two legs. The Stellar order book fills instead when it gives more, or when the pools can't (paused, short of inventory, at a trading limit), but never below the pools' price; with no fresh, steady oracle rate, nothing does. compared shows what each venue gives. Checks each pool's inventory and trading limits too, so a quote that would fail at signing fails here.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3243,10 +3243,10 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest",
-            "description": "INVALID_AMOUNT, UNSUPPORTED_PAIR, SAME_ASSET or TESTNET_ONLY."
+            "description": "INVALID_AMOUNT, INVALID_VENUE, UNSUPPORTED_PAIR, SAME_ASSET or TESTNET_ONLY."
           },
           "409": {
-            "description": "POOL_CLOSED, INSUFFICIENT_LIQUIDITY or TRADING_LIMIT (details.resetsAt).",
+            "description": "POOL_CLOSED, INSUFFICIENT_LIQUIDITY or TRADING_LIMIT (details.resetsAt), when the order book can't fill it above the pools' price either (details.orderBook says what it offered).",
             "headers": {
               "x-request-id": {
                 "$ref": "#/components/headers/RequestId"
@@ -3269,6 +3269,10 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable",
             "description": "SWAP_UNAVAILABLE, NO_REFERENCE, PRICE_STALE or BREAKER_OPEN."
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable",
+            "description": "With venue stellar_dex: NO_ROUTE (the order book has no path) or NO_SAFE_ROUTE (it gives less than the pools' price; details.floor)."
           }
         }
       }
@@ -3280,7 +3284,7 @@
           "Swaps"
         ],
         "summary": "Build a swap",
-        "description": "An unsigned transaction calling the pool's swap, or between two currencies the FX Router's, for the account, with the least it accepts (the quote less maxSlippagePercent) written into the call: if the rate moves further before it lands, the contract refuses with RATE_MOVED. An account that can't hold what it buys gets TRUSTLINE_REQUIRED with an unsigned trustline in details.xdr to sign first. Between two currencies the account needs no USDC trustline: the dollars stay between the pools.",
+        "description": "An unsigned transaction for the best fill, for the account to sign. Through the pools it calls the pool's swap, or the FX Router's between two currencies or when paying another account, with the least it accepts (the quote less maxSlippagePercent) written into the call: if the rate moves further before it lands, the contract refuses with RATE_MOVED. On the order book it is a path payment whose destMin is that least, never below the pools' price, so the network refuses a worse fill. With to, what is bought goes to that account: pay someone in their currency from another, in one transaction. An account that can't hold what it buys for itself gets TRUSTLINE_REQUIRED with an unsigned trustline in details.xdr to sign first; a recipient must already hold one. Between two currencies the account needs no USDC trustline: the dollars stay between the pools.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -3314,7 +3318,7 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest",
-            "description": "INVALID_ACCOUNT, INVALID_AMOUNT, UNSUPPORTED_PAIR, SAME_ASSET, TOLERANCE_TOO_HIGH or TESTNET_ONLY."
+            "description": "INVALID_ACCOUNT, INVALID_AMOUNT, INVALID_VENUE, UNSUPPORTED_PAIR, SAME_ASSET, TOLERANCE_TOO_HIGH or TESTNET_ONLY."
           },
           "404": {
             "$ref": "#/components/responses/NotFound",
@@ -3337,7 +3341,7 @@
           },
           "422": {
             "$ref": "#/components/responses/Unprocessable",
-            "description": "INSUFFICIENT_BALANCE."
+            "description": "INSUFFICIENT_BALANCE, DESTINATION_NOT_FOUND, DESTINATION_NO_TRUSTLINE (the recipient can't hold the coin), NO_ROUTE or NO_SAFE_ROUTE."
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -9516,7 +9520,7 @@
           "router": {
             "type": "object",
             "nullable": true,
-            "description": "The FX Router: swaps between two pool currencies run through it, the first pool then the second, in one transaction",
+            "description": "The FX Router: swaps between two pool currencies, and swaps that pay another account, run through it, pool by pool, in one transaction",
             "properties": {
               "contract": {
                 "type": "string"
@@ -9559,6 +9563,16 @@
             "description": "How much of sell to sell, up to 7 decimals",
             "pattern": "^[0-9]+(\\.[0-9]{1,7})?$",
             "example": "10"
+          },
+          "venue": {
+            "type": "string",
+            "enum": [
+              "best",
+              "fx_pool",
+              "stellar_dex"
+            ],
+            "default": "best",
+            "description": "Where the swap may fill. best takes the Stellar order book when it gives more than the FX Pools, or when they can't fill, and never below the pools' price; fx_pool and stellar_dex allow only that venue"
           }
         }
       },
@@ -9566,6 +9580,7 @@
         "type": "object",
         "required": [
           "network",
+          "venue",
           "contract",
           "sell",
           "buy",
@@ -9577,7 +9592,8 @@
           "effectiveRate",
           "weekend",
           "simulated",
-          "route"
+          "route",
+          "compared"
         ],
         "properties": {
           "network": {
@@ -9586,9 +9602,20 @@
               "testnet"
             ]
           },
-          "contract": {
+          "venue": {
             "type": "string",
-            "description": "The pool, or the FX Router for a swap between two currencies"
+            "enum": [
+              "fx_pool",
+              "stellar_dex"
+            ],
+            "description": "Where it fills: the FX Pools, or the Stellar order book when it gives more than they do, or when they can't fill"
+          },
+          "contract": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The contract the transaction calls: the pool, or the FX Router between two currencies or when paying another account. Null on the order book"
           },
           "sell": {
             "type": "object",
@@ -9647,7 +9674,7 @@
           },
           "rate": {
             "type": "string",
-            "description": "The oracle rate the swap fills at, before the spread, in rateUnit: units of the currency per USDC, or between two currencies units bought per unit sold"
+            "description": "The oracle rate, before any spread, in rateUnit: units of the currency per USDC, or between two currencies units bought per unit sold"
           },
           "rateUnit": {
             "type": "string",
@@ -9659,8 +9686,11 @@
             "description": "When the oracle published the rate; the older of the two between currencies"
           },
           "spreadPercent": {
-            "type": "string",
-            "description": "Between two currencies, the two pools' spreads added together: each takes its own on its leg"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The pools' spread; between two currencies the two added together, each taken on its own leg. Null on the order book, whose price is its own"
           },
           "fee": {
             "type": "object",
@@ -9678,11 +9708,12 @@
                 "description": "7 decimals",
                 "pattern": "^-?[0-9]+\\.[0-9]{7}$"
               }
-            }
+            },
+            "description": "What the swap gives up against the oracle's rate: the pools' spread, or the order book's distance from the rate"
           },
           "effectiveRate": {
             "type": "string",
-            "description": "The rate this swap gets, in rateUnit, after the spread"
+            "description": "The rate this swap gets, in rateUnit"
           },
           "weekend": {
             "type": "boolean"
@@ -9692,9 +9723,75 @@
           },
           "route": {
             "type": "array",
-            "description": "Each pool's leg: one against USDC, two between currencies",
+            "description": "Each pool's leg: one against USDC, two between currencies. Empty on the order book",
             "items": {
               "$ref": "#/components/schemas/SwapLeg"
+            }
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "On the order book: the assets the path payment passes through, by code (empty for a direct fill)"
+          },
+          "compared": {
+            "type": "object",
+            "required": [
+              "fxPool",
+              "stellarDex"
+            ],
+            "description": "What each venue gives for the same amount. The pools' figure, the oracle's rate less their spread, is the floor: the order book fills only at or above it",
+            "properties": {
+              "fxPool": {
+                "type": "object",
+                "required": [
+                  "amount",
+                  "available"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "description": "7 decimals",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Why it can't fill, when it can't"
+                  }
+                }
+              },
+              "stellarDex": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "amount",
+                  "available"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "7 decimals",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Why it can't fill, when it can't"
+                  }
+                },
+                "description": "Null when venue is fx_pool: the order book wasn't asked"
+              }
             }
           }
         }
@@ -9712,7 +9809,12 @@
             "properties": {
               "account": {
                 "type": "string",
-                "description": "The G... account that sells, signs and receives",
+                "description": "The G... account that sells and signs, and receives unless to is given",
+                "pattern": "^G[A-Z2-7]{55}$"
+              },
+              "to": {
+                "type": "string",
+                "description": "The G... account that receives what is bought, when it isn't the account: pay a supplier in its own currency from another. It must hold a trustline for the coin",
                 "pattern": "^G[A-Z2-7]{55}$"
               },
               "maxSlippagePercent": {
@@ -9757,17 +9859,22 @@
                     "description": "7 decimals",
                     "pattern": "^-?[0-9]+\\.[0-9]{7}$"
                   }
-                }
+                },
+                "description": "The least the transaction accepts: the quote less maxSlippagePercent, and on the order book never below the pools' price (the path payment's destMin)"
               },
               "xdr": {
                 "type": "string",
-                "description": "Unsigned transaction envelope, base64"
+                "description": "Unsigned transaction envelope, base64: the pool's or the router's swap, or on the order book a path payment"
               },
               "networkPassphrase": {
                 "type": "string"
               },
               "submit": {
                 "type": "string"
+              },
+              "to": {
+                "type": "string",
+                "description": "The account paid, when it isn't the account"
               }
             }
           }

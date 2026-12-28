@@ -1521,7 +1521,7 @@ export interface SwapMarkets {
   network: 'testnet';
   oracle: { contract: string; name: string; resolutionSec: number };
   settlementAsset: { code: 'USDC'; contract: string };
-  /** The FX Router: swaps between two pool currencies run through it in one transaction. */
+  /** The FX Router: swaps between two pool currencies, and swaps that pay another account, run through it in one transaction. */
   router: { contract: string; name: string } | null;
   pools: SwapPool[];
 }
@@ -1532,6 +1532,22 @@ export interface SwapQuoteParams extends NetworkParams {
   buy: string;
   /** Of the asset sold, as a decimal string. */
   amount: string;
+  /**
+   * Where it may fill. "best" (the default) takes the Stellar order book when it gives more than the
+   * FX Pools, or when they can't fill, and never below the pools' price.
+   */
+  venue?: 'best' | SwapVenue;
+}
+
+/** The FX Pools (through the router between currencies), or the Stellar order book. */
+export type SwapVenue = 'fx_pool' | 'stellar_dex';
+
+/** What one venue gives for the same amount. */
+export interface SwapVenueFigure {
+  amount: string | null;
+  available: boolean;
+  /** Why it can't fill, when it can't. */
+  reason?: string;
 }
 
 /** One pool's part of a swap. */
@@ -1548,8 +1564,10 @@ export interface SwapLeg {
 
 export interface SwapQuote {
   network: 'testnet';
-  /** The pool, or the FX Router for a swap between two currencies. */
-  contract: string;
+  /** Where it fills. */
+  venue: SwapVenue;
+  /** The contract the transaction calls: the pool, or the FX Router between currencies or to pay another account. Null on the order book. */
+  contract: string | null;
   sell: { asset: string; amount: string };
   buy: { asset: string; amount: string };
   /**
@@ -1561,29 +1579,37 @@ export interface SwapQuote {
   rateUnit: string;
   /** The older oracle rate the swap uses. */
   rateAt: string;
-  /** Between two currencies, the two pools' spreads added together. */
-  spreadPercent: string;
+  /** The pools' spread (between two currencies, both added together); null on the order book. */
+  spreadPercent: string | null;
+  /** What the swap gives up against the oracle's rate. */
   fee: { asset: string; amount: string };
-  /** The rate this swap gets, in `rateUnit`, after the spread. */
+  /** The rate this swap gets, in `rateUnit`. */
   effectiveRate: string;
   weekend: boolean;
   simulated: boolean;
   /** Between two currencies: the USDC that passes from the first pool to the second. */
   via?: { asset: 'USDC'; amount: string };
-  /** Each pool's leg: one against USDC, two between currencies. */
+  /** Each pool's leg: one against USDC, two between currencies. Empty on the order book. */
   route: SwapLeg[];
+  /** On the order book: the asset codes the path payment passes through. */
+  path?: string[];
+  /** What each venue gives; the pools' figure is the floor the order book must meet. stellarDex is null with venue "fx_pool". */
+  compared: { fxPool: SwapVenueFigure; stellarDex: SwapVenueFigure | null };
 }
 
 export interface SwapCreateParams extends SwapQuoteParams {
-  /** The trader's Stellar account (G…), which signs. */
+  /** The trader's Stellar account (G…), which signs and pays. */
   account: string;
+  /** Who receives what's bought, if not the account: pay a supplier in its currency. It needs a trustline for it. */
+  to?: string;
   /** How much less than quoted the swap may give, 0 to 3. Default 0.5. */
   maxSlippagePercent?: string | number;
 }
 
 export interface SwapTransaction extends SwapQuote {
   account: string;
-  /** The least the contract will give when the transaction lands. */
+  to?: string;
+  /** The least the transaction accepts when it lands; on the order book never below the pools' price. */
   minReceived: { asset: string; amount: string };
   xdr: string;
   networkPassphrase: string;
@@ -1596,7 +1622,8 @@ export interface SwapsResource {
   quote(params: SwapQuoteParams, options?: RequestOptions): Result<SwapQuote>;
   /**
    * Throws TRUSTLINE_REQUIRED (409) when the account can't hold what it buys: details.xdr is an unsigned
-   * trustline to sign and submit first. INSUFFICIENT_BALANCE (422) when it can't pay.
+   * trustline to sign and submit first. INSUFFICIENT_BALANCE (422) when it can't pay;
+   * DESTINATION_NO_TRUSTLINE or DESTINATION_NOT_FOUND (422) when `to` can't be paid.
    */
   create(params: SwapCreateParams, options?: RequestOptions): Result<SwapTransaction>;
 }

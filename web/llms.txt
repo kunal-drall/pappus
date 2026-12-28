@@ -16,7 +16,7 @@ Rules an integration must follow:
 
 ## Docs
 
-- [Guides and reference](https://pappus.dev/docs): quotes, payments, accounts, deposits, simulator, rate locks, error codes
+- [Guides and reference](https://pappus.dev/docs): quotes, payments, accounts, deposits, simulator, swaps, rate locks, error codes
 - [How the guard sets a floor](https://pappus.dev/docs#guard): market reference bounded by the official rate, hourly medians, jump and spread limits
 - [API keys and modes](https://pappus.dev/docs#auth): secret keys for servers, publishable keys for web pages, test and live
 - [Receive webhooks](https://pappus.dev/docs#webhooks): event types, signatures and retries
@@ -39,7 +39,7 @@ Rules an integration must follow:
 - Python: the `pappus` package (Python 3.9+, no dependencies): `Pappus(api_key=…).quotes.create(from_="USDC", to="EURC", amount="100")`
 - [Web component](https://pappus.dev/widget): `<script type="module" src="https://pappus.dev/widget/v1.js"></script>` then `<pappus-pay network="testnet" to="ARS" amount="100" destination="G…"></pappus-pay>`; listen for `pappus:success`
 - [Receipts](https://pappus.dev/docs#ref-payments): `https://pappus.dev/t/{hash}?network=mainnet` shows sent, floor and delivered for any guarded payment
-- [MCP server](https://pappus.dev/docs#guide-mcp): `https://pappus.dev/mcp` (Streamable HTTP). Without a key: get_quote, list_corridors, get_market_pulse, build_payment, get_transaction, get_agent_limits, simulate_remittance, set_simulator_market, get_payment_link, pay_payment_link, list_cashout_anchors, get_cashout, build_cashout_payment, quote_rate_lock, build_rate_lock, list_rate_locks, build_rate_lock_settlement. With `Authorization: Bearer sk_…` on the connection, also create_payment_link, list_payment_links, update_payment_link (logged in the workspace's request log)
+- [MCP server](https://pappus.dev/docs#guide-mcp): `https://pappus.dev/mcp` (Streamable HTTP). Without a key: get_quote, list_corridors, get_market_pulse, build_payment, get_transaction, get_agent_limits, simulate_remittance, set_simulator_market, get_payment_link, pay_payment_link, list_cashout_anchors, get_cashout, build_cashout_payment, quote_rate_lock, build_rate_lock, list_rate_locks, build_rate_lock_settlement, swap_markets, quote_swap, build_swap. With `Authorization: Bearer sk_…` on the connection, also create_payment_link, list_payment_links, update_payment_link (logged in the workspace's request log)
 
 ## Optional
 
@@ -49,4 +49,5 @@ Rules an integration must follow:
 - [Payment links](https://pappus.dev/docs#guide-links): `POST /v1/payment_links` (secret key) with label, amount, currency, destination -> a hosted checkout at `url` (/pay/{id}); the price is each payment's floor; payments send payment.succeeded with paymentLink set. The checkout signs with Varial (formerly Freighter), MetaMask on mainnet (SEP-43 via @metamask/connect-stellar), or any wallet by pasting a signed XDR
 - [Cash out to a bank](https://pappus.dev/docs#cashouts): `POST /v1/cashouts/challenge` -> wallet signs -> `POST /v1/cashouts` returns the anchor's page (SEP-24) -> on `awaiting_payment`, `POST /v1/cashouts/{id}/transaction` builds the payment with the anchor's memo. Webhooks: cashout.awaiting_payment, cashout.completed, cashout.failed
 - [Rate locks](https://pappus.dev/docs#guide-hedge): testnet cash-settled FX forwards for small businesses (ARS, BRL, MXN, EUR; 10m to 90d). `POST /v1/hedges/quote` `{"currency":"ARS","side":"buy_usd","amount":"1000","tenor":"30d","capPercent":"20"}` -> locked rate, margin, payout scenarios; `POST /v1/hedges` with `account` -> unsigned XDR; `GET /v1/hedges?account=`; `POST /v1/hedges/{id}/settle` after maturity. App at https://pappus.dev/app
+- [Swaps](https://pappus.dev/docs#guide-swap): testnet FX Pools (USDC against ARS, BRL, MXN) at Reflector's rate less a spread, any two currencies through the FX Router, and the Stellar order book when it pays more, never below the pools' price. `POST /v1/swaps/quote` `{"sell":"BRL","buy":"ARS","amount":"100"}` -> `venue`, `buy.amount`, `compared`; `POST /v1/swaps` with `account` (and `to` to pay someone in their currency) -> unsigned XDR. App at https://pappus.dev/app#swap
 - [Account contract](https://pappus.dev/docs#account): ML-DSA-44 owner, agent keys limited per token and period

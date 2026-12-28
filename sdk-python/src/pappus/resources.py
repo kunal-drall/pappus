@@ -863,12 +863,14 @@ class Hedges(_Resource):
 
 
 class Swaps(_Resource):
-    """Swaps at the oracle's rate through an FX Pool contract, on testnet only.
+    """Swaps at the oracle's rate through the FX Pool contracts, on testnet only.
 
     A pool swaps USDC and one local coin at Reflector's FX rate plus a fixed spread.
     It stops on a stale or jumping price and caps net dollars in and out per five
-    minutes and per day. ``create`` returns unsigned XDR for the trader's wallet to
-    sign and submit with ``transactions.submit``. On mainnet these raise ``TESTNET_ONLY``.
+    minutes and per day; two currencies swap through the FX Router. The Stellar order
+    book fills instead when it gives more, never below the pools' price. ``create``
+    returns unsigned XDR for the trader's wallet to sign and submit with
+    ``transactions.submit``, for itself or for ``to``. On mainnet these raise ``TESTNET_ONLY``.
     """
 
     def markets(
@@ -888,19 +890,24 @@ class Swaps(_Resource):
         sell: str,
         buy: str,
         amount: AmountLike,
+        venue: Optional[str] = None,
         network: Optional[Network] = None,
         idempotency_key: Optional[str] = None,
         timeout: Optional[float] = None,
         max_retries: Optional[int] = None,
         headers: Optional[Mapping[str, str]] = None,
     ) -> PappusObject:
-        """``POST /v1/swaps/quote``: what the pool gives for ``amount`` of ``sell``, after the spread.
+        """``POST /v1/swaps/quote``: the best fill for ``amount`` of ``sell`` right now.
 
-        One of ``sell`` and ``buy`` is ``"USDC"``, the other the pool's currency. Raises
+        ``sell`` and ``buy`` are any two of ``"USDC"`` and the pools' currencies.
+        ``venue`` is ``"best"`` (the default), ``"fx_pool"`` or ``"stellar_dex"``; the
+        reply's ``venue`` says which fills and ``compared`` what each gives. Raises
         ``INSUFFICIENT_LIQUIDITY`` or ``TRADING_LIMIT`` (409), ``BREAKER_OPEN`` or
         ``PRICE_STALE`` (503).
         """
-        body = {"network": self._network(network), "sell": sell, "buy": buy, "amount": checked_amount(amount)}
+        body: Dict[str, Any] = {"network": self._network(network), "sell": sell, "buy": buy, "amount": checked_amount(amount)}
+        if venue is not None:
+            body["venue"] = venue
         return self._post("/v1/swaps/quote", body, idempotency_key, timeout, max_retries, headers)
 
     def create(
@@ -910,6 +917,8 @@ class Swaps(_Resource):
         sell: str,
         buy: str,
         amount: AmountLike,
+        to: Optional[str] = None,
+        venue: Optional[str] = None,
         max_slippage_percent: Optional[PercentLike] = None,
         network: Optional[Network] = None,
         idempotency_key: Optional[str] = None,
@@ -919,10 +928,13 @@ class Swaps(_Resource):
     ) -> PappusObject:
         """``POST /v1/swaps``: unsigned XDR for the swap, for ``account`` to sign.
 
+        ``to`` pays what's bought to another account, such as a supplier paid in its
+        own currency; it needs a trustline for it (``DESTINATION_NO_TRUSTLINE`` otherwise).
         ``max_slippage_percent`` (0 to 3, default 0.5) is how much less than quoted the
-        swap may give; the contract refuses less. An account that can't hold what it
-        buys gets ``TRUSTLINE_REQUIRED`` (409) whose ``details["xdr"]`` is an unsigned
-        trustline to sign and submit first.
+        swap may give; the transaction refuses less, and on the order book never accepts
+        less than the pools' price. An account that can't hold what it buys gets
+        ``TRUSTLINE_REQUIRED`` (409) whose ``details["xdr"]`` is an unsigned trustline to
+        sign and submit first.
         """
         body: Dict[str, Any] = {
             "network": self._network(network),
@@ -931,6 +943,10 @@ class Swaps(_Resource):
             "buy": buy,
             "amount": checked_amount(amount),
         }
+        if to is not None:
+            body["to"] = to
+        if venue is not None:
+            body["venue"] = venue
         if max_slippage_percent is not None:
             body["maxSlippagePercent"] = _percent(max_slippage_percent, "max_slippage_percent")
         return self._post("/v1/swaps", body, idempotency_key, timeout, max_retries, headers)

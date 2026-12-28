@@ -17,18 +17,29 @@ class SwapsTest(unittest.TestCase):
         with MockApi(OK) as api:
             client = api.client()
             client.swaps.markets()
-            client.swaps.quote(sell="USDC", buy="ARS", amount="10")
-            client.swaps.create(account="GACCOUNT", sell="ARS", buy="USDC", amount=Decimal("16250.5"), max_slippage_percent=1)
+            client.swaps.quote(sell="USDC", buy="ARS", amount="10", venue="best")
+            client.swaps.create(
+                account="GACCOUNT", sell="ARS", buy="USDC", amount=Decimal("16250.5"), to="GSUPPLIER", venue="fx_pool", max_slippage_percent=1
+            )
         self.assertEqual(
             [(c.method, c.path) for c in api.calls],
             [("GET", "/v1/swaps/markets"), ("POST", "/v1/swaps/quote"), ("POST", "/v1/swaps")],
         )
         markets, quote, create = api.calls
         self.assertEqual(markets.param("network"), "testnet")
-        self.assertEqual(quote.json(), {"network": "testnet", "sell": "USDC", "buy": "ARS", "amount": "10"})
+        self.assertEqual(quote.json(), {"network": "testnet", "sell": "USDC", "buy": "ARS", "amount": "10", "venue": "best"})
         self.assertEqual(
             create.json(),
-            {"network": "testnet", "account": "GACCOUNT", "sell": "ARS", "buy": "USDC", "amount": "16250.5", "maxSlippagePercent": "1"},
+            {
+                "network": "testnet",
+                "account": "GACCOUNT",
+                "sell": "ARS",
+                "buy": "USDC",
+                "amount": "16250.5",
+                "to": "GSUPPLIER",
+                "venue": "fx_pool",
+                "maxSlippagePercent": "1",
+            },
         )
         for call in (quote, create):
             self.assertRegex(call.headers["idempotency-key"], UUID4)
