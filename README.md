@@ -87,7 +87,7 @@ The landing page, quotes, corridors and payment building work right away against
 
 ```sh
 cd contracts
-cargo test                    # 15 fx-guard, 22 fx-hedge, 14 fx-pool and 19 pq-account tests
+cargo test                    # 19 fx-guard, 22 fx-hedge, 14 fx-pool and 31 pq-account tests
 stellar contract build        # needs stellar-cli 30 or newer (Protocol 30)
 cd ..
 npm run deploy                # creates and funds a testnet relayer in .env, uploads both contracts,
