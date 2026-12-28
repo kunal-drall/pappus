@@ -1,6 +1,7 @@
-// Keeps the testnet deployment's ledger entries alive: every contract instance, every
-// uploaded wasm (Pappus Accounts are created from pq_account's, and older ones still run
-// the previous version), the guard's pairs, and the demo run's account.
+// Keeps the testnet deployment's ledger entries alive: every contract instance (the reserves
+// and their coins included), every uploaded wasm (Pappus Accounts are created from
+// pq_account's, and older ones still run the previous version), the guard's pairs, and the
+// accounts from the recorded runs, which npm run verify checks.
 // Soroban archives an entry whose TTL runs out, and a read-only call never extends one, so
 // a deployment that is only read would go dark. Run it every month or two:
 //
@@ -25,21 +26,30 @@ const deployment = JSON.parse(readFileSync(new URL('../deployments/testnet.json'
   pools?: Record<string, { contract: string }>;
   router?: { contract: string };
   router_previous?: Array<{ contract: string; wasm?: string }>;
+  reserves?: Record<string, { contract: string; coin?: { contract?: string } }>;
   pq_account_previous?: Array<{ wasm: string }>;
 };
 // The account from the recorded demo run, which the README and landing page link to.
 const demoFile = new URL('../deployments/testnet-demo.json', import.meta.url);
 const demo = existsSync(demoFile) ? (JSON.parse(readFileSync(demoFile, 'utf8')) as { account?: { address?: string } }) : {};
+// The account from the agent-swaps run (an agent converting and paying a supplier).
+const agentFile = new URL('../deployments/testnet-agent-swaps.json', import.meta.url);
+const agent = existsSync(agentFile) ? (JSON.parse(readFileSync(agentFile, 'utf8')) as { account?: string }) : {};
 
 const entries: Array<{ name: string; key: xdr.LedgerKey }> = [];
 const contracts: Record<string, string> = {};
 if (deployment.guard) contracts['fx-guard'] = deployment.guard.contract;
 if (deployment.hedge) contracts['fx-hedge'] = deployment.hedge.contract;
 for (const [code, pool] of Object.entries(deployment.pools ?? {})) contracts[`fx-pool ${code}`] = pool.contract;
+for (const [code, reserve] of Object.entries(deployment.reserves ?? {})) {
+  contracts[`fx-reserve ${code}`] = reserve.contract;
+  if (reserve.coin?.contract) contracts[`${code} coin`] = reserve.coin.contract;
+}
 if (deployment.router) contracts['fx-router'] = deployment.router.contract;
 // Earlier routers keep running for anyone who calls them; the README links their swaps.
 for (const [i, r] of (deployment.router_previous ?? []).entries()) contracts[`fx-router v${i + 1}`] = r.contract;
 if (demo.account?.address) contracts['demo account'] = demo.account.address;
+if (agent.account) contracts['agent-swaps account'] = agent.account;
 for (const [name, id] of Object.entries(contracts)) entries.push({ name: `${name} instance`, key: new Contract(id).getFootprint() });
 // Accounts created before an upgrade still run the wasm they were created from.
 const wasms = {
