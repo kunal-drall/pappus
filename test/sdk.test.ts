@@ -552,6 +552,7 @@ test('rate locks and status: each method calls its route, with the client networ
   await pappus.hedges.list({ account: 'GACCOUNT' });
   await pappus.hedges.retrieve('hg_7');
   await pappus.hedges.settle('hg_7', { account: 'GACCOUNT' });
+  await pappus.hedges.claim({ account: 'GACCOUNT' });
   await pappus.status.get();
   const seen = calls.map((c) => `${c.method} ${pathOf(c)}${new URL(c.url).search}`);
   assert.deepEqual(seen, [
@@ -561,11 +562,13 @@ test('rate locks and status: each method calls its route, with the client networ
     'GET /v1/hedges?network=testnet&account=GACCOUNT',
     'GET /v1/hedges/hg_7?network=testnet',
     'POST /v1/hedges/hg_7/settle',
+    'POST /v1/hedges/claim',
     'GET /v1/status',
   ]);
   assert.deepEqual(bodyOf(calls[1]), { ...terms, network: 'testnet' });
   assert.deepEqual(bodyOf(calls[2]), { ...terms, account: 'GACCOUNT', maxSlippagePercent: '0.5', network: 'testnet' });
   assert.deepEqual(bodyOf(calls[5]), { account: 'GACCOUNT', network: 'testnet' });
+  assert.deepEqual(bodyOf(calls[6]), { account: 'GACCOUNT', network: 'testnet' });
   assert.ok(calls.filter((c) => c.method === 'POST').every((c) => UUID.test(c.headers['idempotency-key'])), 'POSTs carry an Idempotency-Key');
   await assert.rejects(pappus.hedges.retrieve(''), (e: unknown) => e instanceof PappusError && e.code === 'INVALID_ARGUMENT');
 });

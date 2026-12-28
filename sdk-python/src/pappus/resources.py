@@ -843,6 +843,24 @@ class Hedges(_Resource):
         body = {"network": self._network(network), "account": account}
         return self._post(f"/v1/hedges/{_segment(id, 'id')}/settle", body, idempotency_key, timeout, max_retries, headers)
 
+    def claim(
+        self,
+        *,
+        account: str,
+        network: Optional[Network] = None,
+        idempotency_key: Optional[str] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``POST /v1/hedges/claim``: unsigned XDR sending a payout the contract held for ``account``.
+
+        A settlement holds the payout when the owner can't receive it (say, it had no USDC
+        trustline). Raises ``NOTHING_TO_CLAIM`` (409) when nothing is held.
+        """
+        body = {"network": self._network(network), "account": account}
+        return self._post("/v1/hedges/claim", body, idempotency_key, timeout, max_retries, headers)
+
 
 class Status(_Resource):
     def get(

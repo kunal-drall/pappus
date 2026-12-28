@@ -641,6 +641,8 @@ export class Pappus {
       /** Unsigned XDR settling a matured rate lock at the oracle's fixing. Anyone may settle. */
       settle: async (/** @type {string} */ id, /** @type {any} */ params, /** @type {any} */ opts) =>
         post(`/v1/hedges/${segment(id, 'id')}/settle`, withNetwork(params), opts),
+      /** Unsigned XDR sending what a settlement held for the account (say, while it had no USDC trustline). */
+      claim: async (/** @type {any} */ params, /** @type {any} */ opts) => post('/v1/hedges/claim', withNetwork(params), opts),
     });
 
     this.status = Object.freeze({

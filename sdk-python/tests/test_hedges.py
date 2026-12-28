@@ -23,6 +23,7 @@ class HedgesTest(unittest.TestCase):
             client.hedges.list(account="GACCOUNT")
             client.hedges.retrieve("hg_7")
             client.hedges.settle("hg_7", account="GACCOUNT")
+            client.hedges.claim(account="GACCOUNT")
             client.status.get()
         seen = [(c.method, c.path) for c in api.calls]
         self.assertEqual(
@@ -34,10 +35,11 @@ class HedgesTest(unittest.TestCase):
                 ("GET", "/v1/hedges"),
                 ("GET", "/v1/hedges/hg_7"),
                 ("POST", "/v1/hedges/hg_7/settle"),
+                ("POST", "/v1/hedges/claim"),
                 ("GET", "/v1/status"),
             ],
         )
-        markets, quote, create, listed, retrieved, settle, status = api.calls
+        markets, quote, create, listed, retrieved, settle, claim, status = api.calls
         self.assertEqual(markets.param("network"), "testnet")
         self.assertEqual(quote.json(), {**TERMS, "capPercent": "20", "network": "testnet"})
         self.assertEqual(
@@ -47,7 +49,8 @@ class HedgesTest(unittest.TestCase):
         self.assertEqual((listed.param("account"), listed.param("network")), ("GACCOUNT", "testnet"))
         self.assertEqual(retrieved.param("network"), "testnet")
         self.assertEqual(settle.json(), {"account": "GACCOUNT", "network": "testnet"})
-        for call in (quote, create, settle):
+        self.assertEqual(claim.json(), {"account": "GACCOUNT", "network": "testnet"})
+        for call in (quote, create, settle, claim):
             self.assertRegex(call.headers["idempotency-key"], UUID4)
         self.assertNotIn("idempotency-key", status.headers)
 

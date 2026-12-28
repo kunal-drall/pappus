@@ -1334,6 +1334,8 @@ export interface HedgeMarket {
   spreadPercent: string;
   minAmount: string;
   maxAmount: string;
+  /** Whether the pool takes new rate locks in this currency. */
+  active: boolean;
   forwards: Array<{ tenor: string; forward: string; buyUsd: string; sellUsd: string }>;
 }
 
@@ -1342,7 +1344,8 @@ export interface HedgeMarkets {
   contract: string;
   settlementAsset: { code: 'USDC'; contract: string };
   oracle: { contract: string; name: string; resolutionSec: number };
-  pool: { available: string; reserved: string; collateral: string };
+  /** heldForOwners: settled amounts owners couldn't receive yet, waiting for a claim. */
+  pool: { available: string; reserved: string; collateral: string; heldForOwners: string };
   limits: { minTenor: string; maxTenor: string; minCapPercent: string; maxCapPercent: string; settleWithinHours: number };
   markets: HedgeMarket[];
 }
@@ -1412,6 +1415,8 @@ export interface Hedge {
   settleBy: string;
   status: HedgeStatus;
   fixing: string | null;
+  /** When the oracle recorded the fixing: the maturity, or the first record after it if that one was missing. */
+  fixedAt: string | null;
   /** What the business received (positive) or paid (negative) beyond its margin, once closed. */
   payout: string | null;
   received: string | null;
@@ -1433,10 +1438,23 @@ export interface HedgesResource {
   quote(params: HedgeQuoteParams, options?: RequestOptions): Result<HedgeQuote>;
   /** Throws INSUFFICIENT_BALANCE (422) when the account can't put up the margin, RATE_MOVED (409) via the contract. */
   create(params: HedgeCreateParams, options?: RequestOptions): Result<HedgeTransaction>;
-  list(params: NetworkParams & { account: string }, options?: RequestOptions): Result<{ network: 'testnet'; account: string; hedges: Hedge[] }>;
+  /** `claimable` is USDC the contract holds for the account after a settlement couldn't deliver it. */
+  list(params: NetworkParams & { account: string }, options?: RequestOptions): Result<{ network: 'testnet'; account: string; claimable: string; hedges: Hedge[] }>;
   retrieve(id: string, params?: NetworkParams, options?: RequestOptions): Result<Hedge>;
   /** Throws HEDGE_NOT_MATURED or HEDGE_CLOSED (409). */
   settle(id: string, params: NetworkParams & { account: string }, options?: RequestOptions): Result<HedgeSettlement>;
+  /** Throws NOTHING_TO_CLAIM (409) when nothing is held for the account. */
+  claim(params: NetworkParams & { account: string }, options?: RequestOptions): Result<HedgeClaim>;
+}
+
+export interface HedgeClaim {
+  network: 'testnet';
+  account: string;
+  /** USDC held for the account. */
+  amount: string;
+  xdr: string;
+  networkPassphrase: string;
+  submit: string;
 }
 
 export type ComponentState = 'operational' | 'degraded' | 'down';

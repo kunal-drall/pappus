@@ -188,6 +188,7 @@ Every method also takes per-call options: `{ idempotencyKey, timeoutMs, maxRetri
 | `hedges.list({ account })` | `GET /v1/hedges`: an account's rate locks, marked at today's rate |
 | `hedges.retrieve(id)` | `GET /v1/hedges/:id` |
 | `hedges.settle(id, { account })` | `POST /v1/hedges/:id/settle`: unsigned XDR settling a matured lock at the fixing |
+| `hedges.claim({ account })` | `POST /v1/hedges/claim`: unsigned XDR sending a payout the contract held for the account |
 | `status.get()` | `GET /v1/status`: Pappus and the Stellar services it depends on |
 | `simulations.get()` | `GET /v1/simulations` |
 | `simulations.setMarket({ corridor, scenario })` | `POST /v1/simulations/market` |
