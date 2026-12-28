@@ -4,6 +4,8 @@
 //   npm run deploy:hedge                          deploy, set markets, fund 250 USDC
 //   npm run deploy:hedge -- --markets             update the markets of the recorded contract
 //   npm run deploy:hedge -- --fund 100            add 100 USDC to the recorded contract's pool
+//   npm run deploy:hedge -- --retire              withdraw the recorded contract's free USDC
+//                                                 to the operator (before a redeploy)
 //
 // The relayer key (PAPPUS_RELAYER_SECRET) becomes the pool's operator. It funds the
 // pool from its own test USDC and can withdraw only free liquidity. Records the
@@ -14,9 +16,9 @@ import { createHash } from 'node:crypto';
 import { Address, Keypair, Operation, TransactionBuilder, nativeToScVal, xdr, type Transaction } from '@stellar/stellar-sdk';
 import { network } from '../src/config.ts';
 import { tokenContract } from '../src/account.ts';
-import { toStroops } from '../src/amount.ts';
+import { fromStroops, toStroops } from '../src/amount.ts';
 import { HEDGE_MARKETS, HEDGE_POLICY } from '../src/hedge.ts';
-import { rpcServer, signAndSubmit } from '../src/soroban.ts';
+import { rpcServer, signAndSubmit, simulateRead } from '../src/soroban.ts';
 
 const net = network('testnet');
 const secret = process.env.PAPPUS_RELAYER_SECRET?.trim();
@@ -29,6 +31,7 @@ const file = new URL('../deployments/testnet.json', import.meta.url);
 const deployment = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown> & {
   wasm?: Record<string, string>;
   hedge?: Record<string, unknown> & { contract?: string };
+  hedge_previous?: Array<Record<string, unknown>>;
 };
 
 async function run(op: xdr.Operation, label: string) {
@@ -78,6 +81,19 @@ async function deploy(): Promise<string> {
     'create fx-hedge',
   );
   const contract = String(created.returnValue);
+  if (deployment.hedge?.contract) {
+    // Keep the old contract on record: its hedges stay readable and settleable on-chain.
+    deployment.hedge_previous = [
+      ...(deployment.hedge_previous ?? []),
+      {
+        contract: deployment.hedge.contract,
+        wasm: deployment.wasm?.fx_hedge,
+        deployedAt: deployment.hedge.deployedAt,
+        retiredAt: new Date().toISOString(),
+        retire_tx: deployment.hedge.retire_tx ?? null,
+      },
+    ];
+  }
   deployment.wasm = { ...deployment.wasm, fx_hedge: hash };
   deployment.hedge = {
     contract,
@@ -118,10 +134,28 @@ async function fund(contract: string, amount: string) {
   deployment.hedge = { ...deployment.hedge, fund_txs: [...funded, { amount, tx: res.hash }] };
 }
 
+/** Move the contract's free liquidity back to the operator. Reserved margin and collateral stay. */
+async function retire(contract: string) {
+  const pool = (await simulateRead(net, contract, 'pool', [])) as { free: bigint };
+  if (pool.free <= 0n) return console.log('nothing free to withdraw');
+  const res = await run(
+    Operation.invokeContractFunction({
+      contract,
+      function: 'withdraw',
+      args: [nativeToScVal(pool.free, { type: 'i128' }), new Address(operator.publicKey()).toScVal()],
+    }),
+    `withdraw ${fromStroops(pool.free)} USDC`,
+  );
+  deployment.hedge = { ...deployment.hedge, retire_tx: res.hash };
+}
+
 const args = process.argv.slice(2);
 const fundAt = args.indexOf('--fund');
 const existing = deployment.hedge?.contract;
-if (args.includes('--markets') || fundAt >= 0) {
+if (args.includes('--retire')) {
+  if (!existing) throw new Error('no hedge contract in deployments/testnet.json');
+  await retire(existing);
+} else if (args.includes('--markets') || fundAt >= 0) {
   if (!existing) throw new Error('no hedge contract in deployments/testnet.json; run npm run deploy:hedge first');
   if (args.includes('--markets')) await setMarkets(existing);
   if (fundAt >= 0) await fund(existing, args[fundAt + 1] ?? '');

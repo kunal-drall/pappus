@@ -94,9 +94,9 @@
       <ol class="how-steps">
         <li><h3>You lock a rate</h3><p>The FX Hedge contract on Stellar prices it from Reflector's FX oracle: today's rate, carried to your date at the pool's yearly carry, plus its spread. You sign in your own wallet and your margin moves to the contract. The pool reserves the same amount.</p></li>
         <li><h3>The oracle fixes the rate</h3><p>On your date the contract reads the oracle's rate for that exact five-minute mark. If the currency ended weaker than your rate, a buyer of dollars is owed the difference; if stronger, the seller is.</p></li>
-        <li><h3>Anyone settles it</h3><p>The contract pays you your margin plus what you're owed, or minus what you owe, never beyond the margin. Settle within 20 hours of maturity: after that the oracle no longer has the fixing, and both margins are simply returned.</p></li>
+        <li><h3>It settles itself</h3><p>Within minutes of maturity Pappus settles the lock at the oracle's rate, and the contract pays you your margin plus what you're owed, or minus what you owe, never beyond the margin. If your account can't take USDC then, the contract keeps it for you to claim.</p></li>
       </ol>
-      <p class="fine disclaimer">Testnet only, with test USDC. A rate lock is a derivative: Pappus will offer it with real money only through a licensed partner. Carry and spread on testnet are illustrative, set by Pappus as the pool's operator. Build on it with the <a href="https://pappus.dev/docs#ref-hedges">rate-lock API</a>, or read <a href="https://stellar.expert/explorer/testnet/contract/CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT" id="contract-link" target="_blank" rel="noopener">the contract on Stellar Expert</a>.</p>
+      <p class="fine disclaimer">Testnet only, with test USDC. A rate lock is a derivative: Pappus will offer it with real money only through a licensed partner. Carry and spread on testnet are illustrative, set by Pappus as the pool's operator. Build on it with the <a href="https://pappus.dev/docs#ref-hedges">rate-lock API</a>, or read <a href="https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K" id="contract-link" target="_blank" rel="noopener">the contract on Stellar Expert</a>.</p>
     </section>
   </main>
 

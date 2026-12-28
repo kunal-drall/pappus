@@ -395,6 +395,7 @@ async function act(what, el) {
   if (what === 'lock') return lock();
   if (what === 'send') return send($('signed').value.trim(), state.built);
   if (what === 'settle') return settle(el.dataset.id, el);
+  if (what === 'claim') return claim(el);
 }
 
 async function lock() {
@@ -480,30 +481,51 @@ async function lookFor(hash, until) {
   return null;
 }
 
+/** Build a call on the server, have the wallet sign it, and send it. */
+async function signAndSend(path, el, { what, sending }) {
+  const built = await api(path, { network: NETWORK, account: state.account });
+  let signed = '';
+  if (state.wallet === 'manual') {
+    await navigator.clipboard?.writeText(built.xdr).catch(() => undefined);
+    signed = window.prompt(`The ${what} is copied. Sign it for testnet in your wallet and paste it here.`) ?? '';
+    if (!signed) throw new Error('Nothing was sent.');
+  } else {
+    const wallet = walletById(state.wallet);
+    await checkNetwork(wallet, built.networkPassphrase);
+    el.textContent = 'Approve in your wallet…';
+    signed = await wallet.sign(built.xdr, { networkPassphrase: built.networkPassphrase, address: state.account });
+  }
+  el.textContent = sending;
+  await api('/v1/transactions', { network: NETWORK, xdr: signed });
+}
+
 async function settle(id, el) {
   el.disabled = true;
   el.textContent = 'Preparing…';
   state.settling = null;
   try {
-    const built = await api(`/v1/hedges/${encodeURIComponent(id)}/settle`, { network: NETWORK, account: state.account });
-    let signed = '';
-    if (state.wallet === 'manual') {
-      await navigator.clipboard?.writeText(built.xdr).catch(() => undefined);
-      signed = window.prompt('The settlement is copied. Sign it for testnet in your wallet and paste it here.') ?? '';
-      if (!signed) throw new Error('Nothing was sent.');
-    } else {
-      const wallet = walletById(state.wallet);
-      await checkNetwork(wallet, built.networkPassphrase);
-      el.textContent = 'Approve in your wallet…';
-      signed = await wallet.sign(built.xdr, { networkPassphrase: built.networkPassphrase, address: state.account });
-    }
-    el.textContent = 'Settling…';
-    await api('/v1/transactions', { network: NETWORK, xdr: signed });
+    await signAndSend(`/v1/hedges/${encodeURIComponent(id)}/settle`, el, { what: 'settlement', sending: 'Settling…' });
     await loadLocks();
   } catch (error) {
+    // Pappus may have settled it meanwhile: re-read before showing an error.
+    if (error?.code === 'HEDGE_CLOSED') return loadLocks();
     el.disabled = false;
-    el.textContent = 'Settle';
+    el.textContent = 'Settle now';
     state.settling = { id, error };
+    renderLocks();
+  }
+}
+
+async function claim(el) {
+  el.disabled = true;
+  el.textContent = 'Preparing…';
+  state.claiming = null;
+  try {
+    await signAndSend('/v1/hedges/claim', el, { what: 'claim', sending: 'Claiming…' });
+    await loadLocks();
+  } catch (error) {
+    if (error?.code === 'NOTHING_TO_CLAIM') return loadLocks();
+    state.claiming = { error };
     renderLocks();
   }
 }
@@ -513,9 +535,12 @@ async function settle(id, el) {
 async function loadLocks() {
   if (!state.account) return renderLocks();
   try {
-    state.locks = (await api(`/v1/hedges?network=${NETWORK}&account=${state.account}`)).hedges;
+    const listed = await api(`/v1/hedges?network=${NETWORK}&account=${state.account}`);
+    state.locks = listed.hedges;
+    state.claimable = listed.claimable ?? '0';
   } catch (error) {
     state.locks = { error };
+    state.claimable = '0';
   }
   renderLocks();
 }
@@ -529,7 +554,7 @@ function lockRow(h) {
     const late = Date.now() > Date.parse(h.settleBy);
     now = late
       ? '<span class="status next">Fixing expired</span><span class="sub">Settling returns both margins</span>'
-      : `<button class="btn accent small" type="button" data-act="settle" data-id="${esc(h.id)}">Settle</button><span class="sub">by ${esc(when(h.settleBy))}</span>`;
+      : `<span class="status next">Settling</span><span class="sub">Pappus settles it once the fixing is out, within minutes</span><button class="btn small" type="button" data-act="settle" data-id="${esc(h.id)}">Settle now</button>`;
   } else if (h.status === 'settled') {
     now = `<span class="status settles">Settled</span><span class="sub">${esc(money(h.received))} USDC back at ${esc(rate(h.fixing))}</span>`;
   } else {
@@ -564,10 +589,15 @@ function renderLocks() {
     return;
   }
   note.textContent = state.locks.length ? `${state.locks.length} for ${short(state.account, 5)}, newest first. Open ones show what would settle at today’s rate.` : '';
-  box.innerHTML = state.locks.length
+  const held = /^0*(\.0*)?$/.test(String(state.claimable ?? '0')) ? '' : `<div class="claim" role="status">
+      <p><strong>${esc(money(state.claimable))} USDC is waiting for you.</strong> A settlement couldn’t pay this account when it ran, so the contract kept it. Make sure the account accepts USDC, then claim it.</p>
+      <button class="btn accent small" type="button" data-act="claim">Claim ${esc(money(state.claimable))} USDC</button>
+      ${state.claiming ? `<p class="sub err">${esc(state.claiming.error.message)}</p>` : ''}
+    </div>`;
+  box.innerHTML = held + (state.locks.length
     ? `<table class="ruled"><thead><tr><th scope="col">Currency</th><th scope="col" class="num">US dollars</th><th scope="col" class="num">Locked rate</th><th scope="col">Matures</th><th scope="col">Now</th></tr></thead>
         <tbody>${state.locks.map(lockRow).join('')}</tbody></table>`
-    : '<p class="empty">No rate locks yet. Lock one above; it shows here once Stellar confirms it.</p>';
+    : '<p class="empty">No rate locks yet. Lock one above; it shows here once Stellar confirms it.</p>');
   bind();
 }
 

@@ -425,7 +425,7 @@ curl -X POST https://pappus.dev/v1/simulations/remittance \
 
       <section id="guide-hedge">
         <h2>Lock an exchange rate <span class="status testnet">Testnet</span></h2>
-        <p>A business that will pay a dollar invoice in a month, or be paid in dollars, carries the exchange rate until then. A rate lock fixes it now. It's a cash-settled forward run by the <a href="https://stellar.expert/explorer/testnet/contract/CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT">FX Hedge contract</a>. Nobody exchanges pesos: on the maturity date the contract reads the oracle's rate and pays the difference from the locked rate in USDC. The business still buys or sells its dollars wherever it does today; the lock makes up the difference.</p>
+        <p>A business that will pay a dollar invoice in a month, or be paid in dollars, carries the exchange rate until then. A rate lock fixes it now. It's a cash-settled forward run by the <a href="https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K">FX Hedge contract</a>. Nobody exchanges pesos: on the maturity date the contract reads the oracle's rate and pays the difference from the locked rate in USDC. The business still buys or sells its dollars wherever it does today; the lock makes up the difference.</p>
         <table class="ruled kv">
           <tbody>
             <tr><th scope="row">Rate</th><td>Units of the currency per US dollar, from <a href="https://reflector.network">Reflector</a>'s FX oracle. The locked rate is today's rate carried to the maturity date at the pool's yearly carry, plus its spread.</td></tr>

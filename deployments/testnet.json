@@ -7,7 +7,7 @@
   "wasm": {
     "fx_guard": "8df3a4b766214a87110977792954f563aa69e24fa43373ed2674f0612bb5a502",
     "pq_account": "b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211",
-    "fx_hedge": "9f0e313ab429c04fb45f306f8471781a4f13a3fc2bf58f6f3d6005b136c0daef"
+    "fx_hedge": "0cefb6c0ff2f0a2303bedb0ffe48a31af47b78b72fe9dec235cf068382121aa2"
   },
   "guard": {
     "contract": "CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y",
@@ -49,17 +49,17 @@
     }
   ],
   "hedge": {
-    "contract": "CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT",
+    "contract": "CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K",
     "operator": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
     "token": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     "oracle": "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
-    "upload_tx": "824f851049b78f85a5f5967171209bfe2f712b3b266cc7a8acf13bad8a7a1115",
-    "create_tx": "bca17635bb135bc68f1130c81e4e986397d5abc1b0c1921c4278a118188a6a4c",
-    "deployedAt": "2026-12-27T12:27:21.048Z",
+    "upload_tx": "852e6bb2bc8cf081cac90bf8e011af6caa50e636287f1a438ca70d6146fb110b",
+    "create_tx": "a6d49febe463bc51300172f73e2eebe5e43b57acfdb2183cff058a1da10ab0b7",
+    "deployedAt": "2026-12-28T06:41:28.702Z",
     "policy": {
       "minTenorSec": 600,
       "maxTenorSec": 7776000,
-      "maxAgeSec": 900,
+      "maxAgeSec": 360,
       "minCapBps": 500,
       "maxCapBps": 5000
     },
@@ -98,16 +98,26 @@
       }
     ],
     "set_market_txs": {
-      "ARS": "10444bd9914793dce885cf4479bc3c6e44f1c263ea42411b6e99542fdcbab6dd",
-      "BRL": "e8c74e656bdb1a211c55d5c195ee2f6a34c3e8eb9aa559351c951207fd37a84c",
-      "MXN": "4a83236125185215d40760cc8969bb45b5951a143b64cf8f4c7b10248d1ce8c1",
-      "EUR": "3072d2d3331cde2765e6be8e53dc95a2182ba8a553df3ee0fc7957b94bd14e4d"
+      "ARS": "72e7a5c1c75065f871db52e65f1740a585d651847dace2797c15102dedb055bb",
+      "BRL": "13e85d9655fea3a5f6812e666f423d562dfa58a42a3499c00ba2a3def9cb11b2",
+      "MXN": "17c804c241e895012ec95110590373f2803dc8bb76b118f30be2f1bd052d3a0b",
+      "EUR": "e847d99ee54a5d4a0558ffa1aafbbcb571bd18cd16762b04d783d6ecc0e4e2dc"
     },
     "fund_txs": [
       {
         "amount": "250",
-        "tx": "2d32f4038dcb10d1a73c8b230d9b391350c911612d93c12e521e1deeb90688a6"
+        "tx": "5e9c79b5a90a2f092fa0de234d2063812d68401211e863b50e0dbf8e4d713585"
       }
     ]
-  }
+  },
+  "hedge_previous": [
+    {
+      "contract": "CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT",
+      "wasm": "9f0e313ab429c04fb45f306f8471781a4f13a3fc2bf58f6f3d6005b136c0daef",
+      "deployedAt": "2026-12-27T12:27:21.048Z",
+      "retiredAt": "2026-12-28T06:41:28.700Z",
+      "retire_tx": "9688524089730ef3027a1b0c809468a4124ea94428e25ea26b3b3347ef6a503f",
+      "note": "No open hedges at retirement; 251.0011474 free USDC withdrawn to the operator."
+    }
+  ]
 }

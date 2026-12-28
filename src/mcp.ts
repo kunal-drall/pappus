@@ -978,22 +978,25 @@ const TOOLS: ToolDef[] = [
     title: 'List an account\'s rate locks',
     description:
       'The testnet rate locks an account holds, newest first: terms, status (open, matured, settled or voided), and for a closed lock the ' +
-      'fixing, payout and USDC received. An open lock shows what it would settle for at today\'s rate. A matured lock can be settled with ' +
-      'build_rate_lock_settlement within 20 hours of its date. Read-only.',
+      'fixing, payout and USDC received. An open lock shows what it would settle for at today\'s rate. Pappus settles matured locks itself ' +
+      'within minutes; build_rate_lock_settlement does it sooner. claimable is USDC the contract holds for the account after a settlement ' +
+      'could not pay it (POST /v1/hedges/claim sends it). Read-only.',
     inputSchema: { type: 'object', properties: { account: accountProp('The business\'s Stellar account (G...).') }, required: ['account'], additionalProperties: false },
-    outputSchema: object({ network: text(), account: text(), hedges: { type: 'array', items: { type: 'object' } } }),
+    outputSchema: object({ network: text(), account: text(), claimable: text('USDC held for the account'), hedges: { type: 'array', items: { type: 'object' } } }),
     annotations: READ,
     run: async (a) => {
-      const data = toJson(await listHedges({ network: 'testnet', account: a.account })) as { network: string; account: string; hedges: HedgeView[] };
+      const data = toJson(await listHedges({ network: 'testnet', account: a.account })) as { network: string; account: string; claimable: string; hedges: HedgeView[] };
       const lines = data.hedges.map((h) => {
         const terms = `${h.id}: ${trim(h.amount)} dollars ${h.side === 'buy_usd' ? 'to pay' : 'to receive'} at ${trim(h.rate)} ${h.currency}, ${h.maturesAt}`;
         if (h.status === 'settled') return `- ${terms}; settled at ${trim(h.fixing ?? '')}, received ${trim(h.received ?? '')} USDC.`;
         if (h.status === 'voided') return `- ${terms}; voided, margin of ${trim(h.margin)} USDC returned.`;
         const mark = h.mark ? `, would settle for ${trim(h.mark.payout)} USDC at today's ${trim(h.mark.rate)}` : '';
-        return `- ${terms}; ${h.status === 'matured' ? `matured: settle by ${h.settleBy}` : 'open'}${mark}.`;
+        return `- ${terms}; ${h.status === 'matured' ? 'matured: Pappus settles it within minutes' : 'open'}${mark}.`;
       });
       return {
-        summary: data.hedges.length ? `Rate locks for ${short(data.account)} on testnet:\n${lines.join('\n')}` : `${short(data.account)} has no rate locks on testnet.`,
+        summary:
+          (data.hedges.length ? `Rate locks for ${short(data.account)} on testnet:\n${lines.join('\n')}` : `${short(data.account)} has no rate locks on testnet.`) +
+          (Number(data.claimable) > 0 ? `\n${trim(data.claimable)} USDC is held for it to claim (POST /v1/hedges/claim).` : ''),
         data,
       };
     },

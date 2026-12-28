@@ -116,7 +116,7 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 | | |
 |---|---|
 | FX Guard contract | [`CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y`](https://stellar.expert/explorer/testnet/contract/CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y) |
-| FX Hedge contract (rate locks) | [`CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT`](https://stellar.expert/explorer/testnet/contract/CDOMX7GARZNYAH2M6EVDNFUTQLZKMRN6S5WHPDHNHF7OLDGFZSQ6HMWT) |
+| FX Hedge contract (rate locks) | [`CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K`](https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K) |
 | A rate lock opened and settled | [open `dc75239d…71be9d`](https://stellar.expert/explorer/testnet/tx/dc75239d3ecd442d7d305464779b9f0a33a36512854ce62024aab1b0fa71be9d) |
 | Pappus Account wasm v2 (sha-256) | `b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211` ([upload](https://stellar.expert/explorer/testnet/tx/b6b5d91d0e81b982ba202cf903366943a119287f7ff9acc1bc9d63162490332b)) |
 | A payment the network refused below the floor | [`5e56bfc0…82b0`](https://stellar.expert/explorer/testnet/tx/5e56bfc0b826a4f56f54c90f8eaa44b9c53b1484cb96bd2725a0da5e072382b0) (`op_under_dest_min`) |
