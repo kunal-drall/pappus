@@ -698,6 +698,114 @@
   font-size: var(--t-micro);
   font-weight: 400;
 }
+/* Where a swap fills: each venue's figure for the same amount, the one that fills marked. */
+.venues {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--night-line);
+}
+.venues ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.venues li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.65rem;
+  color: var(--on-ink-2);
+  font-size: var(--t-small);
+}
+.venues li .dot {
+  align-self: center;
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 1px solid var(--on-ink-2);
+  border-radius: 50%;
+}
+.venues li.on {
+  color: var(--on-ink);
+  font-weight: 500;
+}
+.venues li.on .dot {
+  border-color: transparent;
+  background: var(--settle);
+  box-shadow: 0 0 0 3px rgb(0 135 115 / 0.25);
+}
+.venues li small {
+  display: block;
+  color: var(--on-ink-2);
+  font-size: var(--t-micro);
+  font-weight: 400;
+}
+.venues li .num {
+  text-align: right;
+}
+.venues .hint {
+  margin: 0.75rem 0 0;
+}
+
+/* Paying someone else: a quiet disclosure under what you get. */
+.send-to summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: var(--t-small);
+  font-weight: 600;
+  list-style: none;
+}
+.send-to summary::-webkit-details-marker {
+  display: none;
+}
+.send-to summary::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.2s;
+}
+.send-to[open] summary::before {
+  transform: rotate(45deg);
+}
+.send-to summary:focus-visible {
+  outline: 2px solid var(--foil);
+  outline-offset: 2px;
+}
+.send-to-body {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.25rem 0 0.25rem;
+}
+.send-to-body label {
+  font-size: var(--t-small);
+}
+.send-to input {
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+  color: var(--ink);
+  font: 0.85rem var(--mono);
+}
+.send-to input:focus-visible {
+  outline: 2px solid var(--foil);
+  outline-offset: 1px;
+}
+.send-to input[aria-invalid='true'] {
+  border-color: var(--amber);
+}
+.send-to .hint {
+  margin: 0;
+}
+
 .pool {
   display: grid;
   gap: 0.85rem;
@@ -757,6 +865,7 @@
   margin: 0;
 }
 @media (prefers-reduced-motion: reduce) {
+  .send-to summary::before,
   .flip,
   .gauge .bar span {
     transition: none;

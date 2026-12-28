@@ -34,7 +34,7 @@
     <div id="mode-swap" role="tabpanel" aria-labelledby="tab-swap">
       <section class="page intro" aria-labelledby="swap-title">
         <h1 id="swap-title">Swap at the oracle's rate, however thin the market.</h1>
-        <p class="lead">USDC, Argentine pesos, Brazilian reais and Mexican pesos, any one for another, at Reflector's FX rate plus a fixed spread. There's no order book to walk: what you see is what you get, and your wallet signs the least you'll accept.</p>
+        <p class="lead">USDC, Argentine pesos, Brazilian reais and Mexican pesos, any one for another, for you or for someone you're paying. The FX Pools swap at Reflector's FX rate less a fixed spread, and the Stellar order book fills instead when it pays more. Nothing fills for less, and your wallet signs the least you'll accept.</p>
       </section>
 
       <section class="page desk swap-desk" aria-label="Swap">
@@ -52,6 +52,14 @@
             <div class="get-line"><p class="get-amount" aria-live="polite"><span id="swap-out">…</span> <span class="sr-only" id="swap-buy-said">ARS</span></p><select class="coin-select" id="swap-buy" name="buy" aria-label="Coin you get"><option>ARS</option></select></div>
             <p class="hint" id="swap-min"></p>
           </div>
+          <details class="send-to" id="swap-send-to">
+            <summary>Send it to someone else</summary>
+            <div class="send-to-body">
+              <label for="swap-to">Their Stellar testnet account</label>
+              <input id="swap-to" name="to" placeholder="G…" autocomplete="off" spellcheck="false" aria-describedby="swap-to-hint">
+              <p class="hint" id="swap-to-hint">They receive what you buy, in the same transaction. Their account needs a trustline for it.</p>
+            </div>
+          </details>
           <fieldset class="choice chips">
             <legend>If the rate moves before it lands <span class="legend-note">accept up to</span></legend>
             <label><input type="radio" name="slip" value="0.5" checked><span>0.5% less</span></label>
@@ -74,8 +82,9 @@
         <h2 id="swap-how-title">How a swap is priced</h2>
         <ol class="how-steps">
           <li><h3>The oracle sets the price</h3><p>Each currency has its own FX Pool contract on Stellar, holding USDC and that currency and swapping them at Reflector's FX rate, the same rate that sets the floor on Pappus payments. A fixed spread, 0.3% each way, stays in the pool. Between two currencies, the FX Router runs both pools in one transaction, and each takes its spread.</p></li>
+          <li><h3>The order book competes above it</h3><p>Pappus also asks the Stellar order book. When the book pays more, or a pool can't fill, the swap goes there as a path payment whose minimum is the pool's price, so Stellar itself refuses a worse fill. A thin or manipulated book never fills below the oracle's rate less the spread.</p></li>
           <li><h3>Breakers stop bad prices</h3><p>If the oracle's rate is more than 10 minutes old, or jumps more than 3% from its previous record, the pool stops swapping until the next record agrees. At the weekend, when FX markets shut, the spread widens to 1% instead of the pool closing.</p></li>
-          <li><h3>Limits cap the damage</h3><p>Net dollars in or out are capped every 5 minutes and every day. Your wallet signs the least you'll accept, so a rate that moves further is refused and nothing moves.</p></li>
+          <li><h3>Limits cap the damage</h3><p>Net dollars in or out of a pool are capped every 5 minutes and every day; past a cap, only the order book can fill, and only above the pool's price. Your wallet signs the least you'll accept, so a rate that moves further is refused and nothing moves.</p></li>
         </ol>
         <p class="fine disclaimer">Testnet only. The pesos and reais are test assets from the Pappus test issuer, not real stablecoins; a mainnet pool needs an anchor partner to supply each one. Build on it with the <a href="https://pappus.dev/docs#ref-swaps">swap API</a>, or read <a href="https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ" id="pool-link" target="_blank" rel="noopener">the contract on Stellar Expert</a>.</p>
       </section>

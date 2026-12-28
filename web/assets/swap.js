@@ -1,7 +1,8 @@
 // Swaps (/app, or app.pappus.dev): quote a swap with the FX Pool contracts (one against
-// USDC, or two through the FX Router between currencies), show each pool's breakers and
-// limits, and sign the swap in the trader's wallet. Shares the connected account with the
-// rate-lock desk (hedge.js) through a `pappus:account` event.
+// USDC, or two through the FX Router between currencies) and the Stellar order book, show
+// which fills and what each gives, each pool's breakers and limits, and sign the swap in
+// the trader's wallet, for the trader or for someone it pays. Shares the connected account
+// with the rate-lock desk (hedge.js) through a `pappus:account` event.
 // Amounts stay decimal strings; plain numbers only size the limit gauges.
 
 import { wallets, walletById, varial, checkNetwork } from '/assets/wallet.js';
@@ -81,6 +82,8 @@ function problem(error) {
     SOURCE_NOT_FOUND: 'This account isn’t on testnet yet. Fund it with Friendbot from your wallet or Stellar Laboratory.',
     TRADING_LIMIT: 'The pool caps how many dollars move in or out per 5 minutes and per day. Try a smaller amount, or wait for the window to reset.',
     INSUFFICIENT_LIQUIDITY: 'Try a smaller amount.',
+    DESTINATION_NO_TRUSTLINE: 'Only they can add it: ask them to add the coin in their wallet, then try again.',
+    DESTINATION_NOT_FOUND: 'Check the account, or ask them to fund it on testnet first.',
     RATE_MOVED: 'The rate moved further than you allowed. The quote has been refreshed: try again, or accept a wider move.',
     BREAKER_OPEN: 'This protects you from a price that jumped. It clears on its own within minutes.',
     PRICE_STALE: 'Swaps resume when the oracle next publishes, within five minutes.',
@@ -94,6 +97,11 @@ function problem(error) {
 function terms() {
   return { network: NETWORK, sell: state.sell, buy: state.buy, amount: $('swap-amount').value.trim().replace(/,/g, '') };
 }
+
+/** Who receives the swap when it isn't the trader: the account in the open "send to" box, or ''. */
+const recipient = () => ($('swap-send-to').open ? $('swap-to').value.trim() : '');
+const validAccount = (value) => /^G[A-Z2-7]{55}$/.test(value);
+const short = (account) => `${account.slice(0, 4)}…${account.slice(-4)}`;
 
 // --- The pools --------------------------------------------------------------------------
 
@@ -243,13 +251,46 @@ function requote() {
 
 const slip = () => document.querySelector('input[name="slip"]:checked')?.value ?? '0.5';
 
-/** The least the swap will accept: what the contract writes in from maxSlippagePercent. */
-function minimum(out) {
-  const [w, f = ''] = String(out).split('.');
-  const units = BigInt(w) * 10_000_000n + BigInt((f + '0000000').slice(0, 7));
+const stroops = (value) => {
+  const [w, f = ''] = String(value).split('.');
+  return BigInt(w) * 10_000_000n + BigInt((f + '0000000').slice(0, 7));
+};
+
+/** The least the swap will accept: what's written into the transaction from maxSlippagePercent.
+ *  On the order book it is never below the pools' price. */
+function minimum(q) {
   const bps = BigInt(Math.round(Number(slip()) * 100));
-  const min = (units * (10_000n - bps)) / 10_000n;
+  let min = (stroops(q.buy.amount) * (10_000n - bps)) / 10_000n;
+  if (q.venue === 'stellar_dex') {
+    const floor = stroops(q.compared.fxPool.amount);
+    if (floor > min) min = floor;
+  }
   return `${min / 10_000_000n}.${String(min % 10_000_000n).padStart(7, '0')}`;
+}
+
+/** Why a venue can't fill, in a few words. */
+const shortReason = (reason) =>
+  /limit/.test(reason) ? 'past its trading limit' : /holds/.test(reason) ? 'short of inventory' : /paused/.test(reason) ? 'paused' : /below/.test(reason) ? 'below the pool’s price' : 'no path for this amount';
+
+/** Each venue's figure for the same amount, the one that fills marked. */
+function venues(q) {
+  const between = q.sell.asset !== 'USDC' && q.buy.asset !== 'USDC';
+  const rows = [
+    ['stellar_dex', 'Stellar order book', q.compared.stellarDex],
+    ['fx_pool', between ? 'FX Pools, via USDC' : 'FX Pool', q.compared.fxPool],
+  ];
+  const items = rows
+    .filter(([, , v]) => v)
+    .map(([id, name, v]) => {
+      const on = q.venue === id;
+      const note = on ? (id === 'fx_pool' ? 'fills at the oracle’s rate less the spread' : 'pays more, so it fills') : v.available ? (id === 'fx_pool' ? 'the floor' : '') : shortReason(v.reason ?? '');
+      return `<li${on ? ' class="on"' : ''}><span class="dot" aria-hidden="true"></span><span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}</span><span class="num">${
+        v.amount ? `${esc(amount(v.amount))} ${esc(q.buy.asset)}` : '–'
+      }</span></li>`;
+    })
+    .join('');
+  return `<div class="venues"><ul aria-label="What each venue gives">${items}</ul>
+    <p class="hint">The better price fills. Nothing fills below the pool’s price, the oracle’s rate less its spread.</p></div>`;
 }
 
 function renderQuote() {
@@ -267,8 +308,10 @@ function renderQuote() {
     return;
   }
   $('swap-out').textContent = amount(q.buy.amount);
-  $('swap-min').textContent = `At least ${amount(minimum(q.buy.amount))} ${q.buy.asset}, or nothing moves.`;
-  const between = q.route.length > 1;
+  $('swap-min').textContent = `At least ${amount(minimum(q))} ${q.buy.asset}, or nothing moves.`;
+  $('swap-to-hint').textContent = `They receive the ${q.buy.asset} and you pay in ${q.sell.asset}, in one transaction. Their account needs a trustline for ${q.buy.asset}.`;
+  const onBook = q.venue === 'stellar_dex';
+  const between = q.sell.asset !== 'USDC' && q.buy.asset !== 'USDC';
   const local = q.sell.asset === 'USDC' ? q.buy.asset : q.sell.asset;
   // Between two currencies, say the rate whichever way round gives a number above one.
   const inverted = between && Number(q.rate) < 1;
@@ -280,17 +323,22 @@ function renderQuote() {
       : q.sell.asset === 'USDC'
         ? `${local} for each USDC`
         : `${local} for each USDC you get`;
-  const spreads = between ? q.route.map((l) => `${l.spreadPercent}%`).join(' + ') : `${q.spreadPercent}%`;
+  const spreads = onBook
+    ? `${(Number(q.fee.amount) / (Number(q.fee.amount) + Number(q.buy.amount)) * 100).toFixed(2)}%`
+    : between
+      ? q.route.map((l) => `${l.spreadPercent}%`).join(' + ')
+      : `${q.spreadPercent}%`;
   box.innerHTML = `
     <p class="quote-label">Your rate</p>
     <p class="quote-rate"><span class="num">${esc(shown(q.effectiveRate))}</span> <span class="unit">${esc(per)}</span></p>
     <dl class="quote-facts">
       <div><dt>Oracle rate</dt><dd>${esc(shown(q.rate))}</dd><dd class="sub">${between ? 'from two rates, ' : ''}${esc(ago(q.rateAt))}</dd></div>
-      <div><dt>Spread</dt><dd>${esc(spreads)}${q.weekend ? ' (weekend)' : ''}</dd><dd class="sub">${esc(amount(q.fee.amount))} ${esc(q.fee.asset)}</dd></div>
+      <div><dt>${onBook ? 'Under the oracle' : 'Spread'}</dt><dd>${esc(spreads)}${q.weekend && !onBook ? ' (weekend)' : ''}</dd><dd class="sub">${esc(amount(q.fee.amount))} ${esc(q.fee.asset)}</dd></div>
       <div><dt>Arrives</dt><dd>In about 5 seconds</dd><dd class="sub">${
-        between ? `one transaction, via ${esc(amount(q.via.amount))} USDC` : 'one Stellar transaction'
+        onBook ? 'one path payment on the order book' : between ? `one transaction, via ${esc(amount(q.via.amount))} USDC` : 'one Stellar transaction'
       }</dd></div>
-    </dl>`;
+    </dl>
+    ${venues(q)}`;
 }
 
 // --- The wallet and the swap ------------------------------------------------------------
@@ -317,7 +365,11 @@ function renderAct() {
   const q = state.quote;
   if (state.phase === 'done' && state.done) {
     const d = state.done;
-    box.innerHTML = `<div class="done"><p><strong>Swapped.</strong> ${esc(amount(d.sell.amount))} ${esc(d.sell.asset)} for about ${esc(amount(d.buy.amount))} ${esc(d.buy.asset)}.</p>
+    box.innerHTML = `<div class="done"><p>${
+      d.to
+        ? `<strong>Paid.</strong> ${esc(short(d.to))} gets about ${esc(amount(d.buy.amount))} ${esc(d.buy.asset)} for your ${esc(amount(d.sell.amount))} ${esc(d.sell.asset)}.`
+        : `<strong>Swapped.</strong> ${esc(amount(d.sell.amount))} ${esc(d.sell.asset)} for about ${esc(amount(d.buy.amount))} ${esc(d.buy.asset)}.`
+    }</p>
       <p class="hint"><a href="${esc(d.explorer)}" target="_blank" rel="noopener">See the transaction</a>.</p>
       <button class="btn quiet" type="button" data-swap="again">Swap again</button></div>`;
     return bind();
@@ -342,9 +394,14 @@ function renderAct() {
     box.innerHTML = walletChoices();
     return bind();
   }
-  const blocked = legs().some(({ pool }) => pool.status !== 'open');
-  box.innerHTML = `<button class="btn accent wide" type="button" data-swap="swap"${state.quoting || blocked ? ' disabled' : ''}>Swap ${esc(amount(q.sell.amount))} ${esc(q.sell.asset)} for ${esc(amount(q.buy.amount))} ${esc(q.buy.asset)}</button>
-    <p class="hint">Your wallet signs. It won’t accept less than ${esc(amount(minimum(q.buy.amount)))} ${esc(q.buy.asset)}.</p>
+  // A pool that can't swap blocks only a swap through it; the order book may still fill.
+  const blocked = q.venue === 'fx_pool' && legs().some(({ pool }) => pool.status !== 'open');
+  const to = recipient();
+  const label = to
+    ? `Pay ${esc(amount(q.buy.amount))} ${esc(q.buy.asset)} to ${validAccount(to) ? esc(short(to)) : 'them'}`
+    : `Swap ${esc(amount(q.sell.amount))} ${esc(q.sell.asset)} for ${esc(amount(q.buy.amount))} ${esc(q.buy.asset)}`;
+  box.innerHTML = `<button class="btn accent wide" type="button" data-swap="swap"${state.quoting || blocked ? ' disabled' : ''}>${label}</button>
+    <p class="hint">Your wallet signs. ${to ? 'They get' : 'It won’t accept'} ${to ? 'at least' : 'less than'} ${esc(amount(minimum(q)))} ${esc(q.buy.asset)}.</p>
     ${problem(state.actionError)}`;
   bind();
 }
@@ -452,7 +509,13 @@ async function submit(xdr) {
 
 async function swap() {
   if (state.phase !== 'idle' || !state.quote) return;
-  const asked = { ...state.quote.asked, account: state.account, maxSlippagePercent: slip() };
+  const to = recipient();
+  if (to && !validAccount(to)) {
+    $('swap-to').setAttribute('aria-invalid', 'true');
+    state.actionError = { status: 400, message: 'Their account starts with G and has 56 characters.' };
+    return renderAct();
+  }
+  const asked = { ...state.quote.asked, account: state.account, maxSlippagePercent: slip(), ...(to && to !== state.account ? { to } : {}) };
   state.phase = 'building';
   renderAct();
   try {
@@ -517,7 +580,16 @@ show(modeFromHash());
 $('swap-form').addEventListener('input', (e) => {
   if (e.target.name === 'sell' || e.target.name === 'buy') return choose(e.target.name, e.target.value);
   if (e.target.name === 'slip') return renderQuote(), renderAct();
+  if (e.target.name === 'to') {
+    e.target.removeAttribute('aria-invalid');
+    state.actionError = null;
+    return renderAct();
+  }
   requote();
+});
+$('swap-send-to').addEventListener('toggle', () => {
+  state.actionError = null;
+  renderAct();
 });
 $('swap-form').addEventListener('submit', (e) => e.preventDefault());
 $('swap-flip').addEventListener('click', flip);
