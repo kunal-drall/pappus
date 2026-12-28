@@ -622,10 +622,42 @@
   letter-spacing: -0.04em;
   overflow-wrap: anywhere;
 }
-.get-amount .unit {
-  color: var(--ink-2);
-  font-size: var(--t-ui);
+.get-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.get-line .get-amount {
+  min-width: 0;
+}
+/* A coin picker: a pill with the coin's code, beside the amount it names. */
+.coin-select {
+  flex: none;
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 44px;
+  padding: 0.4rem 2.1rem 0.4rem 0.95rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--sheet)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23111519' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 0.85rem center / 12px;
+  color: var(--ink);
+  font: 600 var(--t-ui) / 1.2 var(--sans);
   letter-spacing: 0;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.coin-select:hover {
+  border-color: var(--ink);
+}
+.coin-select:focus-visible {
+  outline: 2px solid var(--foil);
+  outline-offset: 2px;
+}
+.amount-input .coin-select {
+  align-self: center;
 }
 .flip {
   justify-self: start;

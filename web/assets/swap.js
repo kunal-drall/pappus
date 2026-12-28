@@ -1,6 +1,7 @@
-// Swaps (/app, or app.pappus.dev): quote a swap with the FX Pool contract, show the pool's
-// breakers and limits, and sign the swap in the trader's wallet. Shares the connected
-// account with the rate-lock desk (hedge.js) through a `pappus:account` event.
+// Swaps (/app, or app.pappus.dev): quote a swap with the FX Pool contracts (one against
+// USDC, or two through the FX Router between currencies), show each pool's breakers and
+// limits, and sign the swap in the trader's wallet. Shares the connected account with the
+// rate-lock desk (hedge.js) through a `pappus:account` event.
 // Amounts stay decimal strings; plain numbers only size the limit gauges.
 
 import { wallets, walletById, varial, checkNetwork } from '/assets/wallet.js';
@@ -12,9 +13,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const state = {
   pools: [],
-  pool: null,
+  router: null,
   poolError: null,
-  usdIn: true, // selling USDC for the currency
+  sell: 'USDC',
+  buy: 'ARS',
   quote: null,
   quoting: false,
   error: null,
@@ -26,6 +28,16 @@ const state = {
   actionError: null,
 };
 
+const poolFor = (code) => state.pools.find((p) => p.currency === code) ?? null;
+/** The pools a swap runs through: one against USDC, or the sold coin's then the bought coin's. */
+const legs = () =>
+  [state.sell, state.buy]
+    .filter((code) => code !== 'USDC')
+    .map((code) => ({ pool: poolFor(code), dollarsIn: code === state.buy }))
+    .filter((leg) => leg.pool);
+/** Units of a coin per US dollar, for keeping an amount's value when the coin changes. */
+const perDollar = (code) => (code === 'USDC' ? 1 : Number(poolFor(code)?.rate) || null);
+
 // --- Formatting -------------------------------------------------------------------------
 
 /** An amount of `asset`: two places for USDC and the currency alike, more when tiny. */
@@ -33,8 +45,8 @@ const amount = (value) => {
   const text = String(value ?? '');
   return /^0\.00/.test(text) && /[1-9]/.test(text.slice(0, 9)) ? formatAmount(text, { max: 7, min: 2 }) : formatAmount(text, { max: 2, min: 2 });
 };
-/** A rate for reading. */
-const rate = (value) => formatAmount(value, { max: Number(value) >= 100 ? 2 : 4, min: 2 });
+/** A rate for reading: more places the smaller it is, so a peso-to-real rate still says something. */
+const rate = (value) => formatAmount(value, { max: Number(value) >= 100 ? 2 : Number(value) >= 1 ? 4 : 6, min: 2 });
 const ago = (iso) => {
   const sec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
   return sec < 90 ? `${sec} s ago` : `${Math.round(sec / 60)} min ago`;
@@ -80,89 +92,125 @@ function problem(error) {
 }
 
 function terms() {
-  const currency = state.pool?.currency ?? 'ARS';
-  return {
-    network: NETWORK,
-    sell: state.usdIn ? 'USDC' : currency,
-    buy: state.usdIn ? currency : 'USDC',
-    amount: $('swap-amount').value.trim().replace(/,/g, ''),
-  };
+  return { network: NETWORK, sell: state.sell, buy: state.buy, amount: $('swap-amount').value.trim().replace(/,/g, '') };
 }
 
-// --- The pool ---------------------------------------------------------------------------
+// --- The pools --------------------------------------------------------------------------
 
 async function loadPool() {
   try {
     const markets = await retried(() => api(`/v1/swaps/markets?network=${NETWORK}`));
     state.pools = markets.pools;
-    state.pool = markets.pools.find((p) => p.currency === state.pool?.currency) ?? markets.pools[0] ?? null;
-    state.poolError = state.pool ? null : { message: 'No swap pool is open on testnet right now.' };
-    if (state.pool) $('pool-link').href = `https://stellar.expert/explorer/testnet/contract/${state.pool.contract}`;
+    state.router = markets.router;
+    state.poolError = state.pools.length ? null : { message: 'No swap pool is open on testnet right now.' };
+    // A coin whose pool is gone, or two currencies with no router to join them, falls back to USDC.
+    if (state.sell !== 'USDC' && !poolFor(state.sell)) state.sell = 'USDC';
+    if (state.buy !== 'USDC' && !poolFor(state.buy)) state.buy = state.sell === 'USDC' ? (state.pools[0]?.currency ?? 'USDC') : 'USDC';
+    if (state.sell !== 'USDC' && state.buy !== 'USDC' && !state.router) state.sell = 'USDC';
   } catch (error) {
     state.poolError = error;
   }
-  renderCurrencies();
+  renderCoins();
   renderPool();
 }
 
-/** One choice per pool, built once; later loads only refresh the rates. */
-function renderCurrencies() {
-  const box = $('swap-currencies');
-  for (const p of state.pools) {
-    const shown = p.rate ? rate(p.rate) : 'paused';
-    const existing = box.querySelector(`input[value="${CSS.escape(p.currency)}"]`);
-    if (existing) {
-      existing.nextElementSibling.querySelector('small').textContent = shown;
-      continue;
+/** Both pickers list USDC and every pool's currency; built once, then only kept in step. */
+function renderCoins() {
+  const codes = ['USDC', ...state.pools.map((p) => p.currency)];
+  for (const [id, chosen] of [
+    ['swap-sell', state.sell],
+    ['swap-buy', state.buy],
+  ]) {
+    const select = $(id);
+    if ([...select.options].map((o) => o.value).join() !== codes.join()) {
+      select.innerHTML = codes
+        .map((code) => `<option value="${esc(code)}" title="${esc(code === 'USDC' ? 'US dollar (USDC)' : poolFor(code)?.name ?? code)}">${esc(code)}</option>`)
+        .join('');
     }
-    box.insertAdjacentHTML(
-      'beforeend',
-      `<label title="${esc(p.name)}"><input type="radio" name="currency" value="${esc(p.currency)}"${p === state.pool ? ' checked' : ''}>
-        <span>${esc(p.currency)}<small>${esc(shown)}</small></span></label>`,
-    );
+    select.value = chosen;
   }
+  $('swap-buy-said').textContent = state.buy;
+  const leg = legs();
+  const contract = leg.length > 1 ? state.router?.contract : leg[0]?.pool.contract;
+  if (contract) $('pool-link').href = `https://stellar.expert/explorer/testnet/contract/${contract}`;
 }
 
-function choose(currency) {
-  const next = state.pools.find((p) => p.currency === currency);
-  if (!next || next === state.pool) return;
-  // Paying in the currency: keep about the same value in the new one.
+/** Picks the coin paid or got; picking the other side's coin swaps the two. */
+function choose(side, code) {
+  const other = side === 'sell' ? 'buy' : 'sell';
+  if (state[side] === code) return;
+  if (state[other] === code) return flip();
+  if (code !== 'USDC' && state[other] !== 'USDC' && !state.router) state[other] = 'USDC';
+  // A new coin to pay in: keep about the same value in it.
   const input = $('swap-amount');
-  if (!state.usdIn && state.pool?.rate && next.rate && Number(input.value)) {
-    input.value = ((Number(input.value) / Number(state.pool.rate)) * Number(next.rate)).toFixed(2);
+  if (side === 'sell' && perDollar(state.sell) && perDollar(code) && Number(input.value)) {
+    input.value = ((Number(input.value) / perDollar(state.sell)) * perDollar(code)).toFixed(2);
   }
-  state.pool = next;
+  state[side] = code;
   state.quote = null;
-  $('pool-link').href = `https://stellar.expert/explorer/testnet/contract/${next.contract}`;
+  renderCoins();
   renderPool();
   requote();
 }
 
-function gauge(label, flow, usdIn) {
+function flip() {
+  [state.sell, state.buy] = [state.buy, state.sell];
+  // Keep roughly the same value: what you'd have got becomes what you pay.
+  if (state.quote) $('swap-amount').value = String(Number(state.quote.buy.amount).toFixed(2));
+  state.quote = null;
+  renderCoins();
+  renderPool();
+  requote();
+}
+
+function gauge(label, flow, dollarsIn) {
   // Flow the other way frees room, so what's left can exceed the limit itself.
-  const left = usdIn ? flow.dollarsInLeft : flow.dollarsOutLeft;
+  const left = dollarsIn ? flow.dollarsInLeft : flow.dollarsOutLeft;
   const share = Math.max(0, Math.min(1, Number(left) / Number(flow.limit)));
   return `<div class="gauge">
-    <p><span>${esc(label)}</span><span>${esc(amount(left))} USDC can ${usdIn ? 'come in' : 'go out'}</span></p>
+    <p><span>${esc(label)}</span><span>${esc(amount(left))} USDC can ${dollarsIn ? 'come in' : 'go out'}</span></p>
     <span class="bar" role="img" aria-label="${Math.round(share * 100)}% left"><span style="width:${(share * 100).toFixed(1)}%"></span></span>
   </div>`;
 }
 
+/** The limit closer to running out: the 5-minute window's, or the day's. */
+function tighter(p, dollarsIn) {
+  const left = (flow) => Number(dollarsIn ? flow.dollarsInLeft : flow.dollarsOutLeft);
+  return left(p.limits.day) < left(p.limits.window) ? ['Today, UTC', p.limits.day] : ['Next few minutes', p.limits.window];
+}
+
+const holds = (p) =>
+  Object.entries(p.reserves)
+    .map(([code, v]) => `${esc(amount(v))} ${esc(code)}`)
+    .join(' and ');
+
 function renderPool() {
   const box = $('swap-pool');
-  const p = state.pool;
-  if (!p) {
+  const route = legs();
+  if (!route.length) {
     box.innerHTML = state.poolError ? problem(state.poolError) : '';
     return;
   }
-  const open = p.status === 'open';
-  box.innerHTML = `
-    <p class="pool-status ${open ? 'open' : 'held'}"><span class="dot" aria-hidden="true"></span>${esc(p.statusText)}${p.weekend ? ' Weekend spread.' : ''}</p>
-    ${gauge('Next few minutes', p.limits.window, state.usdIn)}
-    ${gauge('Today, UTC', p.limits.day, state.usdIn)}
-    <p class="hint">The pool holds ${Object.entries(p.reserves)
-      .map(([code, v]) => `${esc(amount(v))} ${esc(code)}`)
-      .join(' and ')}.</p>`;
+  const status = (p, named) =>
+    `<p class="pool-status ${p.status === 'open' ? 'open' : 'held'}"><span class="dot" aria-hidden="true"></span>${
+      named ? `${esc(p.currency)} pool, ${p.rate ? `${esc(rate(p.rate))} per dollar` : 'no rate'}. ` : ''
+    }${esc(p.statusText)}${p.weekend ? ' Weekend spread.' : ''}</p>`;
+  if (route.length === 1) {
+    const { pool: p, dollarsIn } = route[0];
+    box.innerHTML = `${status(p, false)}
+      ${gauge('Next few minutes', p.limits.window, dollarsIn)}
+      ${gauge('Today, UTC', p.limits.day, dollarsIn)}
+      <p class="hint">The pool holds ${holds(p)}.</p>`;
+    return;
+  }
+  // Two pools: the sold coin's pays out dollars, the bought coin's takes them in.
+  box.innerHTML = `${route
+    .map(({ pool: p, dollarsIn }) => {
+      const [label, flow] = tighter(p, dollarsIn);
+      return `${status(p, true)}${gauge(`${p.currency} pool, ${label.toLowerCase()}`, flow, dollarsIn)}`;
+    })
+    .join('')}
+    <p class="hint">${route.map(({ pool: p }, i) => `${i ? 'the' : 'The'} ${esc(p.currency)} pool holds ${holds(p)}`).join('; ')}.</p>`;
 }
 
 // --- The quote --------------------------------------------------------------------------
@@ -207,12 +255,10 @@ function minimum(out) {
 function renderQuote() {
   const q = state.quote;
   const box = $('swap-quote');
-  const currency = state.pool?.currency ?? 'ARS';
-  $('swap-sell').textContent = state.usdIn ? 'USDC' : currency;
-  $('swap-buy').textContent = state.usdIn ? currency : 'USDC';
-  $('swap-amount-hint').innerHTML = state.usdIn
-    ? 'Test USDC from <a href="https://faucet.circle.com" target="_blank" rel="noopener">faucet.circle.com</a> (Stellar testnet).'
-    : `Test ${esc(currency)} comes from a swap the other way.`;
+  $('swap-amount-hint').innerHTML =
+    state.sell === 'USDC'
+      ? 'Test USDC from <a href="https://faucet.circle.com" target="_blank" rel="noopener">faucet.circle.com</a> (Stellar testnet).'
+      : `Get test ${esc(state.sell)} by swapping USDC for it.`;
   box.classList.toggle('stale', state.quoting);
   if (!q) {
     $('swap-out').textContent = state.error ? '–' : '…';
@@ -222,14 +268,28 @@ function renderQuote() {
   }
   $('swap-out').textContent = amount(q.buy.amount);
   $('swap-min').textContent = `At least ${amount(minimum(q.buy.amount))} ${q.buy.asset}, or nothing moves.`;
-  const per = state.usdIn ? `${currency} for each USDC` : `${currency} for each USDC you get`;
+  const between = q.route.length > 1;
+  const local = q.sell.asset === 'USDC' ? q.buy.asset : q.sell.asset;
+  // Between two currencies, say the rate whichever way round gives a number above one.
+  const inverted = between && Number(q.rate) < 1;
+  const shown = (value) => rate(inverted ? (1 / Number(value)).toFixed(8) : value);
+  const per = inverted
+    ? `${q.sell.asset} for each ${q.buy.asset} you get`
+    : between
+      ? `${q.buy.asset} for each ${q.sell.asset}`
+      : q.sell.asset === 'USDC'
+        ? `${local} for each USDC`
+        : `${local} for each USDC you get`;
+  const spreads = between ? q.route.map((l) => `${l.spreadPercent}%`).join(' + ') : `${q.spreadPercent}%`;
   box.innerHTML = `
     <p class="quote-label">Your rate</p>
-    <p class="quote-rate"><span class="num">${esc(rate(q.effectiveRate))}</span> <span class="unit">${esc(per)}</span></p>
+    <p class="quote-rate"><span class="num">${esc(shown(q.effectiveRate))}</span> <span class="unit">${esc(per)}</span></p>
     <dl class="quote-facts">
-      <div><dt>Oracle rate</dt><dd>${esc(rate(q.rate))}</dd><dd class="sub">${esc(ago(q.rateAt))}</dd></div>
-      <div><dt>Spread</dt><dd>${esc(q.spreadPercent)}%${q.weekend ? ' (weekend)' : ''}</dd><dd class="sub">${esc(amount(q.fee.amount))} ${esc(q.fee.asset)}</dd></div>
-      <div><dt>Arrives</dt><dd>In about 5 seconds</dd><dd class="sub">one Stellar transaction</dd></div>
+      <div><dt>Oracle rate</dt><dd>${esc(shown(q.rate))}</dd><dd class="sub">${between ? 'from two rates, ' : ''}${esc(ago(q.rateAt))}</dd></div>
+      <div><dt>Spread</dt><dd>${esc(spreads)}${q.weekend ? ' (weekend)' : ''}</dd><dd class="sub">${esc(amount(q.fee.amount))} ${esc(q.fee.asset)}</dd></div>
+      <div><dt>Arrives</dt><dd>In about 5 seconds</dd><dd class="sub">${
+        between ? `one transaction, via ${esc(amount(q.via.amount))} USDC` : 'one Stellar transaction'
+      }</dd></div>
     </dl>`;
 }
 
@@ -282,7 +342,7 @@ function renderAct() {
     box.innerHTML = walletChoices();
     return bind();
   }
-  const blocked = state.pool && state.pool.status !== 'open';
+  const blocked = legs().some(({ pool }) => pool.status !== 'open');
   box.innerHTML = `<button class="btn accent wide" type="button" data-swap="swap"${state.quoting || blocked ? ' disabled' : ''}>Swap ${esc(amount(q.sell.amount))} ${esc(q.sell.asset)} for ${esc(amount(q.buy.amount))} ${esc(q.buy.asset)}</button>
     <p class="hint">Your wallet signs. It won’t accept less than ${esc(amount(minimum(q.buy.amount)))} ${esc(q.buy.asset)}.</p>
     ${problem(state.actionError)}`;
@@ -455,18 +515,12 @@ show(modeFromHash());
 // --- Start ------------------------------------------------------------------------------
 
 $('swap-form').addEventListener('input', (e) => {
-  if (e.target.name === 'currency') return choose(e.target.value);
+  if (e.target.name === 'sell' || e.target.name === 'buy') return choose(e.target.name, e.target.value);
   if (e.target.name === 'slip') return renderQuote(), renderAct();
   requote();
 });
 $('swap-form').addEventListener('submit', (e) => e.preventDefault());
-$('swap-flip').addEventListener('click', () => {
-  state.usdIn = !state.usdIn;
-  // Keep roughly the same value: what you'd have got becomes what you pay.
-  if (state.quote) $('swap-amount').value = String(Number(state.quote.buy.amount).toFixed(2));
-  renderPool();
-  requote();
-});
+$('swap-flip').addEventListener('click', flip);
 window.addEventListener('pappus:account', (e) => {
   if (e.detail?.from === 'swap') return;
   connect(e.detail?.wallet ?? null, e.detail?.account ?? '', false);
