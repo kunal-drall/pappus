@@ -68,6 +68,7 @@
         <li><a href="#ref-sim">Simulator</a></li>
         <li><a href="#ref-hedges">Rate locks</a></li>
         <li><a href="#ref-swaps">Swaps</a></li>
+        <li><a href="#ref-wallets">Wallets</a></li>
         <li><a href="#ref-errors">Error codes</a></li>
         <li><a href="#limits">Limits of this release</a></li>
       </ul>
@@ -713,6 +714,12 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
         <p>The quote's fields plus <code>account</code> (a G address holding what it sells), optional <code>to</code> (a G address to pay what's bought; it must hold a trustline for it) and optional <code>maxSlippagePercent</code> (0 to 3). Returns the quote, <code>to</code> when given, <code>minReceived</code> written into the transaction, buying exactly <code>maxSent</code> (the most it may spend), and an unsigned <code>xdr</code> for the account to sign: the pool's or the router's <code>swap</code>, or on the order book a path payment (strict-receive when buying exactly). 300 per client per hour.</p>
       </section>
 
+      <section id="ref-wallets" class="ref">
+        <h2>Wallets</h2>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/wallets/{account}</h3>
+        <p>A Stellar account at a glance, read-only, with optional <code>network</code> (<code>testnet</code>, the default, or <code>mainnet</code>). Returns <code>exists</code> (false until the account is funded); <code>balances</code>, most valuable first, each with <code>asset</code>, <code>issuer</code>, <code>name</code>, <code>amount</code>, <code>usd</code> (its worth in US dollars at the oracle's rate, the rate the pools swap at and the guard floors payments at, or <code>null</code> when Pappus has no rate for it), <code>perUsd</code> for local currencies, <code>simulated</code> and <code>known</code>; <code>totalUsd</code>, the priced balances together, to two places; <code>activity</code>, up to 25 recent operations that moved money or added a coin, newest first, each with a <code>kind</code> (<code>convert</code>, <code>pay</code>, <code>receive</code>, <code>send</code>, <code>rate_lock</code>, <code>trustline</code>, <code>funded</code> or <code>contract</code>), what was <code>sent</code> and <code>received</code>, what the other side was <code>delivered</code> when the account paid in another currency, the <code>counterparty</code>, the <code>venue</code> of a conversion (<code>stellar_dex</code> or <code>fx_pool</code>), the transaction <code>hash</code> and whether it was <code>successful</code>; and the account's <code>explorer</code> link. Rates are cached for a minute. 1,200 per client per hour.</p>
+      </section>
+
       <section id="ref-errors" class="ref">
         <h2>Error codes</h2>
         <table class="ruled params">
@@ -796,7 +803,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
           <li>An owner key lives in one browser unless backed up; recovery is not built yet.</li>
           <li>A workspace has one member. Inviting teammates is not built yet.</li>
         </ul>
-        <p>What's coming is on the <a href="/#roadmap">roadmap</a>.</p>
+        <p>What's coming is on the <a href="/#next-title">home page</a> and, with how each piece will be built, in the <a href="https://github.com/kunal-drall/pappus#roadmap-and-how-each-part-gets-built">README</a>.</p>
       </section>
     </main>
   </div>

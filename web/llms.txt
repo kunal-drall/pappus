@@ -1,6 +1,6 @@
 # Pappus
 
-> One HTTP API for stablecoin payments on Stellar. Every conversion is priced against Reflector oracle prices and carries a floor (`destMin`) that the Stellar network enforces, so a thin or manipulated market makes the payment fail instead of filling at a bad price. Pappus also runs smart accounts with a post-quantum (ML-DSA-44) owner key and capped Ed25519 agent keys, and brings USDC in from other chains with Circle CCTP V2.
+> Foreign exchange for stablecoin money on Stellar: an app (hold, convert, pay in the recipient's currency, lock a rate), an HTTP API with SDKs and MCP tools, and open Soroban contracts (FX Pools, FX Router, FX Guard, FX Hedge, Pappus Account). Every conversion is priced against Reflector oracle prices and carries a floor (`destMin`) that the Stellar network enforces, so a thin or manipulated market makes the payment fail instead of filling at a bad price. Pappus also runs smart accounts with a post-quantum (ML-DSA-44) owner key and capped Ed25519 agent keys, and brings USDC in from other chains with Circle CCTP V2.
 
 Base URL: https://pappus.dev/v1. Authenticate with `Authorization: Bearer sk_test_…` (or `sk_live_…`) from the console at https://pappus.dev/dashboard. A key is optional on public endpoints and required for GET /v1/payments and /v1/events; a test key uses testnet and a live key mainnet when a request names no network. Mainnet: quotes, corridors and payment building. Testnet: everything, including accounts, deposits and the simulator.
 
@@ -16,7 +16,7 @@ Rules an integration must follow:
 
 ## Docs
 
-- [Guides and reference](https://pappus.dev/docs): quotes, payments, accounts, deposits, simulator, swaps, rate locks, error codes
+- [Guides and reference](https://pappus.dev/docs): quotes, payments, accounts, deposits, simulator, swaps, rate locks, wallets, error codes
 - [How the guard sets a floor](https://pappus.dev/docs#guard): market reference bounded by the official rate, hourly medians, jump and spread limits
 - [API keys and modes](https://pappus.dev/docs#auth): secret keys for servers, publishable keys for web pages, test and live
 - [Receive webhooks](https://pappus.dev/docs#webhooks): event types, signatures and retries
@@ -49,5 +49,6 @@ Rules an integration must follow:
 - [Payment links](https://pappus.dev/docs#guide-links): `POST /v1/payment_links` (secret key) with label, amount, currency, destination -> a hosted checkout at `url` (/pay/{id}); the price is each payment's floor; payments send payment.succeeded with paymentLink set. The checkout signs with Varial (formerly Freighter), MetaMask on mainnet (SEP-43 via @metamask/connect-stellar), or any wallet by pasting a signed XDR
 - [Cash out to a bank](https://pappus.dev/docs#cashouts): `POST /v1/cashouts/challenge` -> wallet signs -> `POST /v1/cashouts` returns the anchor's page (SEP-24) -> on `awaiting_payment`, `POST /v1/cashouts/{id}/transaction` builds the payment with the anchor's memo. Webhooks: cashout.awaiting_payment, cashout.completed, cashout.failed
 - [Rate locks](https://pappus.dev/docs#guide-hedge): testnet cash-settled FX forwards for small businesses (ARS, BRL, MXN, EUR; 10m to 90d). `POST /v1/hedges/quote` `{"currency":"ARS","side":"buy_usd","amount":"1000","tenor":"30d","capPercent":"20"}` -> locked rate, margin, payout scenarios; `POST /v1/hedges` with `account` -> unsigned XDR; `GET /v1/hedges?account=`; `POST /v1/hedges/{id}/settle` after maturity. App at https://pappus.dev/app
-- [Swaps](https://pappus.dev/docs#guide-swap): testnet FX Pools (USDC against ARS, BRL, MXN) at Reflector's rate less a spread, any two currencies through the FX Router, and the Stellar order book when it pays more, never below the pools' price. `POST /v1/swaps/quote` `{"sell":"BRL","buy":"ARS","amount":"100"}` -> `venue`, `buy.amount`, `compared`; `POST /v1/swaps` with `account` (and `to` to pay someone in their currency) -> unsigned XDR. App at https://pappus.dev/app#swap
+- [Swaps](https://pappus.dev/docs#guide-swap): testnet FX Pools (USDC against ARS, BRL, MXN) at Reflector's rate less a spread, any two currencies through the FX Router, and the Stellar order book when it pays more, never below the pools' price. `POST /v1/swaps/quote` `{"sell":"BRL","buy":"ARS","amount":"100"}` -> `venue`, `buy.amount`, `compared`; `POST /v1/swaps` with `account` (and `to` to pay someone in their currency) -> unsigned XDR. Buy an exact amount, as for an invoice, with `buyAmount` instead of `amount`. App at https://pappus.dev/app#convert (and #pay)
+- [Wallets](https://pappus.dev/docs#ref-wallets): `GET /v1/wallets/{G...}?network=testnet` -> balances valued in dollars at the oracle's rate, `totalUsd`, and recent activity in plain terms (convert, pay, receive, rate_lock)
 - [Account contract](https://pappus.dev/docs#account): ML-DSA-44 owner, agent keys limited per token and period

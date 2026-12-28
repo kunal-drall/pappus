@@ -3,333 +3,218 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pappus: stablecoin payments that refuse a bad price</title>
-  <meta name="description" content="One API to convert, send and hold stablecoins on Stellar. Every payment carries a minimum the network enforces; agent keys can't spend past their limit.">
+  <title>Pappus: foreign exchange for stablecoin money</title>
+  <meta name="description" content="Hold dollars, convert to local currencies at the oracle's rate, pay suppliers exactly what they invoice in their currency, and lock next month's rate. An app, an API and open contracts on Stellar.">
   <meta name="theme-color" content="#0d1116">
   <link rel="canonical" href="https://pappus.dev/">
   <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
   <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/pappus.css">
-  <link rel="stylesheet" href="/assets/landing.css">
+  <link rel="stylesheet" href="/assets/home.css">
 </head>
-<body>
+<body class="home">
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="topbar night">
+  <header class="topbar night" id="topbar">
     <div class="page">
       <a class="wordmark" href="/" aria-label="Pappus home">
         <svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>
         pappus
       </a>
       <nav class="topnav" aria-label="Main">
-        <a class="hide-sm" href="#guard">How it works</a>
-        <a class="hide-sm" href="#corridors">Corridors</a>
-        <a class="hide-sm" href="#accounts">Accounts</a>
-        <a class="hide-sm" href="/app">FX desk</a>
-        <a class="hide-sm" href="/widget">Widget</a>
+        <a class="hide-sm" href="#app">App</a>
+        <a class="hide-sm" href="#api">Developers</a>
+        <a class="hide-sm" href="#protocol">Protocol</a>
         <a class="hide-sm" href="/docs">Docs</a>
-        <a class="btn small accent" href="/dashboard">Console</a>
+        <a class="btn small accent" href="/app">Open the app</a>
       </nav>
     </div>
   </header>
 
   <main id="main">
     <section class="hero night" aria-labelledby="hero-title">
-      <div class="drift" id="drift" aria-hidden="true"></div>
       <div class="page hero-grid">
         <div class="hero-copy">
-          <p class="live-pill"><span class="pulse" aria-hidden="true"></span>Guarded quotes live on Stellar mainnet</p>
-          <h1 id="hero-title">Stablecoin payments that refuse a bad&nbsp;price</h1>
-          <p class="lead">One API to convert, send and hold stablecoins on Stellar. Every payment carries a minimum the network itself enforces, so a broken market fails the payment instead of draining it.</p>
+          <h1 id="hero-title">Foreign exchange for stablecoin money</h1>
+          <p class="lead">Hold dollars. Convert to pesos and reais at the oracle's rate, pay suppliers exactly what they invoice in their own currency, and lock next month's rate today. One account on Stellar, with every price checked on-chain.</p>
           <div class="actions">
-            <a class="btn accent" href="/dashboard#simulator">Open the simulator</a>
-            <a class="btn quiet" href="/docs">Read the docs</a>
+            <a class="btn accent" href="/app">Open the app</a>
+            <a class="btn quiet" href="/docs">Build with the API</a>
           </div>
         </div>
 
-        <form class="send" id="send" aria-labelledby="send-title" novalidate>
-          <h2 class="sr-only" id="send-title">Live guarded quote</h2>
-          <div class="send-to" role="group" aria-label="Receive currency" id="send-to">
-            <button type="button" data-to="EURC" aria-pressed="true">Euro</button>
-            <button type="button" data-to="ARS" aria-pressed="false">Argentina</button>
-            <button type="button" data-to="PEN" aria-pressed="false">Peru</button>
-            <button type="button" data-to="NGNC" aria-pressed="false">Nigeria</button>
+        <figure class="frame" aria-labelledby="frame-caption">
+          <div class="frame-bar" aria-hidden="true"><span></span><span></span><span></span><p>app.pappus.dev</p></div>
+          <div class="frame-body">
+            <p class="frame-title">Pay</p>
+            <dl class="invoice">
+              <div class="row to"><dt>Paying</dt><dd><span class="who">Supplier in Buenos Aires</span><span class="addr">GCZP…TROE</span></dd></div>
+              <div class="row big"><dt>They receive</dt><dd><span id="hero-receive">2,500,000.00</span> <span class="ccy" id="hero-ccy">ARS</span></dd></div>
+              <div class="row big"><dt>You pay</dt><dd><span id="hero-pay">…</span> <span class="ccy">USDC</span></dd></div>
+            </dl>
+            <ul class="terms">
+              <li><span>Oracle rate</span><b id="hero-rate">…</b></li>
+              <li><span>Spread</span><b id="hero-spread">0.3%</b></li>
+              <li><span>Arrives</span><b>In about 5 seconds</b></li>
+            </ul>
+            <p class="frame-button" aria-hidden="true">Pay exactly <span id="hero-button">2,500,000.00 ARS</span></p>
+            <p class="frame-note">All of it arrives, or nothing moves.</p>
           </div>
-          <div class="send-row">
-            <label for="send-amount">You send</label>
-            <div class="send-amount">
-              <input id="send-amount" size="1" inputmode="decimal" value="1,000" autocomplete="off" spellcheck="false">
-              <span class="coin"><span class="coin-dot usdc" aria-hidden="true"></span>USDC</span>
-            </div>
-          </div>
-          <div class="send-row receive">
-            <span class="send-label" id="send-min-label">They receive at least</span>
-            <div class="send-amount">
-              <output id="send-min" aria-labelledby="send-min-label">&nbsp;</output>
-              <span class="coin"><span class="coin-dot" id="send-coin-dot" aria-hidden="true"></span><span id="send-coin">EURC</span></span>
-            </div>
-          </div>
-          <dl class="send-facts">
-            <div><dt>Best route now</dt><dd id="send-best">…</dd></div>
-            <div><dt>Reference rate</dt><dd id="send-ref">…</dd></div>
-            <div><dt>Guard floor</dt><dd id="send-floor-rule">Reference less 0.5%</dd></div>
-          </dl>
-          <p class="send-verdict" id="send-verdict" aria-live="polite">Asking Stellar mainnet…</p>
-        </form>
-      </div>
-      <div class="built page" aria-label="Built on">
-        <span class="label">Built on</span>
-        <ul>
-          <li>Stellar</li>
-          <li>Soroban</li>
-          <li>Reflector oracles</li>
-          <li>Circle CCTP V2</li>
-          <li>ML-DSA-44 (FIPS 204)</li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="band floor-section" aria-labelledby="floor-title">
-      <div class="page">
-        <div class="section-head">
-          <span class="status settles">Live on mainnet</span>
-          <h2 id="floor-title">Above the floor it settles. Below&nbsp;it, nothing&nbsp;moves.</h2>
-          <p class="lead-sm" id="floor-caption">Each seed is a quote the Stellar exchange is offering right now, placed by how far it clears its guard floor. A quote under the floor never becomes a payment.</p>
-        </div>
-        <figure class="panel floor">
-          <figcaption class="floor-status" id="floor-status">Measuring live quotes…</figcaption>
-          <div class="floor-band" id="floor-band" aria-hidden="true"></div>
-          <ol class="floor-list" id="floor-list"></ol>
+          <figcaption id="frame-caption" class="frame-caption">Priced live from Reflector's FX oracle, as the app prices it. <span id="hero-when"></span></figcaption>
         </figure>
       </div>
-    </section>
 
-    <section class="band" id="guard" aria-labelledby="guard-title">
-      <div class="page split">
-        <div>
-          <h2 id="guard-title">Every payment carries its own floor</h2>
-          <p class="lead-sm">The guard prices each conversion at what the coins actually trade at, from Reflector oracles on Stellar, and holds that price to a band around the official exchange rate. If the market strays from the band, jumps or goes stale, it refuses to answer.</p>
-          <ol class="steps">
-            <li><h3>Quote</h3><p>Ask for a conversion. Pappus finds routes on the Stellar exchange and scores each against the reference.</p></li>
-            <li><h3>Set the floor</h3><p>The reference less your tolerance becomes <code>destMin</code> on the payment. With the contract deployed, the reference is computed on-chain.</p></li>
-            <li><h3>Settle or refuse</h3><p>The network checks the floor itself. A thin or manipulated market fails the payment, and nothing is exchanged.</p></li>
-          </ol>
-        </div>
-        <div class="code-stack">
-          <div class="window">
-            <p class="window-bar"><b>POST /v1/quotes</b><span class="label">mainnet</span></p>
-<pre class="code" aria-label="Example request"><span class="c"># a guarded quote, live on mainnet</span>
-curl -X POST https://pappus.dev/v1/quotes \
-  -d '{"network":"mainnet","from":"USDC",
-       "to":"EURC","amount":"1000"}'</pre>
-<pre class="code response" id="quote-sample" aria-label="Example response"><span class="c">// loading a live response…</span></pre>
-          </div>
-          <p class="fine" id="refusal-proof"></p>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" id="corridors" aria-labelledby="corridors-title">
-      <div class="page">
-        <div class="section-head">
-          <h2 id="corridors-title">Where it pays out today</h2>
-          <p class="lead-sm">People in Argentina, Peru and Nigeria already hold local-currency coins on Stellar, and licensed anchors pay them out to banks. What's missing is safe conversion. Pappus measures, live, how much converts above the floor and what each anchor charges.</p>
-        </div>
-        <div class="panel table-panel">
-          <div class="table-scroll">
-            <table class="ruled corridors">
-              <thead>
-                <tr>
-                  <th scope="col">Corridor</th>
-                  <th scope="col" class="num">Official rate, per USD</th>
-                  <th scope="col" class="num">Converts safely now</th>
-                  <th scope="col">Cash-out</th>
-                  <th scope="col">Anchor fee</th>
-                </tr>
-              </thead>
-              <tbody id="corridor-rows">
-                <tr><td colspan="5" class="muted">Checking oracles, liquidity and anchors on mainnet…</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="fine" id="corridor-note">Official rate: Reflector FX oracle. Converts safely: the largest USDC amount the Stellar exchange converts at or above the guard floor, at the pair's default tolerance (2% for ARS, 0.5% otherwise). Fees and limits: each anchor's published SEP-24 terms.</p>
-        </div>
-        <div class="sim-cta">
-          <div>
-            <h3>Try these corridors in the simulator</h3>
-            <p>Test coins on Stellar testnet, real exchange rates. Switch a market from healthy to manipulated and watch payments settle or be refused on-chain.</p>
-          </div>
-          <a class="btn" href="/dashboard#simulator">Open the simulator</a>
-        </div>
-      </div>
-    </section>
-
-    <section class="band night accounts" id="accounts" aria-labelledby="accounts-title">
-      <div class="page split">
-        <div>
-          <span class="status testnet">Testnet</span>
-          <h2 id="accounts-title">Keys for people, limits for agents</h2>
-          <p class="lead-sm">A Pappus Account is a smart account on Stellar. Its owner key is post-quantum (ML-DSA-44, checked on-chain since Protocol 30) and is created on your device. We never see it.</p>
-          <p class="lead-sm">The owner hands out agent keys that can move only named tokens, up to a limit per period and per payment, to the payees they allow, until they expire. An agent can ask for a key with a link the owner approves. If an agent is prompt-injected or its server is breached, the most it can lose is what's left of its limit, and one call switches every agent off.</p>
-          <div class="actions"><a class="btn" href="/dashboard#accounts">Create an account on testnet</a></div>
-        </div>
-        <div class="feed">
-          <p class="feed-title"><span>The recorded run</span><span class="label">Stellar testnet</span></p>
-          <ol class="ledger" id="transcript"><li class="muted">Loading the recorded run…</li></ol>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" id="crosschain" aria-labelledby="cctp-title">
-      <div class="page split">
-        <div>
-          <span class="status testnet">Testnet</span>
-          <h2 id="cctp-title">USDC in from other chains</h2>
-          <p class="lead-sm">Circle's CCTP V2 burns USDC on Ethereum, Base or Arc and mints it on Stellar. Pappus builds both wallet calls and finishes the mint, straight into a Pappus Account if you like, so a payroll run on Base can land in an agent's wallet on Stellar.</p>
-<pre class="code" aria-label="Deposit request"><span class="c"># two wallet calls: approve, then burn with a Stellar hook</span>
-curl -X POST https://pappus.dev/v1/deposits/cctp \
-  -d '{"sourceChain":"base-sepolia","amount":"25",
-       "recipient":"C…your account"}'</pre>
-        </div>
-        <div class="panel route-panel">
-          <svg class="route" id="route" viewBox="0 0 520 400" role="img" aria-label="USDC is burned on Ethereum, Base or Arc, attested by Circle, and minted on Stellar into a Pappus Account"></svg>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" id="swaps" aria-labelledby="swaps-title">
-      <div class="page split">
-        <div>
-          <span class="status testnet">Testnet</span>
-          <h2 id="swaps-title">Swap at the oracle's rate, or better</h2>
-          <p class="lead-sm">On a thin corridor a large order walks the book and pays for it. The FX Pool contracts swap USDC and local coins at Reflector's rate plus a fixed 0.3% spread, whatever the size. Pappus asks the Stellar order book too, and fills there when it pays more, never below the pools' price. The FX Router swaps one local currency straight into another, and pays anyone in theirs: your reais in, a supplier's pesos out, in one transaction. Each pool stops on a stale or jumping price, caps net dollars in and out every five minutes and every day, and widens the spread at the weekend instead of closing.</p>
-          <p><a class="btn accent" href="/app#swap">Open swaps</a></p>
-        </div>
-<pre class="code" aria-label="Swap quotes"><span class="c"># the oracle's rate, the spread, and what 25 USDC buys</span>
-curl -X POST https://pappus.dev/v1/swaps/quote \
-  -d '{"sell":"USDC","buy":"ARS","amount":"25"}'
-
-<span class="c"># reais straight into pesos: two pools, one transaction</span>
-curl -X POST https://pappus.dev/v1/swaps/quote \
-  -d '{"sell":"BRL","buy":"ARS","amount":"100"}'
-
-<span class="c"># pay a supplier in pesos from your reais</span>
-curl -X POST https://pappus.dev/v1/swaps \
-  -d '{"sell":"BRL","buy":"ARS","amount":"100",
-       "account":"G…","to":"G…supplier"}'</pre>
-      </div>
-    </section>
-
-    <section class="band" id="rate-locks" aria-labelledby="locks-title">
-      <div class="page split">
-        <div>
-          <span class="status testnet">Testnet</span>
-          <h2 id="locks-title">Lock the rate before the invoice is due</h2>
-          <p class="lead-sm">An importer in Buenos Aires pays a supplier in dollars next month. A rate lock fixes today's peso rate now. On the day, the FX Hedge contract reads Reflector's rate and settles the difference in USDC, capped at the margin both ways. For ARS, BRL, MXN and EUR, from 10 minutes to 90 days.</p>
-          <p><a class="btn accent" href="/app#lock">Open rate locks</a></p>
-        </div>
-<pre class="code" aria-label="Rate lock quote"><span class="c"># the locked rate, the margin, and what it pays if the peso moves</span>
-curl -X POST https://pappus.dev/v1/hedges/quote \
-  -d '{"currency":"ARS","side":"buy_usd","amount":"1000",
-       "tenor":"30d","capPercent":"20"}'</pre>
-      </div>
-    </section>
-
-    <section class="band" id="different" aria-labelledby="different-title">
-      <div class="page">
-        <div class="section-head">
-          <h2 id="different-title">One oracle under every FX action</h2>
-          <p class="lead-sm">Pools are one part. The same Reflector rate sets the floor on a payment, prices a swap, holds the order book to it and settles a rate lock, so a business sees one number everywhere and nothing fills below it.</p>
-        </div>
-        <ul class="pillars">
-          <li><h3>Payments that refuse a bad price</h3><p>The floor is the path payment's minimum, so the network itself rejects a payment below it. Live on mainnet.</p></li>
-          <li><h3>The better of two venues</h3><p>A swap fills on the Stellar order book when it pays more than the pools, or when they can't fill, and never below the pools' price.</p></li>
-          <li><h3>Pay in their currency</h3><p>One signature turns your reais or dollars into a supplier's pesos. Neither of you holds the dollars in between.</p></li>
-          <li><h3>Rate locks</h3><p>Fix today's rate for a payment up to 90 days out. The oracle's fixing settles it, and the margin caps what either side can lose.</p></li>
-          <li><h3>Accounts for AI agents</h3><p>Post-quantum smart accounts whose agent keys spend within on-chain limits, and MCP tools that quote and build each of these payments.</p></li>
-          <li><h3>No coin, no token</h3><p>Pappus issues neither. A mainnet pool holds coins licensed anchors already issue and redeem, and cash-out reaches a bank through the same anchor.</p></li>
+      <div class="runs page" aria-label="Runs on">
+        <p>Runs on</p>
+        <ul>
+          <li>Stellar</li>
+          <li>Circle USDC and CCTP</li>
+          <li>Reflector oracles</li>
+          <li>Anclap</li>
+          <li>Link</li>
         </ul>
       </div>
     </section>
 
-    <section class="band" id="proof" aria-labelledby="proof-title">
-      <div class="page">
-        <div class="section-head">
-          <h2 id="proof-title">Check it on Stellar</h2>
-          <p class="lead-sm">Contracts and transactions from the current release. Every line opens in Stellar Expert.</p>
+    <section class="section rate" aria-labelledby="rate-title">
+      <div class="page rate-grid">
+        <div class="rate-copy">
+          <h2 id="rate-title">One rate under every move</h2>
+          <p>Pappus doesn't quote its own prices. Every conversion, payment and rate lock is priced from the same oracle rate, and the contracts on Stellar hold each one to it.</p>
+          <div class="pick" role="group" aria-label="Currency" id="rate-pick">
+            <button type="button" aria-pressed="true" data-ccy="ARS">ARS</button>
+            <button type="button" aria-pressed="false" data-ccy="BRL">BRL</button>
+            <button type="button" aria-pressed="false" data-ccy="MXN">MXN</button>
+          </div>
         </div>
-        <div class="panel">
-          <table class="register">
-            <tbody id="proof-rows"><tr><td class="muted">Loading…</td></tr></tbody>
-          </table>
+        <div class="rate-board">
+          <p class="rate-head"><span class="rate-figure" id="rate-figure">…</span><span class="rate-unit" id="rate-unit">pesos per US dollar</span></p>
+          <p class="rate-source" id="rate-source">Reflector FX oracle on Stellar</p>
+          <dl class="uses">
+            <div>
+              <dt>Convert</dt>
+              <dd><b id="use-convert">…</b><span>The pools swap at the oracle's rate less a fixed spread. The order book fills instead only when it pays more.</span></dd>
+            </div>
+            <div>
+              <dt>Pay</dt>
+              <dd><b id="use-pay">…</b><span>Each payment carries that minimum. Stellar refuses a fill below it, so a thin or manipulated market can't short the person paid.</span></dd>
+            </div>
+            <div>
+              <dt>Lock</dt>
+              <dd><b id="use-lock">Settles at the fixing</b><span>A rate lock pays the difference between its rate and the oracle's rate on the day, from the margin held in the contract.</span></dd>
+            </div>
+          </dl>
         </div>
       </div>
     </section>
 
-    <section class="band" id="roadmap" aria-labelledby="roadmap-title">
+    <section class="section ways" aria-labelledby="ways-title">
       <div class="page">
-        <div class="section-head">
-          <h2 id="roadmap-title">What's live, and what's next</h2>
+        <h2 id="ways-title" class="ways-title">One network, three ways in</h2>
+
+        <article class="way" id="app" aria-labelledby="app-title">
+          <div class="way-copy">
+            <h3 id="app-title">The app</h3>
+            <p class="for">For finance teams paying and getting paid across borders</p>
+            <p>Hold dollars and local currencies in one account and see them valued at the oracle's rate. Convert, pay a supplier exactly what they invoiced in their currency, and lock the rate on a payment that's due next month. Your wallet keeps the keys and signs every move.</p>
+            <a class="go" href="/app">Open the app</a>
+          </div>
+          <figure class="way-show mini" aria-label="The app's home screen for the testnet demo account">
+            <div class="mini-top"><span>Total balance</span><b id="mini-total">…</b></div>
+            <ul class="mini-list" id="mini-balances"></ul>
+            <p class="mini-label">Recent activity</p>
+            <ul class="mini-list feed-mini" id="mini-feed"><li class="muted">Reading Stellar testnet…</li></ul>
+            <figcaption>The demo account, read live from Stellar testnet.</figcaption>
+          </figure>
+        </article>
+
+        <article class="way" id="api" aria-labelledby="api-title">
+          <div class="way-copy">
+            <h3 id="api-title">The API</h3>
+            <p class="for">For platforms, wallets and AI agents that move money for their users</p>
+            <p>Quote, build and track conversions and cross-currency payments over REST, the JavaScript and Python SDKs, or MCP tools an agent can call. Pappus builds the transaction with its minimum set; your user's wallet signs it.</p>
+            <a class="go" href="/docs">Read the docs</a>
+          </div>
+          <figure class="way-show code-show" aria-label="Paying an invoice in pesos with the JavaScript SDK">
+<pre class="code"><span class="k">const</span> quote = <span class="k">await</span> pappus.swaps.quote({
+  sell: <span class="s">'USDC'</span>, buy: <span class="s">'ARS'</span>,
+  buyAmount: <span class="s">'2500000'</span>,  <span class="c">// the invoice, exactly</span>
+});
+
+<span class="k">const</span> tx = <span class="k">await</span> pappus.swaps.create({
+  ...quote.asked, account, to: supplier,
+});
+<span class="c">// tx.xdr: the payer's wallet signs it.
+// Stellar refuses it if it would cost
+// more than </span><span class="s">tx.maxSent</span><span class="c">.</span></pre>
+          </figure>
+        </article>
+
+        <article class="way" id="protocol" aria-labelledby="protocol-title">
+          <div class="way-copy">
+            <h3 id="protocol-title">The protocol</h3>
+            <p class="for">For anyone building FX on Stellar</p>
+            <p>The pools, the router, the guard, the rate locks and the smart account are Soroban contracts with public interfaces. Anyone can call them; the Pappus app and API are two of their clients.</p>
+            <a class="go" href="https://github.com/kunal-drall/pappus/tree/main/contracts" rel="noopener">Read the contracts</a>
+          </div>
+          <figure class="way-show contracts" aria-label="Pappus contracts on Stellar testnet">
+            <ul id="contracts">
+              <li><b>FX Pools</b><span>Swap USDC and a local currency at the oracle's rate, with spreads, trading limits and circuit breakers.</span></li>
+              <li><b>FX Router</b><span>Runs one or two pools in one transaction, and pays the result to any account.</span></li>
+              <li><b>FX Guard</b><span>Turns the oracle's rate into the minimum a payment must deliver.</span></li>
+              <li><b>FX Hedge</b><span>Rate locks: margin in, settlement at the oracle's fixing, paid to the owner only.</span></li>
+              <li><b>Pappus Account</b><span>A smart account with post-quantum owner keys and agent keys that can't spend past their limits.</span></li>
+            </ul>
+          </figure>
+        </article>
+      </div>
+    </section>
+
+    <section class="section market" aria-labelledby="market-title">
+      <div class="page market-grid">
+        <div class="market-copy">
+          <h2 id="market-title">Where it starts</h2>
+          <p>Small businesses pay each other across borders every day, at a markup they can't see. In Latin America, stablecoins already carry much of that money. What's still missing is the exchange rate: local-currency stablecoins are a sliver of supply, so the conversion happens off-chain, at whatever price the counter sets.</p>
+          <p>Pappus starts with the corridors Stellar's anchors already pay out in: Argentina and Peru through Anclap, Nigeria through Link. Brazil and Mexico run on testnet pools until a licensed partner supplies each currency.</p>
         </div>
-        <ol class="timeline">
-          <li class="now">
-            <h3>Now <span class="when">December 2026</span></h3>
-            <ul>
-              <li><span class="status settles">Live</span> Guarded quotes from Reflector oracles, on mainnet</li>
-              <li><span class="status settles">Live</span> Corridor monitor for Argentina, Peru and Nigeria</li>
-              <li><span class="status testnet">Testnet</span> FX Guard contract, with payments the network refuses below the floor</li>
-              <li><span class="status testnet">Testnet</span> FX Pools for the Argentine peso, Brazilian real and Mexican peso, with circuit breakers and trading limits</li>
-              <li><span class="status testnet">Testnet</span> Best execution: the Stellar order book fills when it beats the pools, never below their price</li>
-              <li><span class="status testnet">Testnet</span> FX Router: any currency for another, paid to you or to a supplier, in one transaction</li>
-              <li><span class="status testnet">Testnet</span> Rate locks for small businesses: cash-settled FX forwards against Reflector, with the margin as the most either side can lose</li>
-              <li><span class="status testnet">Testnet</span> Post-quantum accounts with agent keys: limits per period and per payment, payee lists, approval links and a kill switch</li>
-              <li><span class="status testnet">Testnet</span> CCTP V2 deposits from Ethereum, Base and Arc</li>
-              <li><span class="status settles">Live</span> Payment links with a hosted checkout: a price in one stablecoin, paid from any coin, never settled below it</li>
-              <li><span class="status testnet">Testnet</span> Cash-out to a bank through Stellar anchors (SEP-10 and SEP-24)</li>
-              <li><span class="status testnet">Testnet</span> Simulator for all three corridors, with healthy, thin and manipulated markets</li>
-              <li><span class="status settles">Live</span> Developer console, signed webhooks, JavaScript and Python SDKs, a checkout web component, an MCP server and an OpenAPI spec</li>
-            </ul>
-          </li>
-          <li>
-            <h3>Q1 2027</h3>
-            <ul>
-              <li><span class="status next">Next</span> <span class="what">Mainnet after an external audit</span><span class="how">Guard, pool, router, hedge and account contracts. Each one's maths is already mirrored in TypeScript and tested against the contract's own vectors.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Mainnet pools stocked by licensed anchors</span><span class="how">Anclap and Link hold both sides of their currency's pool and keep the spread. When a side runs low they mint or redeem through their own rails, so Pappus never issues a coin.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Payments that fall back to the pools</span><span class="how">When the guard refuses a thin order book, the quote prices the same payment through the pools and pays the recipient through the router instead of failing.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Mainnet cash-outs with Anclap and Link</span><span class="how">The SEP-10 and SEP-24 flow already runs end to end against Stellar's test anchor; SEP-6 follows for anchors without a web page.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Rate locks with real money</span><span class="how">A forward is a regulated derivative, so it's offered through a licensed partner that holds the pool.</span></li>
-            </ul>
-          </li>
-          <li>
-            <h3>Q2 2027</h3>
-            <ul>
-              <li><span class="status next">Next</span> <span class="what">Exact-out invoices</span><span class="how">An inverse quote in the pool gives the amount in for an exact amount out; on the order book, a strict-receive path payment capped at the pools' cost.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Deliverable rate locks</span><span class="how">At maturity the hedge contract swaps the business's dollars through the router at the locked rate, paying any gap from the margin, instead of settling the difference in USDC.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Agents that pay in any currency, within limits</span><span class="how">An agent key may call the router's swap, counted against its spending limit and paying only its listed payees. The relayer's allowlist widens only with tests.</span></li>
-              <li><span class="status next">Next</span> <span class="what">A rebalancing keeper for the pools</span><span class="how">Past a band, it sells a pool's heavy side through a guarded path payment, never below the oracle's floor, or redeems it through the anchor.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Soroban exchanges as a third venue</span><span class="how">A transaction makes one contract call and no classic operations beside it, so the router will call Soroswap and Aquarius pairs as legs, under the same floor.</span></li>
-              <li><span class="status next">Next</span> <span class="what">More corridors: Peru, Colombia, Nigeria, Kenya</span><span class="how">One pool per currency once Reflector publishes its rate. The router takes pools as arguments, so it joins any two without a change.</span></li>
-            </ul>
-          </li>
-          <li>
-            <h3>Later</h3>
-            <ul>
-              <li><span class="status next">Next</span> <span class="what">Open liquidity</span><span class="how">Deposits in the pool's ratio for shares valued at its reserves at the oracle's rate, with the spread accruing to them; once the anchor model has priced the inventory risk.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Account recovery and team workspaces</span><span class="how">A guardian key that can rotate a lost owner key after a delay, passkey-protected owner keys, and roles for teammates.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Post-quantum signers for regular Stellar accounts</span><span class="how">Once the network accepts ML-DSA signatures outside contracts.</span></li>
-              <li><span class="status next">Next</span> <span class="what">Guarded routes across chains</span><span class="how">CCTP brings USDC in today; the same floor would hold a conversion on the way out.</span></li>
-            </ul>
-          </li>
-        </ol>
+        <ul class="figures">
+          <li><b>$14.4tn</b><span>moved across borders between small and mid-sized businesses in 2025</span><a href="https://fxcintel.com/research/reports/how-big-is-the-b2b-cross-border-payments-market" rel="noopener">FXC Intelligence</a></li>
+          <li><b>6.36%</b><span>the average cost of sending $200 abroad, Q3 2025</span><a href="https://remittanceprices.worldbank.org/" rel="noopener">World Bank</a></li>
+          <li><b>32%</b><span>of Latin America's cross-border crypto value carried by stablecoins, mid-2025 to mid-2026</span><a href="https://www.chainalysis.com/blog/latin-america-crypto-adoption-2026/" rel="noopener">Chainalysis</a></li>
+          <li><b>0.9%</b><span>of stablecoin supply in currencies other than the dollar, December 2026</span><a href="https://defillama.com/stablecoins" rel="noopener">DefiLlama</a></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section proof" aria-labelledby="proof-title">
+      <div class="page">
+        <div class="proof-head">
+          <h2 id="proof-title">Running on Stellar today</h2>
+          <p>Every line is a transaction you can open. The contracts are not audited yet, so money moves on testnet; on mainnet Pappus quotes and builds payments that the payer's own wallet signs.</p>
+        </div>
+        <ul class="proof-list" id="proof-list"><li class="muted">Loading the record…</li></ul>
+      </div>
+    </section>
+
+    <section class="section next" aria-labelledby="next-title">
+      <div class="page next-grid">
+        <h2 id="next-title">What comes next</h2>
+        <dl class="next-list">
+          <div><dt>Mainnet corridors</dt><dd>Pesos, soles and naira paid out by Anclap and Link, with the pools funded by each anchor's own coin rather than a Pappus test asset.</dd></div>
+          <div><dt>Agents that convert</dt><dd>Agent keys that may swap through the router within the limits their owner set, paying only listed recipients.</dd></div>
+          <div><dt>Deliverable rate locks</dt><dd>Locks that deliver the currency on the day, offered through a licensed partner where a cash-settled forward counts as a derivative.</dd></div>
+          <div><dt>More chains</dt><dd>USDC arrives from any CCTP chain today. Next, the same guard on chains with FX feeds from Chainlink and Pyth, starting with Base.</dd></div>
+        </dl>
       </div>
     </section>
 
     <section class="closing night" aria-labelledby="closing-title">
-      <div class="page">
-        <h2 id="closing-title">Send money that knows its&nbsp;floor</h2>
+      <div class="page closing-grid">
+        <h2 id="closing-title">Try it with test money</h2>
+        <p>Fund a Stellar testnet wallet, add test USDC from Circle's faucet, and pay an invoice in pesos.</p>
         <div class="actions">
-          <a class="btn accent" href="/dashboard#simulator">Open the simulator</a>
-          <a class="btn quiet" href="/docs">Read the docs</a>
+          <a class="btn accent" href="/app">Open the app</a>
+          <a class="btn quiet" href="/dashboard">Get an API key</a>
         </div>
       </div>
     </section>
@@ -339,21 +224,20 @@ curl -X POST https://pappus.dev/v1/hedges/quote \
     <div class="page footer-grid">
       <a class="wordmark" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>pappus</a>
       <nav class="footnav" aria-label="Footer">
+        <a href="/app">App</a>
         <a href="/docs">Docs</a>
-        <a href="/widget">Widget</a>
         <a href="/dashboard">Console</a>
-        <a href="/dashboard#simulator">Simulator</a>
-        <a href="/app#swap">Swaps</a>
-        <a href="/app#lock">Rate locks</a>
+        <a href="/widget">Widget</a>
         <a href="/v1">API index</a>
         <a href="/status">Status</a>
         <a href="/security">Security</a>
         <a href="/privacy">Privacy</a>
+        <a href="https://github.com/kunal-drall/pappus" rel="noopener">GitHub</a>
       </nav>
-      <p class="fine footer-legal">Built on Stellar, Soroban, Reflector oracles and Circle CCTP V2. The contracts are not audited yet, so accounts run on testnet; on mainnet Pappus quotes and builds payments that the payer's own wallet signs. Pappus never holds funds and is not a money transmitter; cash-out is provided by independent anchors.</p>
+      <p class="fine footer-legal">Built on Stellar, Soroban, Reflector oracles and Circle CCTP V2. The contracts are not audited yet. Pappus never holds funds and is not a money transmitter; cash-out is provided by independent anchors, and rate locks with real money will be offered only through a licensed partner.</p>
     </div>
   </footer>
 
-  <script type="module" src="/assets/landing.js"></script>
+  <script type="module" src="/assets/home.js"></script>
 </body>
 </html>
