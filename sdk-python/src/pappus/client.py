@@ -28,12 +28,14 @@ from .resources import (
     Deposits,
     Faucet,
     Grants,
+    Hedges,
     Pairs,
     Payments,
     Proof,
     Pulse,
     Quotes,
     Simulations,
+    Status,
     Transactions,
 )
 from .types import Network, PappusList, PappusObject, PayResult, ResponseInfo, Signer
@@ -270,6 +272,8 @@ class Pappus:
     deposits: Deposits
     faucet: Faucet
     grants: Grants
+    hedges: Hedges
+    status: Status
     simulations: Simulations
     webhooks: Webhooks
 
@@ -325,6 +329,8 @@ class Pappus:
         self.cashouts = Cashouts(self)
         self.faucet = Faucet(self)
         self.grants = Grants(self)
+        self.hedges = Hedges(self)
+        self.status = Status(self)
         self.simulations = Simulations(self)
         self.webhooks = Webhooks()
 

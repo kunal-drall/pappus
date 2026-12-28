@@ -541,3 +541,37 @@ test('verifyWebhook accepts what the server signs, and nothing else', async () =
 test('the SDK lists the same event types the server emits', () => {
   assert.deepEqual([...WEBHOOK_EVENT_TYPES].sort(), Object.keys(EVENT_TYPES).filter((t) => t !== 'ping').sort());
 });
+
+test('rate locks and status: each method calls its route, with the client network as the default', async () => {
+  const { calls, client } = fake(() => json(200, { ok: true }));
+  const pappus = client();
+  const terms = { currency: 'ARS', side: 'buy_usd' as const, amount: '100', tenor: '30d', capPercent: '20' };
+  await pappus.hedges.markets();
+  await pappus.hedges.quote(terms);
+  await pappus.hedges.create({ ...terms, account: 'GACCOUNT', maxSlippagePercent: '0.5' });
+  await pappus.hedges.list({ account: 'GACCOUNT' });
+  await pappus.hedges.retrieve('hg_7');
+  await pappus.hedges.settle('hg_7', { account: 'GACCOUNT' });
+  await pappus.status.get();
+  const seen = calls.map((c) => `${c.method} ${pathOf(c)}${new URL(c.url).search}`);
+  assert.deepEqual(seen, [
+    'GET /v1/hedges/markets?network=testnet',
+    'POST /v1/hedges/quote',
+    'POST /v1/hedges',
+    'GET /v1/hedges?network=testnet&account=GACCOUNT',
+    'GET /v1/hedges/hg_7?network=testnet',
+    'POST /v1/hedges/hg_7/settle',
+    'GET /v1/status',
+  ]);
+  assert.deepEqual(bodyOf(calls[1]), { ...terms, network: 'testnet' });
+  assert.deepEqual(bodyOf(calls[2]), { ...terms, account: 'GACCOUNT', maxSlippagePercent: '0.5', network: 'testnet' });
+  assert.deepEqual(bodyOf(calls[5]), { account: 'GACCOUNT', network: 'testnet' });
+  assert.ok(calls.filter((c) => c.method === 'POST').every((c) => UUID.test(c.headers['idempotency-key'])), 'POSTs carry an Idempotency-Key');
+  await assert.rejects(pappus.hedges.retrieve(''), (e: unknown) => e instanceof PappusError && e.code === 'INVALID_ARGUMENT');
+});
+
+test('rate locks refuse mainnet with TESTNET_ONLY', async () => {
+  const pappus = new Pappus({ baseUrl: base });
+  const error = await rejection(pappus.hedges.markets({ network: 'mainnet' }));
+  assert.equal(error.code, 'TESTNET_ONLY');
+});

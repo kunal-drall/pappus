@@ -182,6 +182,13 @@ Every method also takes per-call options: `{ idempotencyKey, timeoutMs, maxRetri
 | `faucet.request({ account })` | `POST /v1/faucet` |
 | `grants.create({ account, agentKey, label, limits })` | `POST /v1/grants`: a link the owner opens to approve an agent key |
 | `grants.retrieve(id)` | `GET /v1/grants/:id`: pending, approved, changed, revoked or expired |
+| `hedges.markets()` | `GET /v1/hedges/markets`: rate-lock currencies, spot and forward rates, pool and limits (testnet) |
+| `hedges.quote({ currency, side, amount, tenor, capPercent })` | `POST /v1/hedges/quote`: the rate the contract would lock, the margin and scenarios |
+| `hedges.create({ ...terms, account, maxSlippagePercent })` | `POST /v1/hedges`: unsigned XDR opening the rate lock |
+| `hedges.list({ account })` | `GET /v1/hedges`: an account's rate locks, marked at today's rate |
+| `hedges.retrieve(id)` | `GET /v1/hedges/:id` |
+| `hedges.settle(id, { account })` | `POST /v1/hedges/:id/settle`: unsigned XDR settling a matured lock at the fixing |
+| `status.get()` | `GET /v1/status`: Pappus and the Stellar services it depends on |
 | `simulations.get()` | `GET /v1/simulations` |
 | `simulations.setMarket({ corridor, scenario })` | `POST /v1/simulations/market` |
 | `simulations.runRemittance({ corridor, amount })` | `POST /v1/simulations/remittance` |

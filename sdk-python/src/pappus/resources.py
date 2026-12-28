@@ -5,7 +5,8 @@ objects (an account action, grant limits, a call signature) are dicts sent as th
 are, with the API's camelCase keys. Results are dicts with the API's keys.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, cast
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Union, cast
 from urllib.parse import quote
 
 from .errors import PappusError
@@ -24,12 +25,14 @@ __all__ = [
     "Deposits",
     "Faucet",
     "Grants",
+    "Hedges",
     "Pairs",
     "Payments",
     "Proof",
     "Pulse",
     "Quotes",
     "Simulations",
+    "Status",
     "Transactions",
 ]
 
@@ -47,6 +50,17 @@ def _segment(value: object, name: str) -> str:
     if not isinstance(value, str) or not value:
         raise PappusError("INVALID_ARGUMENT", f"{name} must be a non-empty string")
     return quote(value, safe="!*'()")
+
+
+#: A percentage the API takes as a decimal string, such as "20" or "0.5".
+PercentLike = Union[str, int, Decimal]
+
+
+def _percent(value: PercentLike, name: str) -> str:
+    """A percentage as the API's decimal string. Floats are refused: 0.1 + 0.2 is not 0.3."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
+        raise PappusError("INVALID_ARGUMENT", f"{name} must be a string, int or Decimal, such as \"20\" or \"0.5\"")
+    return format(value, "f") if isinstance(value, Decimal) else str(value)
 
 
 class _Resource:
@@ -702,3 +716,141 @@ class Simulations(_Resource):
         """``POST /v1/simulations/remittance``: send a simulated remittance (USDC, at most 500)."""
         body = {"corridor": corridor, "amount": checked_amount(amount)}
         return self._post("/v1/simulations/remittance", body, idempotency_key, timeout, max_retries, headers)
+
+
+class Hedges(_Resource):
+    """Rate locks: cash-settled FX forwards against the US dollar, on testnet only.
+
+    A business that will pay (``side="buy_usd"``) or be paid (``"sell_usd"``) in US
+    dollars later locks a rate today. Both sides put up ``cap_percent`` of the amount
+    as margin, and settlement at the oracle's fixing moves at most that much either way.
+    ``create`` and ``settle`` return unsigned XDR for the business's wallet to sign
+    and submit with ``transactions.submit``. On mainnet these raise ``TESTNET_ONLY``.
+    """
+
+    def markets(
+        self,
+        *,
+        network: Optional[Network] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``GET /v1/hedges/markets``: currencies, spot and forward rates, pool liquidity and limits."""
+        return self._get("/v1/hedges/markets", {"network": self._network(network)}, timeout, max_retries, headers)
+
+    def _terms(
+        self, currency: str, side: str, amount: AmountLike, tenor: str, cap_percent: PercentLike, network: Optional[str]
+    ) -> Dict[str, Any]:
+        return {
+            "network": self._network(network),
+            "currency": currency,
+            "side": side,
+            "amount": checked_amount(amount),
+            "tenor": tenor,
+            "capPercent": _percent(cap_percent, "cap_percent"),
+        }
+
+    def quote(
+        self,
+        *,
+        currency: str,
+        side: str,
+        amount: AmountLike,
+        tenor: str,
+        cap_percent: PercentLike,
+        network: Optional[Network] = None,
+        idempotency_key: Optional[str] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``POST /v1/hedges/quote``: the rate the contract would lock, the margin and what settles if the rate moves.
+
+        ``amount`` is in US dollars; ``tenor`` is like ``"15m"``, ``"12h"`` or ``"30d"``.
+        """
+        body = self._terms(currency, side, amount, tenor, cap_percent, network)
+        return self._post("/v1/hedges/quote", body, idempotency_key, timeout, max_retries, headers)
+
+    def create(
+        self,
+        *,
+        account: str,
+        currency: str,
+        side: str,
+        amount: AmountLike,
+        tenor: str,
+        cap_percent: PercentLike,
+        max_slippage_percent: Optional[PercentLike] = None,
+        network: Optional[Network] = None,
+        idempotency_key: Optional[str] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``POST /v1/hedges``: unsigned XDR opening the rate lock, for ``account`` to sign.
+
+        ``max_slippage_percent`` (0 to 3, default 0.5) is how far the rate may move
+        between this call and the signature; the contract refuses a worse rate.
+        """
+        body = self._terms(currency, side, amount, tenor, cap_percent, network)
+        body["account"] = account
+        if max_slippage_percent is not None:
+            body["maxSlippagePercent"] = _percent(max_slippage_percent, "max_slippage_percent")
+        return self._post("/v1/hedges", body, idempotency_key, timeout, max_retries, headers)
+
+    def list(
+        self,
+        *,
+        account: str,
+        network: Optional[Network] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``GET /v1/hedges``: the account's rate locks, newest first, marked at today's rate."""
+        query = {"network": self._network(network), "account": account}
+        return self._get("/v1/hedges", query, timeout, max_retries, headers)
+
+    def retrieve(
+        self,
+        id: str,
+        *,
+        network: Optional[Network] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``GET /v1/hedges/:id``: one rate lock (``hg_…``): open, matured, settled or voided."""
+        return self._get(f"/v1/hedges/{_segment(id, 'id')}", {"network": self._network(network)}, timeout, max_retries, headers)
+
+    def settle(
+        self,
+        id: str,
+        *,
+        account: str,
+        network: Optional[Network] = None,
+        idempotency_key: Optional[str] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``POST /v1/hedges/:id/settle``: unsigned XDR settling a matured rate lock at the oracle's fixing.
+
+        Anyone may settle; ``account`` signs and pays the fee. Raises ``HEDGE_NOT_MATURED``
+        or ``HEDGE_CLOSED`` (409).
+        """
+        body = {"network": self._network(network), "account": account}
+        return self._post(f"/v1/hedges/{_segment(id, 'id')}/settle", body, idempotency_key, timeout, max_retries, headers)
+
+
+class Status(_Resource):
+    def get(
+        self,
+        *,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``GET /v1/status``: Pappus and the Stellar services it depends on, checked live."""
+        return self._get("/v1/status", None, timeout, max_retries, headers)

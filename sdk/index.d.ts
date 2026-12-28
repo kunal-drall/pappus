@@ -1316,6 +1316,141 @@ export interface FaucetResource {
   request(params: FaucetParams, options?: RequestOptions): Result<FaucetDrip>;
 }
 
+// ---------------------------------------------------------------------------
+// Rate locks (testnet only)
+// ---------------------------------------------------------------------------
+
+/** buy_usd: the business will pay in US dollars later. sell_usd: it will be paid in US dollars. */
+export type HedgeSide = 'buy_usd' | 'sell_usd';
+export type HedgeStatus = 'open' | 'matured' | 'settled' | 'voided';
+
+export interface HedgeMarket {
+  currency: string;
+  name: string;
+  /** Units of the currency per US dollar, from the oracle; null without a fresh price. */
+  spot: string | null;
+  spotAt: string | null;
+  carryPercent: string;
+  spreadPercent: string;
+  minAmount: string;
+  maxAmount: string;
+  forwards: Array<{ tenor: string; forward: string; buyUsd: string; sellUsd: string }>;
+}
+
+export interface HedgeMarkets {
+  network: 'testnet';
+  contract: string;
+  settlementAsset: { code: 'USDC'; contract: string };
+  oracle: { contract: string; name: string; resolutionSec: number };
+  pool: { available: string; reserved: string; collateral: string };
+  limits: { minTenor: string; maxTenor: string; minCapPercent: string; maxCapPercent: string; settleWithinHours: number };
+  markets: HedgeMarket[];
+}
+
+export interface HedgeQuoteParams extends NetworkParams {
+  currency: string;
+  side: HedgeSide;
+  /** US dollars, as a decimal string. */
+  amount: string;
+  /** "15m", "12h" or "30d". */
+  tenor: string;
+  /** Margin as a percent of the amount: the most either side can gain or lose. */
+  capPercent: string | number;
+}
+
+export interface HedgeQuote {
+  network: 'testnet';
+  contract: string;
+  currency: string;
+  currencyName: string;
+  side: HedgeSide;
+  amount: string;
+  tenor: string;
+  capPercent: string;
+  spot: string;
+  spotAt: string;
+  forward: string;
+  /** The rate the contract would lock, units of the currency per US dollar. */
+  rate: string;
+  margin: string;
+  maxPayout: string;
+  maturesAt: string;
+  settleBy: string;
+  scenarios: Array<{ rateMove: string; fixing: string; payout: string }>;
+}
+
+export interface HedgeCreateParams extends HedgeQuoteParams {
+  /** The business's Stellar account (G…), which signs and puts up the margin. */
+  account: string;
+  /** How far the rate may move between this call and the signature, 0 to 3. Default 0.5. */
+  maxSlippagePercent?: string | number;
+}
+
+export interface HedgeTransaction extends HedgeQuote {
+  account: string;
+  /** The worst rate the contract will accept when the transaction lands. */
+  limit: string;
+  xdr: string;
+  networkPassphrase: string;
+  submit: string;
+}
+
+export interface Hedge {
+  id: string;
+  network: 'testnet';
+  contract: string;
+  owner: string;
+  currency: string;
+  currencyName: string;
+  side: HedgeSide;
+  amount: string;
+  spot: string;
+  rate: string;
+  margin: string;
+  openedAt: string;
+  maturesAt: string;
+  settleBy: string;
+  status: HedgeStatus;
+  fixing: string | null;
+  /** What the business received (positive) or paid (negative) beyond its margin, once closed. */
+  payout: string | null;
+  received: string | null;
+  /** While open: what would settle at today's rate. */
+  mark: { rate: string; payout: string } | null;
+}
+
+export interface HedgeSettlement {
+  id: string;
+  network: 'testnet';
+  account: string;
+  xdr: string;
+  networkPassphrase: string;
+  submit: string;
+}
+
+export interface HedgesResource {
+  markets(params?: NetworkParams, options?: RequestOptions): Result<HedgeMarkets>;
+  quote(params: HedgeQuoteParams, options?: RequestOptions): Result<HedgeQuote>;
+  /** Throws INSUFFICIENT_BALANCE (422) when the account can't put up the margin, RATE_MOVED (409) via the contract. */
+  create(params: HedgeCreateParams, options?: RequestOptions): Result<HedgeTransaction>;
+  list(params: NetworkParams & { account: string }, options?: RequestOptions): Result<{ network: 'testnet'; account: string; hedges: Hedge[] }>;
+  retrieve(id: string, params?: NetworkParams, options?: RequestOptions): Result<Hedge>;
+  /** Throws HEDGE_NOT_MATURED or HEDGE_CLOSED (409). */
+  settle(id: string, params: NetworkParams & { account: string }, options?: RequestOptions): Result<HedgeSettlement>;
+}
+
+export type ComponentState = 'operational' | 'degraded' | 'down';
+
+export interface ServiceStatus {
+  state: ComponentState;
+  checkedAt: string;
+  components: Array<{ id: string; name: string; group: 'Pappus' | 'Stellar' | 'Prices'; state: ComponentState; detail: string; latencyMs: number | null }>;
+}
+
+export interface StatusResource {
+  get(options?: RequestOptions): Result<ServiceStatus>;
+}
+
 export interface SimulationsResource {
   get(options?: RequestOptions): Result<Simulation>;
   setMarket(params: SetMarketParams, options?: RequestOptions): Result<MarketSet>;
@@ -1349,6 +1484,9 @@ export declare class Pappus {
   readonly cashouts: CashoutsResource;
   readonly faucet: FaucetResource;
   readonly grants: GrantsResource;
+  /** Rate locks: cash-settled FX forwards against the US dollar. Testnet only. */
+  readonly hedges: HedgesResource;
+  readonly status: StatusResource;
   readonly simulations: SimulationsResource;
 
   /**

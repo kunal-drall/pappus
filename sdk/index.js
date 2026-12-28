@@ -625,6 +625,29 @@ export class Pappus {
       retrieve: async (/** @type {string} */ id, /** @type {any} */ opts) => get(`/v1/grants/${segment(id, 'id')}`, {}, opts),
     });
 
+    this.hedges = Object.freeze({
+      /** Rate-lock markets: currencies, spot and forward rates, pool liquidity and limits. Testnet only (TESTNET_ONLY on mainnet). */
+      markets: async (/** @type {any} */ params, /** @type {any} */ opts) => get('/v1/hedges/markets', { network: networkOf(params) }, opts),
+      /** Price a rate lock without opening it: the rate, margin and what settles if the rate moves. */
+      quote: async (/** @type {any} */ params, /** @type {any} */ opts) => post('/v1/hedges/quote', withNetwork(params), opts),
+      /** Unsigned XDR opening the rate lock, for the business's account to sign and submit. */
+      create: async (/** @type {any} */ params, /** @type {any} */ opts) => post('/v1/hedges', withNetwork(params), opts),
+      /** An account's rate locks, newest first, marked at today's rate. */
+      list: async (/** @type {any} */ params, /** @type {any} */ opts) =>
+        get('/v1/hedges', { network: networkOf(params), account: params?.account }, opts),
+      /** One rate lock by id (hg_…): open, matured, settled or voided. */
+      retrieve: async (/** @type {string} */ id, /** @type {any} */ params, /** @type {any} */ opts) =>
+        get(`/v1/hedges/${segment(id, 'id')}`, { network: networkOf(params) }, opts),
+      /** Unsigned XDR settling a matured rate lock at the oracle's fixing. Anyone may settle. */
+      settle: async (/** @type {string} */ id, /** @type {any} */ params, /** @type {any} */ opts) =>
+        post(`/v1/hedges/${segment(id, 'id')}/settle`, withNetwork(params), opts),
+    });
+
+    this.status = Object.freeze({
+      /** Pappus and the Stellar services it depends on, checked live. */
+      get: async (/** @type {any} */ opts) => get('/v1/status', {}, opts),
+    });
+
     this.simulations = Object.freeze({
       get: async (/** @type {any} */ opts) => get('/v1/simulations', {}, opts),
       setMarket: async (/** @type {any} */ params, /** @type {any} */ opts) => post('/v1/simulations/market', params, opts),
