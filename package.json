@@ -16,6 +16,7 @@
     "deploy:router": "node --env-file-if-exists=.env scripts/deploy-router.ts",
     "ttl": "node --env-file-if-exists=.env scripts/extend-ttl.ts",
     "demo": "node --env-file-if-exists=.env scripts/demo.ts",
+    "demo:swaps": "node --env-file-if-exists=.env scripts/demo-swaps.ts",
     "test": "PAPPUS_DB_PATH=:memory: PAPPUS_ACCESS_LOG=0 node --disable-warning=ExperimentalWarning --test 'test/**/*.test.ts'",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit -p .",
     "sim:setup": "node --env-file-if-exists=.env scripts/sim-setup.ts"

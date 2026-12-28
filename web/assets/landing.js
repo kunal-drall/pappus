@@ -381,7 +381,7 @@ async function renderProof() {
   const transcript = $('transcript');
   const rows = $('proof-rows');
   try {
-    const { deployment, demo } = await getJson('/v1/proof');
+    const { deployment, demo, swaps } = await getJson('/v1/proof');
     const a = demo?.account;
     if (a) {
       const R = ['R', 'Relayer', ''];
@@ -429,6 +429,25 @@ async function renderProof() {
     if (a?.address) {
       proof.push(['A post-quantum account from the recorded run', `<a class="hash" href="${EXPLORER}/contract/${esc(a.address)}">${esc(a.address)}</a>`]);
       if (isHash(a.addAgent)) proof.push(['Owner authorization signed with ML-DSA-44, verified on-chain', txLink(a.addAgent, a.addAgent.slice(0, 16))]);
+    }
+    const contract = (id) => `<a class="hash" href="${EXPLORER}/contract/${esc(id)}">${esc(id.slice(0, 8))}…${esc(id.slice(-4))}</a>`;
+    const pools = Object.entries(deployment?.pools ?? {});
+    if (pools.length) proof.push(['FX Pool contracts: USDC against each currency at the oracle’s rate', pools.map(([code, p]) => `${esc(code)} ${contract(p.contract)}`).join(', ')]);
+    if (deployment?.router?.contract) proof.push(['FX Router: one currency for another, paid to any account', contract(deployment.router.contract)]);
+    if (deployment?.hedge?.contract) proof.push(['FX Hedge contract: rate locks settled at the oracle’s fixing', contract(deployment.hedge.contract)]);
+    const best = swaps?.bestExecution;
+    if (isHash(best?.tx)) {
+      proof.push([
+        best.venue === 'stellar_dex' ? 'A swap the order book filled because it beat the pool, floored at the pool’s price' : 'A swap at the oracle’s rate',
+        `${txLink(best.tx, best.tx.slice(0, 16))} <span class="fine">${esc(Number(best.sold.amount))} ${esc(best.sold.asset)} for ${esc(Number(best.received).toLocaleString('en-US', { maximumFractionDigits: 2 }))} ARS; pool ${esc(Number(best.pool).toLocaleString('en-US', { maximumFractionDigits: 2 }))}</span>`,
+      ]);
+    }
+    for (const paid of swaps?.payInTheirCurrency ?? []) {
+      if (!isHash(paid.tx)) continue;
+      proof.push([
+        `${Number(paid.sold.amount).toLocaleString('en-US')} ${paid.sold.asset} paid a supplier in reais, in one transaction`,
+        `${txLink(paid.tx, paid.tx.slice(0, 16))} <span class="fine">${esc(Number(paid.delivered).toLocaleString('en-US', { maximumFractionDigits: 2 }))} BRL delivered</span>`,
+      ]);
     }
     rows.innerHTML = proof.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${v}</td></tr>`).join('') || '<tr><td class="muted">Nothing deployed yet: run npm run deploy.</td></tr>';
   } catch (error) {
