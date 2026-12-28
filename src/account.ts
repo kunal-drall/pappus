@@ -30,7 +30,7 @@ import {
   type Transaction,
 } from '@stellar/stellar-sdk';
 import { isNetworkName, network, type NetworkConfig } from './config.ts';
-import { PappusError } from './errors.ts';
+import { isUpstreamFailure, PappusError } from './errors.ts';
 import { fromStroops, toStroops } from './amount.ts';
 import { rpcServer, signAndSubmit, simulateRead, SimulationError } from './soroban.ts';
 
@@ -132,6 +132,39 @@ async function exists(net: NetworkConfig, account: string): Promise<boolean> {
     if (error instanceof SimulationError) return false;
     throw error;
   }
+}
+
+const verifiedAccounts = new Set<string>();
+
+/**
+ * True if the contract runs Pappus Account code (this upload or an earlier one).
+ * The relayer pays fees and the faucet sends funds only for these: any contract can
+ * expose functions named like an account's, but only these behave like one.
+ */
+export async function isPappusAccount(net: NetworkConfig, account: string): Promise<boolean> {
+  const cacheKey = `${net.name}:${account}`;
+  if (verifiedAccounts.has(cacheKey)) return true;
+  const known = [net.accountWasmHash, ...net.previousAccountWasm].filter((h): h is string => !!h);
+  let wasm: string | null = null;
+  try {
+    const entry = await rpcServer(net).getContractData(account, xdr.ScVal.scvLedgerKeyContractInstance(), rpc.Durability.Persistent);
+    const val = entry.val.type === 'contractData' ? entry.val.contractData.val : null;
+    const executable = val?.type === 'scvContractInstance' ? val.instance.executable : null;
+    wasm = executable?.type === 'contractExecutableWasm' ? Buffer.from(executable.wasmHash.toXDR()).toString('hex') : null;
+  } catch (error) {
+    if (isUpstreamFailure(error)) throw error;
+    return false; // no such contract
+  }
+  const ok = wasm !== null && known.includes(wasm);
+  if (ok) {
+    if (verifiedAccounts.size > 50_000) verifiedAccounts.clear();
+    verifiedAccounts.add(cacheKey);
+  }
+  return ok;
+}
+
+async function requirePappusAccount(net: NetworkConfig, account: string) {
+  if (!(await isPappusAccount(net, account))) throw new PappusError('NOT_FOUND', `no Pappus account at ${account}`, 404);
 }
 
 /** Contract version of a Pappus account (1 for accounts made before `version()` existed), or null if there is none. */
@@ -659,6 +692,7 @@ export async function submitCall(
     throw new PappusError('INVALID_AUTH', 'authEntry must be the base64 value from the prepare step');
   }
   checkAllowed(net, account, entry);
+  await requirePappusAccount(net, account);
   const validUntil = Number(input.validUntilLedger);
   if (!Number.isInteger(validUntil) || validUntil <= 0) throw new PappusError('INVALID_AUTH', 'validUntilLedger from the prepare step is required');
   if (typeof input.signature !== 'object' || input.signature === null) throw new PappusError('INVALID_SIGNATURE', 'signature is required');
@@ -697,7 +731,7 @@ export async function faucet(input: { network?: unknown; account?: unknown }) {
     const retryAfterSec = Math.ceil(waitMs / 1000);
     throw new PappusError('RATE_LIMITED', `one faucet drip per account per hour; try again in ${Math.ceil(retryAfterSec / 60)} min`, 429, { retryAfterSec });
   }
-  if (!(await exists(net, account))) throw new PappusError('NOT_FOUND', `no Pappus account at ${account}`, 404);
+  await requirePappusAccount(net, account);
 
   const payer = relayer(net);
   const server = rpcServer(net);

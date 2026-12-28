@@ -67,6 +67,8 @@ export interface NetworkConfig {
   guardContract: string | null;
   /** Uploaded Pappus Account wasm (sha256 hex), if any. Needed to create accounts. */
   accountWasmHash: string | null;
+  /** Earlier Pappus Account wasm hashes: accounts made with them are still Pappus accounts. */
+  previousAccountWasm: string[];
   /** Deployed FX Hedge contract (rate locks), if any. Testnet only for now. */
   hedgeContract: string | null;
   stablecoins: Record<string, Stablecoin>;
@@ -98,6 +100,7 @@ const env = (key: string): string | undefined => {
 interface Deployment {
   guard?: { contract?: string };
   wasm?: { pq_account?: string };
+  pq_account_previous?: Array<{ wasm?: string }>;
   simulation?: { issuer?: string };
   hedge?: { contract?: string };
 }
@@ -136,6 +139,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     oracleBase: 'USD',
     guardContract: env('PAPPUS_TESTNET_GUARD') ?? deployment('testnet').guard?.contract ?? null,
     accountWasmHash: env('PAPPUS_TESTNET_ACCOUNT_WASM') ?? deployment('testnet').wasm?.pq_account ?? null,
+    previousAccountWasm: (deployment('testnet').pq_account_previous ?? []).flatMap((p) => (p.wasm ? [p.wasm] : [])),
     hedgeContract: env('PAPPUS_TESTNET_HEDGE') ?? deployment('testnet').hedge?.contract ?? null,
     stablecoins: {
       USDC: {
@@ -172,6 +176,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     oracleBase: 'USD',
     guardContract: env('PAPPUS_MAINNET_GUARD') ?? deployment('mainnet').guard?.contract ?? null,
     accountWasmHash: env('PAPPUS_MAINNET_ACCOUNT_WASM') ?? deployment('mainnet').wasm?.pq_account ?? null,
+    previousAccountWasm: (deployment('mainnet').pq_account_previous ?? []).flatMap((p) => (p.wasm ? [p.wasm] : [])),
     // Rate locks are derivatives: no mainnet contract until they're offered under a licence.
     hedgeContract: null,
     stablecoins: {
