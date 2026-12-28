@@ -1,5 +1,7 @@
+import { Asset, Keypair, xdr } from '@stellar/stellar-sdk';
 import type { NetworkConfig, Stablecoin } from './config.ts';
 import { PappusError } from './errors.ts';
+import { rpcServer } from './soroban.ts';
 import { fromStroops, parseStroops } from './amount.ts';
 
 export interface PathAsset {
@@ -101,9 +103,61 @@ export interface AccountInfo {
   balances: HorizonBalance[];
 }
 
+/**
+ * An account's sequence and balances. From Horizon; when Horizon fails, from the ledger
+ * itself through Soroban RPC: the account entry and its trustlines in every coin this
+ * network trades, which is all a swap or a wallet view reads.
+ */
 export async function loadAccount(net: NetworkConfig, accountId: string): Promise<AccountInfo | null> {
-  return horizonGet<AccountInfo>(net, `/accounts/${accountId}`);
+  try {
+    return await horizonGet<AccountInfo>(net, `/accounts/${accountId}`);
+  } catch (error) {
+    if (!(error instanceof PappusError) || error.code !== 'HORIZON_ERROR') throw error;
+    try {
+      return await ledger.account(net, accountId);
+    } catch {
+      throw error;
+    }
+  }
 }
+
+/** Coins whose trustlines the ledger fallback reads: the corridor coins and the pool-only ones. */
+export function knownCoins(net: NetworkConfig): Stablecoin[] {
+  const seen = new Map<string, Stablecoin>();
+  for (const coin of [...Object.values(net.stablecoins), ...Object.values(net.swapCoins)]) seen.set(`${coin.code}:${coin.issuer}`, coin);
+  return [...seen.values()];
+}
+
+/** Read an account straight from the ledger: what Horizon would say about its sequence and these coins. */
+export async function accountFromLedger(net: NetworkConfig, accountId: string): Promise<AccountInfo | null> {
+  const id = Keypair.fromPublicKey(accountId).xdrPublicKey();
+  const accountKey = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: id }));
+  const lineKeys = new Map(
+    knownCoins(net).map((c) => {
+      const key = xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({ accountId: id, asset: new Asset(c.code, c.issuer).toTrustLineXDRObject() }));
+      return [key.toXDR('base64'), { key, coin: c }] as const;
+    }),
+  );
+  const { entries } = await rpcServer(net).getLedgerEntries(accountKey, ...[...lineKeys.values()].map((l) => l.key));
+  let sequence: string | null = null;
+  let native = 0n;
+  const lines: HorizonBalance[] = [];
+  for (const entry of entries) {
+    const data = entry.val;
+    if (data.type === 'account') {
+      sequence = String(data.account.seqNum);
+      native = BigInt(data.account.balance);
+    } else if (data.type === 'trustline') {
+      const coin = lineKeys.get(entry.key.toXDR('base64'))?.coin;
+      if (coin) lines.push({ asset_type: assetType(coin.code), asset_code: coin.code, asset_issuer: coin.issuer, balance: fromStroops(BigInt(data.trustLine.balance)) });
+    }
+  }
+  if (sequence === null) return null;
+  return { sequence, balances: [...lines, { asset_type: 'native', balance: fromStroops(native) }] };
+}
+
+/** The ledger read, swappable in tests. */
+export const ledger = { account: accountFromLedger };
 
 /** Balance of `coin` held by an account, or null if it has no trustline. */
 export function balanceOf(account: AccountInfo, coin: Stablecoin): bigint | null {
