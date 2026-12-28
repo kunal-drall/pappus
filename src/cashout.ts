@@ -15,6 +15,7 @@ import { PappusError } from './errors.ts';
 import { fromStroops, toStroops } from './amount.ts';
 import { balanceOf, loadAccount } from './horizon.ts';
 import { getQuote, sizeForFloor } from './quote.ts';
+import { getTransaction } from './payments.ts';
 import { emit, seal, unseal } from './webhooks.ts';
 import type { ApiKeyContext, Mode } from './context.ts';
 
@@ -470,16 +471,23 @@ export async function refreshCashout(id: string, now = Date.now()) {
   if (tx.status === row.anchor_status && detail === row.detail) return row;
   // Once the withdrawal is over, the anchor session is no longer needed.
   const done = !OPEN.includes(status);
-  run(
-    'UPDATE cashouts SET status = ?, anchor_status = ?, detail = ?, updated_at = ?, token = CASE WHEN ? THEN NULL ELSE token END WHERE id = ?',
+  // Written only if nobody else recorded a change since this row was read, so two
+  // refreshes racing each other (a poll and the watcher) can't announce it twice.
+  const changed = run(
+    `UPDATE cashouts SET status = ?, anchor_status = ?, detail = ?, updated_at = ?, token = CASE WHEN ? THEN NULL ELSE token END
+     WHERE id = ? AND status = ? AND anchor_status IS ? AND detail IS ?`,
     status,
     tx.status,
     detail,
     now,
     done ? 1 : 0,
     id,
+    row.status,
+    row.anchor_status,
+    row.detail,
   );
   const next = getRow(id);
+  if (Number(changed.changes) === 0) return next;
   const event = status !== row.status ? EVENT_FOR[status] : undefined;
   if (event && next.workspace_id && next.mode) emit(next.workspace_id, next.mode, event, cashoutJson(next), now);
   return next;
@@ -528,11 +536,44 @@ export async function checkCashouts(now = Date.now()) {
 const TX_TIMEOUT_SEC = 300;
 const MAX_FEE_STROOPS = '10000';
 
-function anchorMemo(type: string | null | undefined, value: string | null | undefined): Memo | null {
+const MAX_UINT64 = 18_446_744_073_709_551_615n;
+
+/** The anchor's memo, checked for its type; null if it sent none. Throws ANCHOR_REFUSED on one Stellar can't carry. */
+export function anchorMemo(type: string | null | undefined, value: string | null | undefined): Memo | null {
   if (!value) return null;
-  if (type === 'id') return Memo.id(value);
-  if (type === 'hash') return Memo.hash(Buffer.from(value, 'base64').toString('hex'));
+  const refuse = (why: string) => new PappusError('ANCHOR_REFUSED', `the anchor's memo ${why}, so Pappus won't build the payment`, 502);
+  if (type === 'id') {
+    if (!/^\d{1,20}$/.test(value) || BigInt(value) > MAX_UINT64) throw refuse('is not a valid id');
+    return Memo.id(value);
+  }
+  if (type === 'hash') {
+    const bytes = Buffer.from(value, 'base64');
+    if (bytes.length !== 32) throw refuse('is not a 32-byte hash');
+    return Memo.hash(bytes.toString('hex'));
+  }
+  if (Buffer.byteLength(value, 'utf8') > 28) throw refuse('is longer than 28 bytes');
   return Memo.text(value);
+}
+
+/**
+ * The anchor's payment instructions, checked before Pappus builds anything from them:
+ * a Stellar account, a positive amount with at most 7 decimals, and no more than the
+ * amount the cash-out was started with.
+ */
+export function anchorPayment(row: Pick<CashoutRow, 'amount'>, p: { destination: string; amount: string; memo: string | null; memoType: string | null }) {
+  const refuse = (why: string) => new PappusError('ANCHOR_REFUSED', `the anchor asked for a payment Pappus won't send: ${why}`, 502);
+  if (!StrKey.isValidEd25519PublicKey(p.destination) && !StrKey.isValidMed25519PublicKey(p.destination)) throw refuse(`${p.destination} is not a Stellar account`);
+  let amount: bigint;
+  try {
+    amount = toStroops(p.amount);
+  } catch {
+    throw refuse(`${p.amount} is not an amount`);
+  }
+  if (amount <= 0n) throw refuse('the amount is zero');
+  if (row.amount && amount > toStroops(row.amount)) {
+    throw refuse(`it asks for ${p.amount}, more than the ${row.amount} this cash-out was started with; start a new cash-out for the larger amount`);
+  }
+  return { destination: p.destination, amount, memo: anchorMemo(p.memoType, p.memo) };
 }
 
 export interface CashoutTransactionPlan {
@@ -583,7 +624,20 @@ export async function cashoutTransaction(id: string, input: { from?: unknown }, 
   }
   const net = network(row.network);
   const coin = net.stablecoins[row.asset];
-  const amount = toStroops(view.payment.amount);
+  const pay = anchorPayment(row, view.payment);
+  const amount = pay.amount;
+  // A payment already built for this cash-out that reached a ledger is the payment:
+  // the anchor just hasn't seen it yet. One that hasn't landed can be rebuilt, since
+  // the new one reuses its sequence number and at most one of them can ever land.
+  if (row.payment_hash) {
+    const sent = await getTransaction(net.name, row.payment_hash).catch((error: unknown) => {
+      if (error instanceof PappusError && error.code === 'NOT_FOUND') return null;
+      throw error;
+    });
+    if (sent?.successful === true) {
+      throw new PappusError('CASHOUT_PAYMENT_SENT', `the payment for this cash-out is in ledger ${sent.ledger}; the anchor pays out once it sees it`, 409, { hash: row.payment_hash });
+    }
+  }
   const sender = await loadAccount(net, row.account);
   if (!sender) throw new PappusError('SOURCE_NOT_FOUND', `${row.account} does not exist on ${net.name}`, 404);
 
@@ -615,9 +669,9 @@ export async function cashoutTransaction(id: string, input: { from?: unknown }, 
     source: row.account,
     sequence: sender.sequence,
     coin,
-    destination: view.payment.destination,
+    destination: pay.destination,
     amount,
-    memo: anchorMemo(view.payment.memoType, view.payment.memo),
+    memo: pay.memo,
     conversion,
   });
   const hash = Buffer.from(tx.hash()).toString('hex');
