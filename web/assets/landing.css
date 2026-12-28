@@ -798,6 +798,40 @@
 
 /* --- Roadmap --------------------------------------------------------------- */
 
+/* What sets Pappus apart: ruled entries, not cards. */
+.pillars {
+  list-style: none;
+  margin: 2rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 2.5rem;
+}
+.pillars li {
+  padding: 1.25rem 0 1.75rem;
+  border-top: 1px solid var(--rule);
+}
+.pillars h3 {
+  margin: 0 0 0.5rem;
+  font-size: var(--t-h3);
+}
+.pillars p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+@media (max-width: 900px) {
+  .pillars {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .pillars {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .timeline {
   list-style: none;
   margin: 0;
@@ -846,6 +880,17 @@
 }
 .timeline ul li {
   color: var(--ink-2);
+}
+.timeline .what {
+  display: block;
+  color: var(--ink);
+  font-weight: 500;
+}
+.timeline .how {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: var(--t-micro);
+  line-height: 1.5;
 }
 .timeline .now ul li {
   color: var(--on-ink);

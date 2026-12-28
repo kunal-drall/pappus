@@ -201,8 +201,8 @@ curl -X POST https://pappus.dev/v1/deposits/cctp \
       <div class="page split">
         <div>
           <span class="status testnet">Testnet</span>
-          <h2 id="swaps-title">Swap at the oracle's rate, not the order book's</h2>
-          <p class="lead-sm">On a thin corridor a large order walks the book and pays for it. The FX Pool contracts swap USDC and local coins at Reflector's rate plus a fixed 0.3% spread, whatever the size, and the FX Router swaps one local currency straight into another in a single transaction. Each pool stops on a stale or jumping price, caps net dollars in and out every five minutes and every day, and widens the spread at the weekend instead of closing.</p>
+          <h2 id="swaps-title">Swap at the oracle's rate, or better</h2>
+          <p class="lead-sm">On a thin corridor a large order walks the book and pays for it. The FX Pool contracts swap USDC and local coins at Reflector's rate plus a fixed 0.3% spread, whatever the size. Pappus asks the Stellar order book too, and fills there when it pays more, never below the pools' price. The FX Router swaps one local currency straight into another, and pays anyone in theirs: your reais in, a supplier's pesos out, in one transaction. Each pool stops on a stale or jumping price, caps net dollars in and out every five minutes and every day, and widens the spread at the weekend instead of closing.</p>
           <p><a class="btn accent" href="/app#swap">Open swaps</a></p>
         </div>
 <pre class="code" aria-label="Swap quotes"><span class="c"># the oracle's rate, the spread, and what 25 USDC buys</span>
@@ -211,7 +211,12 @@ curl -X POST https://pappus.dev/v1/swaps/quote \
 
 <span class="c"># reais straight into pesos: two pools, one transaction</span>
 curl -X POST https://pappus.dev/v1/swaps/quote \
-  -d '{"sell":"BRL","buy":"ARS","amount":"100"}'</pre>
+  -d '{"sell":"BRL","buy":"ARS","amount":"100"}'
+
+<span class="c"># pay a supplier in pesos from your reais</span>
+curl -X POST https://pappus.dev/v1/swaps \
+  -d '{"sell":"BRL","buy":"ARS","amount":"100",
+       "account":"G…","to":"G…supplier"}'</pre>
       </div>
     </section>
 
@@ -227,6 +232,23 @@ curl -X POST https://pappus.dev/v1/swaps/quote \
 curl -X POST https://pappus.dev/v1/hedges/quote \
   -d '{"currency":"ARS","side":"buy_usd","amount":"1000",
        "tenor":"30d","capPercent":"20"}'</pre>
+      </div>
+    </section>
+
+    <section class="band" id="different" aria-labelledby="different-title">
+      <div class="page">
+        <div class="section-head">
+          <h2 id="different-title">One oracle under every FX action</h2>
+          <p class="lead-sm">Pools are one part. The same Reflector rate sets the floor on a payment, prices a swap, holds the order book to it and settles a rate lock, so a business sees one number everywhere and nothing fills below it.</p>
+        </div>
+        <ul class="pillars">
+          <li><h3>Payments that refuse a bad price</h3><p>The floor is the path payment's minimum, so the network itself rejects a payment below it. Live on mainnet.</p></li>
+          <li><h3>The better of two venues</h3><p>A swap fills on the Stellar order book when it pays more than the pools, or when they can't fill, and never below the pools' price.</p></li>
+          <li><h3>Pay in their currency</h3><p>One signature turns your reais or dollars into a supplier's pesos. Neither of you holds the dollars in between.</p></li>
+          <li><h3>Rate locks</h3><p>Fix today's rate for a payment up to 90 days out. The oracle's fixing settles it, and the margin caps what either side can lose.</p></li>
+          <li><h3>Accounts for AI agents</h3><p>Post-quantum smart accounts whose agent keys spend within on-chain limits, and MCP tools that quote and build each of these payments.</p></li>
+          <li><h3>No coin, no token</h3><p>Pappus issues neither. A mainnet pool holds coins licensed anchors already issue and redeem, and cash-out reaches a bank through the same anchor.</p></li>
+        </ul>
       </div>
     </section>
 
@@ -256,41 +278,46 @@ curl -X POST https://pappus.dev/v1/hedges/quote \
               <li><span class="status settles">Live</span> Guarded quotes from Reflector oracles, on mainnet</li>
               <li><span class="status settles">Live</span> Corridor monitor for Argentina, Peru and Nigeria</li>
               <li><span class="status testnet">Testnet</span> FX Guard contract, with payments the network refuses below the floor</li>
+              <li><span class="status testnet">Testnet</span> FX Pools for the Argentine peso, Brazilian real and Mexican peso, with circuit breakers and trading limits</li>
+              <li><span class="status testnet">Testnet</span> Best execution: the Stellar order book fills when it beats the pools, never below their price</li>
+              <li><span class="status testnet">Testnet</span> FX Router: any currency for another, paid to you or to a supplier, in one transaction</li>
+              <li><span class="status testnet">Testnet</span> Rate locks for small businesses: cash-settled FX forwards against Reflector, with the margin as the most either side can lose</li>
               <li><span class="status testnet">Testnet</span> Post-quantum accounts with agent keys: limits per period and per payment, payee lists, approval links and a kill switch</li>
               <li><span class="status testnet">Testnet</span> CCTP V2 deposits from Ethereum, Base and Arc</li>
               <li><span class="status settles">Live</span> Payment links with a hosted checkout: a price in one stablecoin, paid from any coin, never settled below it</li>
-              <li><span class="status testnet">Testnet</span> Cash-out to a bank through Stellar anchors (SEP-10 and SEP-24): the wallet signs, the anchor pays out, Pappus follows it to the end</li>
+              <li><span class="status testnet">Testnet</span> Cash-out to a bank through Stellar anchors (SEP-10 and SEP-24)</li>
               <li><span class="status testnet">Testnet</span> Simulator for all three corridors, with healthy, thin and manipulated markets</li>
-              <li><span class="status testnet">Testnet</span> Rate locks for small businesses: cash-settled FX forwards against Reflector, with the margin as the most either side can lose</li>
-              <li><span class="status settles">Live</span> Developer console: passkey sign-in, test and live API keys, request logs, and every payment followed to the end</li>
-              <li><span class="status settles">Live</span> Signed webhooks for payments, accounts, agents, deposits and cash-outs, with retries and secret rotation</li>
-              <li><span class="status settles">Live</span> JavaScript and Python SDKs, a checkout web component, an MCP server for AI assistants, and an OpenAPI spec</li>
+              <li><span class="status settles">Live</span> Developer console, signed webhooks, JavaScript and Python SDKs, a checkout web component, an MCP server and an OpenAPI spec</li>
             </ul>
           </li>
           <li>
             <h3>Q1 2027</h3>
             <ul>
-              <li><span class="status next">Next</span> Mainnet launch after an external audit of both contracts</li>
-              <li><span class="status next">Next</span> Mainnet cash-outs with Anclap and Link, and SEP-6 for anchors without a web page</li>
-              <li><span class="status next">Next</span> Account recovery with a guardian key, and passkey-protected owner keys</li>
-              <li><span class="status next">Next</span> Team workspaces with roles, and usage-based plans</li>
-              <li><span class="status next">Next</span> Rate locks with real money, offered through a licensed partner</li>
+              <li><span class="status next">Next</span> <span class="what">Mainnet after an external audit</span><span class="how">Guard, pool, router, hedge and account contracts. Each one's maths is already mirrored in TypeScript and tested against the contract's own vectors.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Mainnet pools stocked by licensed anchors</span><span class="how">Anclap and Link hold both sides of their currency's pool and keep the spread. When a side runs low they mint or redeem through their own rails, so Pappus never issues a coin.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Payments that fall back to the pools</span><span class="how">When the guard refuses a thin order book, the quote prices the same payment through the pools and pays the recipient through the router instead of failing.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Mainnet cash-outs with Anclap and Link</span><span class="how">The SEP-10 and SEP-24 flow already runs end to end against Stellar's test anchor; SEP-6 follows for anchors without a web page.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Rate locks with real money</span><span class="how">A forward is a regulated derivative, so it's offered through a licensed partner that holds the pool.</span></li>
             </ul>
           </li>
           <li>
             <h3>Q2 2027</h3>
             <ul>
-              <li><span class="status next">Next</span> Swaps inside accounts through Soroban exchanges, with the guard floor as the minimum out</li>
-              <li><span class="status next">Next</span> Post-quantum signers for regular Stellar accounts, once the network supports them</li>
-              <li><span class="status next">Next</span> More corridors (Mexico, Brazil, Kenya) as anchors with liquidity come online</li>
+              <li><span class="status next">Next</span> <span class="what">Exact-out invoices</span><span class="how">An inverse quote in the pool gives the amount in for an exact amount out; on the order book, a strict-receive path payment capped at the pools' cost.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Deliverable rate locks</span><span class="how">At maturity the hedge contract swaps the business's dollars through the router at the locked rate, paying any gap from the margin, instead of settling the difference in USDC.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Agents that pay in any currency, within limits</span><span class="how">An agent key may call the router's swap, counted against its spending limit and paying only its listed payees. The relayer's allowlist widens only with tests.</span></li>
+              <li><span class="status next">Next</span> <span class="what">A rebalancing keeper for the pools</span><span class="how">Past a band, it sells a pool's heavy side through a guarded path payment, never below the oracle's floor, or redeems it through the anchor.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Soroban exchanges as a third venue</span><span class="how">A transaction makes one contract call and no classic operations beside it, so the router will call Soroswap and Aquarius pairs as legs, under the same floor.</span></li>
+              <li><span class="status next">Next</span> <span class="what">More corridors: Peru, Colombia, Nigeria, Kenya</span><span class="how">One pool per currency once Reflector publishes its rate. The router takes pools as arguments, so it joins any two without a change.</span></li>
             </ul>
           </li>
           <li>
             <h3>Later</h3>
             <ul>
-              <li><span class="status next">Next</span> Yield on idle account balances from regulated sources</li>
-              <li><span class="status next">Next</span> Email and social sign-in for accounts, with the owner key still held by the user</li>
-              <li><span class="status next">Next</span> Guarded routes across chains, not just into Stellar</li>
+              <li><span class="status next">Next</span> <span class="what">Open liquidity</span><span class="how">Deposits in the pool's ratio for shares valued at its reserves at the oracle's rate, with the spread accruing to them; once the anchor model has priced the inventory risk.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Account recovery and team workspaces</span><span class="how">A guardian key that can rotate a lost owner key after a delay, passkey-protected owner keys, and roles for teammates.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Post-quantum signers for regular Stellar accounts</span><span class="how">Once the network accepts ML-DSA signatures outside contracts.</span></li>
+              <li><span class="status next">Next</span> <span class="what">Guarded routes across chains</span><span class="how">CCTP brings USDC in today; the same floor would hold a conversion on the way out.</span></li>
             </ul>
           </li>
         </ol>

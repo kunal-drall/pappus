@@ -4,6 +4,17 @@ One API for stablecoin products on Stellar: quotes and payments with an on-chain
 
 The site is designed for **pappus.dev**. It has a landing page, a developer console, docs, and status, security and privacy pages, and the Node server serves them all with the API.
 
+## What's different
+
+Oracle-priced FX pools are where Mento started, and Pappus has them too. What Pappus adds is one oracle rate under every FX action, so a business sees one number everywhere and nothing fills below it:
+
+- **Payments that refuse a bad price.** The guard's floor is the path payment's `destMin`, so the network itself rejects a conversion below it. Live on mainnet.
+- **Best execution, floored.** A swap fills on the Stellar order book when the book pays more than the FX Pools, or when the pools can't fill (paused, short of inventory, at a trading limit). It never fills below the pools' price, because that price is the path payment's minimum. The pools backstop thin books, and a thin or manipulated book can't undercut them.
+- **Pay in their currency.** The FX Router delivers to any account: one signature turns a payer's reais or dollars into a supplier's pesos. Neither side holds the dollars in between.
+- **Rate locks.** Cash-settled FX forwards (`contracts/fx-hedge`) fix today's rate for a payment up to 90 days out, settled at the oracle's fixing, with the margin as the most either side can lose. As far as Mento's own pages describe it, it offers spot swaps, not hedging.
+- **Accounts for AI agents.** Post-quantum (ML-DSA-44) smart accounts whose agent keys spend within on-chain limits, and an MCP server whose tools quote and build all of the above.
+- **Issuer-neutral, no token.** Mento issues its own stablecoins: USDm and EURm against a reserve, and most other currencies as CDP-backed synthetics, all governed by the MENTO token. Pappus issues no currency and has no token. A mainnet pool holds the coins licensed anchors already issue and redeem (Anclap's ARS, Link's NGNC), and cash-out reaches a bank through the same anchor.
+
 ## What it does
 
 **Guarded conversions.** Pappus prices a conversion at what the coins trade at, from Reflector oracles on Stellar (for Stellar-traded coins, the median of the last hour on the Stellar exchange). It holds that price to a band around the official exchange rate, and refuses if the sources are stale, disagree, or the market is jumping. It then writes the floor (reference less your tolerance) into the payment as `destMin`. If the market can't pay the floor, the network rejects the payment and nothing is exchanged.
@@ -44,7 +55,7 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 - **Simulated, and labelled so everywhere:** test ARS, PEN and NGNC issued by Pappus, worth nothing; the order book, placed by a Pappus market maker; the bank payout, priced from the real anchor's published fees.
 - **Markets:** switch each corridor between healthy, thin and manipulated, then send up to 500 test USDC and watch the payment settle or be refused on-chain. The dashboard's Simulator tab and `/v1/simulations` do this.
 
-**Swaps at the oracle's rate** at [app.pappus.dev](https://app.pappus.dev/#swap). On a thin corridor a large order walks the order book and pays for it. An FX Pool swaps at the reference rate instead, whatever the size.
+**Swaps at the oracle's rate, or better** at [app.pappus.dev](https://app.pappus.dev/#swap). On a thin corridor a large order walks the order book and pays for it. An FX Pool swaps at the reference rate instead, whatever the size, and the order book fills only when it beats that.
 - **The contract:** `contracts/fx-pool` holds USDC and one local coin and swaps them at Reflector's FX rate less a fixed spread (0.3%; 1% from Friday 21:00 to Sunday 21:00 UTC, when FX markets shut, instead of closing). The trader signs the least they'll accept.
 - **Circuit breakers:** no swap on an oracle rate older than 10 minutes, or one that moved more than 3% from the oracle's previous record. Both clear on the next record in line.
 - **Trading limits:** net USDC in or out is capped per 5-minute window and per UTC day, so a bad price can't drain the pool.
@@ -52,6 +63,8 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 - **Where:** `/app#swap` signs with Varial and adds the trustline first if needed. The same flow is at `/v1/swaps`, in both SDKs and as MCP tools.
 - **Currencies:** one pool per currency, each with its own reserves and limits: the Argentine peso, Brazilian real and Mexican peso on testnet. Rate locks cover the same three plus the euro.
 - **Between currencies:** `contracts/fx-router` swaps reais for pesos, or any two of the three, in one transaction. It sells the first coin to its pool for USDC, then the USDC to the second pool. Each pool prices its own leg and applies its own breakers and limits. The trader's minimum covers the whole route. The trader signs for the route and the coin they sell, and the router authorizes its own transfers to the pools, so the USDC in the middle never touches the trader's account. The router has no owner, no settings and no storage.
+- **Paying someone else:** the router delivers what a route buys to any account (`to` on `POST /v1/swaps`), through one pool or two. A business pays a supplier in pesos from its reais or dollars with one signature; the supplier needs only a trustline.
+- **Best execution:** every quote also asks the Stellar order book for the same amount. The book fills when it gives more than the pools, or when they can't fill, as a path payment whose `destMin` is never below the pools' price. With no fresh, steady oracle rate nothing fills. `venue` says which fills and `compared` shows both figures; `venue: "fx_pool"` or `"stellar_dex"` allows only one.
 - **Testnet only:** the testnet pools trade test coins from the Pappus test issuer. A mainnet pool needs an anchor partner to supply each local coin.
 
 **Rate locks for small businesses** at [app.pappus.dev](https://app.pappus.dev/#lock). A business that will pay or be paid in dollars later fixes today's exchange rate for ARS, BRL, MXN or EUR, from 10 minutes to 90 days.
@@ -69,6 +82,8 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 | CCTP V2 deposits | Testnet |
 | Simulator (test corridors, switchable markets) | Testnet |
 | Swaps at the oracle's rate (FX Pool contract, `/app#swap`) | Testnet |
+| Best execution against the order book, floored at the pools' price | Testnet |
+| Paying another account in its currency (FX Router) | Testnet |
 | Rate locks (FX Hedge contract, `/app#lock`) | Testnet |
 | JavaScript SDK, web component, MCP server, OpenAPI spec, receipts | Live |
 
@@ -136,10 +151,12 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 | FX Guard contract | [`CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L`](https://stellar.expert/explorer/testnet/contract/CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L) |
 | FX Hedge contract (rate locks) | [`CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K`](https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K) |
 | FX Pool contracts (swaps) | USDC/ARS [`CBRD7235…RAXQ`](https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ), USDC/BRL [`CCY2ENIV…5CLP`](https://stellar.expert/explorer/testnet/contract/CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP), USDC/MXN [`CATSFEWM…RFWI`](https://stellar.expert/explorer/testnet/contract/CATSFEWMSTFLMTJ636F7U5HC5DDMRNE77NPUQ57E5DMXXZ5T4TBTRFWI) |
-| FX Router contract (swaps between currencies) | [`CB4OSEFTMQA2BWH5SV5APBBJWS6MRAJHTHRHYKBJ5EG5BFRHMJZYCUEJ`](https://stellar.expert/explorer/testnet/contract/CB4OSEFTMQA2BWH5SV5APBBJWS6MRAJHTHRHYKBJ5EG5BFRHMJZYCUEJ) |
+| FX Router contract v2 (routes of one or two pools, paid to any account) | [`CBLFWJCSQT3EI7PGNKEMP7F4ISOSA6WJAO3EUEHMSCN3SPHSI5XNQ35N`](https://stellar.expert/explorer/testnet/contract/CBLFWJCSQT3EI7PGNKEMP7F4ISOSA6WJAO3EUEHMSCN3SPHSI5XNQ35N); v1 (two pools, to the trader) [`CB4OSEFT…UEJ`](https://stellar.expert/explorer/testnet/contract/CB4OSEFTMQA2BWH5SV5APBBJWS6MRAJHTHRHYKBJ5EG5BFRHMJZYCUEJ) still runs |
 | A swap: 10 USDC for 16,251.37 test ARS | [`8bc44a97…fbca1`](https://stellar.expert/explorer/testnet/tx/8bc44a973438bb39b660972b8f07109adfb4aceb48ff96d0a032ec7d8e8fbca1) |
 | A BRL round trip: 2 USDC for 11.26 test BRL, then back for 1.99 USDC | [buy `bcac803b…4a52`](https://stellar.expert/explorer/testnet/tx/bcac803b99d1afa5d5242645b13b265f0a2b24403e83adb520e474413f974a52), [sell `a47f62c3…1739`](https://stellar.expert/explorer/testnet/tx/a47f62c32452aca166e6852b84650481dd8ac9eb411eaff6ba243bcd37f61739) |
-| Reais to pesos through the router: 20 test BRL for 5,735.92 test ARS (via 3.53 USDC), then back for 19.76 BRL, from an account with no USDC trustline | [there `81a4edcc…8869`](https://stellar.expert/explorer/testnet/tx/81a4edccbdd80ae5c2c539c7ac43451497543e85bf62572176dfcf8da8d08869), [back `3fa31f23…b7b4`](https://stellar.expert/explorer/testnet/tx/3fa31f2333a2b7fb925c2060533467259e6685f62946ec4faa85d4088cf9b7b4) |
+| Reais to pesos through the router (v1): 20 test BRL for 5,735.92 test ARS (via 3.53 USDC), then back for 19.76 BRL, from an account with no USDC trustline | [there `81a4edcc…8869`](https://stellar.expert/explorer/testnet/tx/81a4edccbdd80ae5c2c539c7ac43451497543e85bf62572176dfcf8da8d08869), [back `3fa31f23…b7b4`](https://stellar.expert/explorer/testnet/tx/3fa31f2333a2b7fb925c2060533467259e6685f62946ec4faa85d4088cf9b7b4) |
+| Best execution: 10 USDC filled on the order book for 16,261.93 test ARS because it beat the pool's 16,250.38, which was the payment's `destMin` | [`49b3207b…bde1`](https://stellar.expert/explorer/testnet/tx/49b3207bded0fc6c73541d821847040a808326dcfbae7f94e0288f79780ebde1) |
+| Paying a supplier in reais (v2): 2 USDC became 11.26 BRL in the supplier's account; then 5,000 test ARS became 17.23 BRL there through both pools. The payer never held reais | [from dollars `a9f61395…4e3e`](https://stellar.expert/explorer/testnet/tx/a9f613957c817379ea48e6a5c3252e140b7023e097c0380b261c3bf15bcf4e3e), [from pesos `5cd9fce1…f479`](https://stellar.expert/explorer/testnet/tx/5cd9fce18e42b90c5fcd10a0ff0badbde59a3ee6c6cbad97857b46181219f479) |
 | A rate lock opened and settled | [open `dc75239d…71be9d`](https://stellar.expert/explorer/testnet/tx/dc75239d3ecd442d7d305464779b9f0a33a36512854ce62024aab1b0fa71be9d) |
 | Pappus Account wasm v3 (sha-256) | `f682749122184649b81b5ed1b8699433cb922ff778216b03f85ed8ffef36f05a` ([upload](https://stellar.expert/explorer/testnet/tx/2936866ea6c819283ee55e65f33aad149c933f2452a9440c179ee39de08b2eeb)) |
 | Owner key rotated with the new key's proof (v3) | [`de1d2741…ff54`](https://stellar.expert/explorer/testnet/tx/de1d27416ffdb788e5d41f1e237da5eb60930fa5b15a70282ee14a392f43ff54) |
@@ -150,7 +167,7 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 
 | Simulator test-asset issuer (home domain pappus.dev) | [`GB3YACMM…UV72`](https://stellar.expert/explorer/testnet/account/GB3YACMMNOG3BSSJAMHBKRHVNBOJG3NF443RZPSIODWEIKUDOAZJUV72) |
 
-Every transaction is listed in `deployments/testnet.json` and `deployments/testnet-demo.json`.
+Every transaction is listed in `deployments/testnet.json`, `deployments/testnet-demo.json` and `deployments/testnet-swaps.json` (`npm run demo:swaps` makes a fresh run).
 
 ## How it fits together
 
@@ -173,7 +190,7 @@ src/account.ts       account creation, prepare/sign/submit calls, relayer allowl
 src/cctp.ts          CCTP V2 calls and mint completion
 src/simulation.ts    testnet simulator: test assets, scripted order books, guarded remittances
 src/hedge.ts         rate locks: the contract's maths mirrored, quotes, open/settle/claim calls, the settlement keeper
-src/swap.ts          swaps: the pool's fill mirrored, breaker and limit state, one- and two-pool quotes, swap calls with trustline checks
+src/swap.ts          swaps: the pool's fill mirrored, breaker and limit state, best execution against the order book, routes paid to any account
 web/app.html         /app (or PAPPUS_APP_HOST): the FX desk, swaps and rate locks, signed with the business's wallet
 src/limits.ts        per-client rate limits and the relayer's one-at-a-time lock
 src/db.ts            SQLite (node:sqlite) with migrations; PAPPUS_DATA_DIR or PAPPUS_DB_PATH
@@ -188,7 +205,7 @@ sdk-python/          Python SDK, standard library only
 contracts/fx-guard   Soroban: market reference bounded by the official rate, hourly medians, jump/spread/age limits, min-out
 contracts/fx-hedge   Soroban: cash-settled FX forwards against Reflector, margins capped both ways, a reserved pool
 contracts/fx-pool    Soroban: swaps at Reflector's rate plus a spread, circuit breakers, 5-minute and daily net-flow limits
-contracts/fx-router  Soroban: one currency for another through two pools in one call, a floor on the whole route, no owner or storage
+contracts/fx-router  Soroban: a route of one or two pools in one call, paid to any account, a floor on the whole route, no owner or storage
 contracts/pq-account Soroban custom account: ML-DSA-44 owner, Ed25519 agents with period and per-payment limits, payee lists, revoke_all
 src/grants.ts        approval links: signed agent-key requests and their on-chain status
 ```
@@ -205,10 +222,35 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 - There is no account recovery yet. An owner key lives in one browser unless the user downloads a backup.
 - A workspace has one member; inviting teammates isn't built yet.
 - The simulator's coins, markets and bank payouts are simulated. Only its transactions, floor and reference rate are real.
-- Swaps run on testnet only, against test coins (ARS, BRL, MXN); the pools are small (tens of USDC each) and their limits are set to match.
+- Swaps run on testnet only, against test coins (ARS, BRL, MXN); the pools are small (tens of USDC each) and their limits are set to match. The testnet order book that competes with the ARS pool is the simulator's market maker.
+- A swap is one venue or the other. Splitting one order between the order book and the pools needs a Soroban venue, because a transaction makes one contract call and no classic operations beside it (see the roadmap).
 - Rate locks run on testnet only. The pool's carry and spread are illustrative, and Reflector's testnet FX feed has four currencies; mainnet adds PEN, COP, NGN, KES and more.
 
-The roadmap is on the landing page (`/#roadmap`).
+## Roadmap, and how each part gets built
+
+The short version is on the landing page (`/#roadmap`).
+
+**Before mainnet (Q1 2027)**
+- **External audit** of the guard, pool, router, hedge and account contracts. Each contract's maths is mirrored in TypeScript and tested against the contract's own vectors (`test/guard.test.ts`, `test/swap.test.ts`, `test/hedge.test.ts`), so the audit can check one spec against two implementations.
+- **Pools stocked by licensed anchors, not by a Pappus coin.** The anchor that issues a currency (Anclap for ARS and PEN, Link for NGNC) is its pool's operator: it deposits both sides and keeps the spread. When a side runs low it mints or redeems through its own SEP-24 rails, which Pappus already drives for cash-outs. The pool contract already separates the operator's inventory moves from swaps, and its oracle and coins are fixed at deployment.
+- **Payments that fall back to the pools.** Today a payment the guard refuses (`NO_SAFE_ROUTE`, a thin book) fails. With a pool for the currency, the quote will price the same payment through the pools, which already fill at the oracle's rate whatever the book, and build the router's `swap(..., to: recipient)` instead. Swaps already pick between the two; payments get the same choice.
+- **Mainnet cash-outs** with Anclap and Link: the SEP-10 and SEP-24 flow runs end to end against Stellar's test anchor today. SEP-6 follows for anchors without an interactive page.
+- **Rate locks with real money**, through a licensed partner that holds the pool: a forward is a regulated derivative.
+
+**Next (Q2 2027)**
+- **Exact-out invoices**, so a supplier receives an exact amount. The pool gets `quote_out(sell, amount_out)`, the inverse fill rounded toward the pool (`amount_in = ⌈amount_out ÷ rate ÷ (1 − spread)⌉` selling dollars), and the router chains it backwards through two pools. On the order book it's a `pathPaymentStrictReceive` whose `sendMax` is the pools' cost, the same floor turned around.
+- **Deliverable rate locks.** Today a lock pays the difference from the oracle's rate in USDC. A deliverable lock would, at maturity, swap the business's dollars through the router with `min_out` set at the locked rate, covering any gap from the margin. The hedge contract would authorize the router's pull of its funds with `authorize_as_current_contract`, as the router already does with the pools.
+- **Agents that pay in any currency, within limits.** An agent key can only call `transfer` today. The account contract would also let it call the router's `swap` with the account as trader, count the amount sold against the agent's period and per-payment limits, and allow only its listed payees as `to`. The relayer's allowlist (`checkAllowed` in `src/account.ts`) widens for that one call, with tests, as `AGENTS.md` requires.
+- **A rebalancing keeper.** It watches each pool's `reserves()`. Past a band, it sells the heavy side through a guarded path payment (never below the oracle's floor) or redeems it through the anchor. That is a second unattended contract call for the relayer, next to `settle`, so it lands with its own allowlist entry and tests.
+- **Soroban exchanges as a third venue.** A Stellar transaction makes one contract call and no classic operations beside it, so the router can't split one order between the order book and the pools atomically. Soroban AMMs (Soroswap, Aquarius) are contracts, so the router can call one as a leg, under the same `min_out` and the same oracle floor.
+- **More corridors** (Peru, Colombia, Nigeria, Kenya): one pool per currency, deployed with `npm run deploy:pool`, once Reflector publishes the rate on the network. The router takes its pools as arguments, so it joins any two pools without a change.
+
+**Later**
+- **Open liquidity.** Anyone deposits both sides in the pool's current ratio for shares valued at the reserves at the oracle's rate, with the spread accruing to the shares. It waits until the anchor-operated pools have priced the inventory risk.
+- **Account recovery** with a guardian key that can rotate a lost owner key after a delay, passkey-protected owner keys, and team workspaces with roles.
+- **Post-quantum signers for regular Stellar accounts**, once the network accepts ML-DSA signatures outside contracts.
+
+**Not planned:** a governance token, or a stablecoin of Pappus's own. Contract parameters are bounded in code (spread, limits, breakers), and operators are licensed partners.
 
 ## Running it
 
