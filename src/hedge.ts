@@ -525,6 +525,8 @@ export async function buildClaim(input: Record<string, unknown>) {
 
 /** Lowest hedge id that may still be open; ids below it are settled or voided. */
 let keeperCursor = 1n;
+/** Hedges whose settlement failed on chain: retried after 2, 4, 8… minutes, at most hourly. */
+const keeperBackoff = new Map<bigint, { failures: number; nextAt: number }>();
 
 /**
  * Settles every matured hedge with the operator's key, as soon as its fixing is
@@ -544,14 +546,19 @@ export async function settleMatured(now = chain.now()): Promise<string[]> {
     if (!open) continue;
     stillOpenBelow = false;
     if (Number(h!.maturity) > now) continue;
+    const wait = keeperBackoff.get(id);
+    if (wait && now < wait.nextAt) continue;
     try {
       const payer = relayer(net);
       const tx = await chain.prepare(net, payer.publicKey(), net.hedgeContract, 'settle', [nativeToScVal(id, { type: 'u64' })]);
       await chain.submit(net, tx, payer);
+      keeperBackoff.delete(id);
       settled.push(`hg_${id}`);
     } catch (error) {
       const e = contractError(error);
       if (e instanceof PappusError && (e.code === 'FIXING_PENDING' || e.code === 'HEDGE_CLOSED')) continue;
+      const failures = (keeperBackoff.get(id)?.failures ?? 0) + 1;
+      keeperBackoff.set(id, { failures, nextAt: now + Math.min(60 * 2 ** failures, 3600) });
       console.error(JSON.stringify({ level: 'warn', msg: 'keeper could not settle', hedge: `hg_${id}`, error: String((e as Error)?.message ?? e) }));
     }
   }

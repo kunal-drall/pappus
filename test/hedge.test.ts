@@ -357,6 +357,21 @@ test('the keeper settles every matured hedge with the operator key, and skips th
     assert.deepEqual(await settleMatured(NOW), ['hg_2', 'hg_4']);
     assert.deepEqual(submitted, ['2', '4']);
     assert.ok(prepared.every((p) => p.method === 'settle'));
+
+    // A settlement that fails on chain is retried later, not every minute.
+    book = [...book, raw({ id: 5n, maturity: BigInt(NOW - 60) })];
+    book[1] = raw({ id: 2n, status: ['Settled'] });
+    book[3] = raw({ id: 4n, status: ['Settled'] });
+    let attempts = 0;
+    chain.submit = (async () => {
+      attempts++;
+      throw new Error('transaction failed');
+    }) as typeof chain.submit;
+    assert.deepEqual(await settleMatured(NOW), []);
+    assert.deepEqual(await settleMatured(NOW + 60), []);
+    assert.equal(attempts, 1);
+    await settleMatured(NOW + 121);
+    assert.equal(attempts, 2);
   } finally {
     chain.submit = realSubmit;
   }
