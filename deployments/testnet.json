@@ -1,18 +1,18 @@
 {
   "network": "testnet",
-  "deployedAt": "2026-12-26T17:22:23.655Z",
+  "deployedAt": "2026-12-28T09:49:17.424Z",
   "deployer": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
-  "fx_guard_upload_tx": "23a22808fc56b0bd6ff39807d2780af33fededa225e837a3d76c6bf1f732ac8e",
-  "pq_account_upload_tx": "b6b5d91d0e81b982ba202cf903366943a119287f7ff9acc1bc9d63162490332b",
+  "fx_guard_upload_tx": "e9c91541332eeec569950c5b24499da8e8b2a35a510b7a78216905b1cdcfede7",
+  "pq_account_upload_tx": "2936866ea6c819283ee55e65f33aad149c933f2452a9440c179ee39de08b2eeb",
   "wasm": {
-    "fx_guard": "8df3a4b766214a87110977792954f563aa69e24fa43373ed2674f0612bb5a502",
-    "pq_account": "b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211",
+    "fx_guard": "0a1862eee5bc28af7c289be7d5438d64be4da38c71c80c1d96720fe9c9a3c6cd",
+    "pq_account": "f682749122184649b81b5ed1b8699433cb922ff778216b03f85ed8ffef36f05a",
     "fx_hedge": "0cefb6c0ff2f0a2303bedb0ffe48a31af47b78b72fe9dec235cf068382121aa2",
     "fx_pool": "2d6732ae9db4515451fe94a3c132d669d53ce7a713e53ba8d0a65c22126bb1dd"
   },
   "guard": {
-    "contract": "CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y",
-    "create_tx": "a1053a252e054a3da801e816d6e0ccd0483b1b50a1510f60efb9c2184d93ad5f",
+    "contract": "CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L",
+    "create_tx": "946ee26edd1099d3f9837c9266e228fdf1e0d981e187c9fb8db7010e25a50076",
     "policy": {
       "maxAgeSec": 900,
       "maxSpreadBps": 100,
@@ -20,8 +20,8 @@
       "maxToleranceBps": 300
     },
     "set_pair_txs": {
-      "USDC->EURC": "6519002eaf3a81ec5cbcb238d650782b22af34fcffd7d562c5c467b6bec1109d",
-      "EURC->USDC": "bd11352cd259e77e7e8bae59285365b32f09b6183f0856c58a8f2b2382eebb70"
+      "USDC->EURC": "12071cec6d787375a38bc98f0730e481fc01445dea81adab4ee189a6b5ef56da",
+      "EURC->USDC": "507908a2013995599f786dcb7b212cf333caf4aae458ab639bcd858abd56d540"
     }
   },
   "simulation": {
@@ -41,9 +41,13 @@
       "healthy NGNC": "57c239dd4b801fd77f820f51ddd12e7149c2a6bf5b6789468421af22424e700a"
     }
   },
-  "pq_account_version": 2,
-  "pq_account_uploaded_at": "2026-12-26T17:01:01.847Z",
+  "pq_account_version": 3,
+  "pq_account_uploaded_at": "2026-12-28T09:49:48.898Z",
   "pq_account_previous": [
+    {
+      "wasm": "b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211",
+      "upload_tx": "b6b5d91d0e81b982ba202cf903366943a119287f7ff9acc1bc9d63162490332b"
+    },
     {
       "wasm": "4a560425f51c8a36ef401fc9426382462df211751d440707240c9a463f834b98",
       "upload_tx": "02d5d748538216485c2093897b01d58b9dc80d6ddeea489ece8978c34f90f0e7"

@@ -491,7 +491,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
           </tbody>
         </table>
 <pre class="code">floor = amount × reference × (10000 − toleranceBps) / 10000</pre>
-        <p>The floor becomes <code>destMin</code> on a Stellar path payment, so the network itself enforces it. On testnet the reference is computed by the <a href="https://stellar.expert/explorer/testnet/contract/CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y">FX Guard contract</a> and quotes say <code>"source": "contract"</code>. On mainnet, until the contract is deployed there, the API computes it with the same rules (<code>"source": "off-chain"</code>); the test suite checks both give the same answers.</p>
+        <p>The floor becomes <code>destMin</code> on a Stellar path payment, so the network itself enforces it. On testnet the reference is computed by the <a href="https://stellar.expert/explorer/testnet/contract/CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L">FX Guard contract</a> and quotes say <code>"source": "contract"</code>. On mainnet, until the contract is deployed there, the API computes it with the same rules (<code>"source": "off-chain"</code>); the test suite checks both give the same answers.</p>
         <p>Why the market price and not the official rate: a local-currency token can trade well away from its official rate. A floor at the official rate would refuse every ARS payment in one direction and let a 9% loss through in the other. The hourly median means one large order can't move the reference, and the official-rate band means a slow push can't move it far.</p>
       </section>
 

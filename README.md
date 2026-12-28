@@ -87,7 +87,7 @@ The landing page, quotes, corridors and payment building work right away against
 
 ```sh
 cd contracts
-cargo test                    # 19 fx-guard, 22 fx-hedge, 14 fx-pool and 31 pq-account tests
+cargo test                    # 22 fx-guard, 22 fx-hedge, 14 fx-pool and 33 pq-account tests
 stellar contract build        # needs stellar-cli 30 or newer (Protocol 30)
 cd ..
 npm run deploy                # creates and funds a testnet relayer in .env, uploads both contracts,
@@ -129,12 +129,13 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 
 | | |
 |---|---|
-| FX Guard contract | [`CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y`](https://stellar.expert/explorer/testnet/contract/CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y) |
+| FX Guard contract | [`CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L`](https://stellar.expert/explorer/testnet/contract/CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L) |
 | FX Hedge contract (rate locks) | [`CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K`](https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K) |
 | FX Pool contract (USDC/ARS swaps) | [`CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ`](https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ) |
 | A swap: 10 USDC for 16,251.37 test ARS | [`8bc44a97…fbca1`](https://stellar.expert/explorer/testnet/tx/8bc44a973438bb39b660972b8f07109adfb4aceb48ff96d0a032ec7d8e8fbca1) |
 | A rate lock opened and settled | [open `dc75239d…71be9d`](https://stellar.expert/explorer/testnet/tx/dc75239d3ecd442d7d305464779b9f0a33a36512854ce62024aab1b0fa71be9d) |
-| Pappus Account wasm v2 (sha-256) | `b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211` ([upload](https://stellar.expert/explorer/testnet/tx/b6b5d91d0e81b982ba202cf903366943a119287f7ff9acc1bc9d63162490332b)) |
+| Pappus Account wasm v3 (sha-256) | `f682749122184649b81b5ed1b8699433cb922ff778216b03f85ed8ffef36f05a` ([upload](https://stellar.expert/explorer/testnet/tx/2936866ea6c819283ee55e65f33aad149c933f2452a9440c179ee39de08b2eeb)) |
+| Owner key rotated with the new key's proof (v3) | [`de1d2741…ff54`](https://stellar.expert/explorer/testnet/tx/de1d27416ffdb788e5d41f1e237da5eb60930fa5b15a70282ee14a392f43ff54) |
 | A payment the network refused below the floor | [`5e56bfc0…82b0`](https://stellar.expert/explorer/testnet/tx/5e56bfc0b826a4f56f54c90f8eaa44b9c53b1484cb96bd2725a0da5e072382b0) (`op_under_dest_min`) |
 | Account from the recorded run | [`CA6GWLEQ…5HFXI`](https://stellar.expert/explorer/testnet/contract/CA6GWLEQKBFUTEGI72F6XEUUCQQD2P76ODTVBABTQVFXH46EFGY5HFXI) |
 | Owner authorization signed with ML-DSA-44 (adds the agent) | [`c956a0f8…c944`](https://stellar.expert/explorer/testnet/tx/c956a0f861a1d55b1cc3baa835c35c9deba5e83443d77f52c10cf878930dc944) |
