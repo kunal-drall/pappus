@@ -265,6 +265,8 @@ test('a cash-out is followed to completion, with a webhook event at each step th
   assert.equal((tx.operations[0] as Operation.Payment).destination, payoutAccount);
   assert.equal((tx.operations[0] as Operation.Payment).amount, '5.0000000');
   assert.equal(built.conversion, null);
+  const unsent = await getCashout(c.id, keyA, t0 + 12_000);
+  assert.equal(unsent.stellarTransaction, null, 'a built payment is not shown as sent');
 
   anchor.status = 'completed';
   anchor.extra = { ...anchor.extra, stellar_transaction_id: built.hash, message: 'paid' };

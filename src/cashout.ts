@@ -446,7 +446,9 @@ export function cashoutJson(row: CashoutRow) {
             memoType: detail.withdraw_memo_type ?? null,
           }
         : null,
-    stellarTransaction: detail?.stellar_transaction_id ?? row.payment_hash ?? null,
+    // The anchor's record of the payment; failing that, the one Pappus built, but only once the
+    // anchor has moved past waiting for it: a built payment may never have been signed or sent.
+    stellarTransaction: detail?.stellar_transaction_id ?? (row.status === 'needs_info' || row.status === 'awaiting_payment' ? null : row.payment_hash) ?? null,
     tracking: OPEN.includes(row.status) ? (row.token && (row.token_expires_at ?? 0) > Date.now() ? 'active' : 'stopped') : 'done',
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
