@@ -67,7 +67,7 @@ fn price_for(per_usd: i128) -> i128 {
 }
 
 fn policy() -> Policy {
-    Policy { min_tenor: 600, max_tenor: 180 * 86_400, max_age: 900, min_cap_bps: 500, max_cap_bps: 5_000 }
+    Policy { min_tenor: 600, max_tenor: 120 * 86_400, max_age: 900, min_cap_bps: 500, max_cap_bps: 5_000 }
 }
 
 fn ars_market() -> Market {
@@ -89,6 +89,8 @@ fn setup() -> Setup<'static> {
     let oracle_id = env.register(MockOracle, ());
     let oracle = MockOracleClient::new(&env, &oracle_id);
     let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+    // Revocable, as USDC is, so tests can freeze an account.
+    sac.issuer().set_flag(soroban_sdk::testutils::IssuerFlags::RevocableFlag);
     let admin = Address::generate(&env);
     let business = Address::generate(&env);
     let minter = StellarAssetClient::new(&env, &sac.address());
@@ -117,7 +119,7 @@ fn mature_at(s: &Setup, maturity: u64, per_usd: i128) {
 
 fn assert_conserved(s: &Setup) {
     let pool = s.hedge.pool();
-    assert_eq!(s.token.balance(&s.hedge.address), pool.free + pool.reserved + pool.collateral);
+    assert_eq!(s.token.balance(&s.hedge.address), pool.free + pool.reserved + pool.collateral + pool.owed);
 }
 
 #[test]
@@ -155,7 +157,7 @@ fn opening_takes_the_margin_and_reserves_as_much_from_the_pool() {
     assert_eq!(id, 1);
     assert_eq!(s.token.balance(&s.business), 9_800 * USDC);
     let pool = s.hedge.pool();
-    assert_eq!(pool, Pool { free: 19_800 * USDC, reserved: 200 * USDC, collateral: 200 * USDC });
+    assert_eq!(pool, Pool { free: 19_800 * USDC, reserved: 200 * USDC, collateral: 200 * USDC, owed: 0 });
     assert_conserved(&s);
 
     let h = s.hedge.hedge(&id).unwrap();
@@ -183,7 +185,7 @@ fn an_importer_is_paid_when_the_currency_weakens() {
     assert_eq!(h.payout, expected);
     assert!(expected > 84 * USDC && expected < 85 * USDC);
     assert_eq!(s.token.balance(&s.business), 10_000 * USDC + expected);
-    assert_eq!(s.hedge.pool(), Pool { free: 20_000 * USDC - expected, reserved: 0, collateral: 0 });
+    assert_eq!(s.hedge.pool(), Pool { free: 20_000 * USDC - expected, reserved: 0, collateral: 0, owed: 0 });
     assert_conserved(&s);
 }
 
@@ -252,7 +254,7 @@ fn a_hedge_whose_fixing_is_gone_is_voided_and_both_margins_return() {
     assert_eq!(h.status, Status::Voided);
     assert_eq!(h.payout, 0);
     assert_eq!(s.token.balance(&s.business), 10_000 * USDC);
-    assert_eq!(s.hedge.pool(), Pool { free: 20_000 * USDC, reserved: 0, collateral: 0 });
+    assert_eq!(s.hedge.pool(), Pool { free: 20_000 * USDC, reserved: 0, collateral: 0, owed: 0 });
     assert_conserved(&s);
 }
 
@@ -344,4 +346,106 @@ fn settlement_rounds_toward_the_pool() {
     assert_eq!(settlement(Side::BuyUsd, 1, 4, 3, 100), -1); // -1/3 rounds down to -1
     assert_eq!(settlement(Side::BuyUsd, 1, 2, 3, 100), 0); // 1/3 rounds down to 0
     assert_eq!(settlement(Side::SellUsd, 10, 4, 2, 3), 3); // 10 capped at the margin
+}
+
+#[test]
+fn an_owner_who_cannot_receive_still_gets_settled_and_claims_later() {
+    let s = setup();
+    let (id, q) = open(&s, Side::BuyUsd);
+    let sac = StellarAssetClient::new(&s.env, &s.token.address);
+    // The business blocks receipt (as removing its trustline would) and lets the hedge mature.
+    sac.set_authorized(&s.business, &false);
+    mature_at(&s, q.maturity, 1_700);
+    let h = s.hedge.settle(&id);
+    assert_eq!(h.status, Status::Settled);
+    assert_eq!(h.fixed_at, q.maturity);
+    let owed = h.margin + h.payout;
+    assert!(h.payout > 0);
+    assert_eq!(s.hedge.claimable(&s.business), owed);
+    assert_eq!(s.hedge.pool().owed, owed);
+    assert_eq!(s.hedge.pool().reserved, 0);
+    assert_conserved(&s);
+    // Still blocked: the claim fails and nothing moves.
+    assert!(s.hedge.try_claim(&s.business).is_err());
+    sac.set_authorized(&s.business, &true);
+    let before = s.token.balance(&s.business);
+    assert_eq!(s.hedge.claim(&s.business), owed);
+    assert_eq!(s.token.balance(&s.business), before + owed);
+    assert_eq!(s.hedge.pool().owed, 0);
+    assert_eq!(s.hedge.try_claim(&s.business).unwrap_err().unwrap(), Error::NothingToClaim.into());
+    assert_conserved(&s);
+}
+
+#[test]
+fn a_losing_owner_cannot_block_its_way_to_a_void() {
+    let s = setup();
+    let (id, q) = open(&s, Side::BuyUsd);
+    StellarAssetClient::new(&s.env, &s.token.address).set_authorized(&s.business, &false);
+    // The peso strengthened: the business owes part of its margin.
+    mature_at(&s, q.maturity, 1_400);
+    let h = s.hedge.settle(&id);
+    assert_eq!(h.status, Status::Settled);
+    assert!(h.payout < 0);
+    // The pool kept what it is owed whether or not the business can receive the rest.
+    assert_eq!(s.hedge.pool().free, 20_000 * USDC - h.payout);
+    assert_eq!(s.hedge.claimable(&s.business), h.margin + h.payout);
+    assert_conserved(&s);
+}
+
+#[test]
+fn a_missing_fixing_falls_back_to_the_next_record() {
+    let s = setup();
+    let (id, q) = open(&s, Side::BuyUsd);
+    let later = q.maturity + 600;
+    s.env.ledger().set_timestamp(later + 30);
+    // The oracle skipped the maturity and published 10 minutes later.
+    s.oracle.set_last(&ars(), &price_for(1_700), &(q.maturity + 300));
+    assert_eq!(s.hedge.try_settle(&id).unwrap_err().unwrap(), Error::NotFixedYet.into());
+    s.oracle.set_at(&ars(), &later, &price_for(1_700));
+    s.oracle.set_last(&ars(), &price_for(1_700), &later);
+    let h = s.hedge.settle(&id);
+    assert_eq!(h.status, Status::Settled);
+    assert_eq!(h.fixed_at, later);
+    assert_eq!(h.fixing, 10i128.pow(28) / price_for(1_700));
+    assert_conserved(&s);
+}
+
+#[test]
+fn the_operator_role_moves_only_when_accepted() {
+    let s = setup();
+    assert_eq!(s.hedge.count(), 0);
+    open(&s, Side::BuyUsd);
+    assert_eq!(s.hedge.count(), 1);
+    let next = Address::generate(&s.env);
+    let old = s.hedge.admin();
+    assert_eq!(s.hedge.try_accept_admin().unwrap_err().unwrap(), Error::NoPendingAdmin.into());
+    s.hedge.propose_admin(&next);
+    assert_eq!(s.hedge.admin(), old);
+    s.hedge.accept_admin();
+    assert_eq!(s.hedge.admin(), next);
+}
+
+#[test]
+fn dollars_sent_straight_to_the_contract_can_be_absorbed() {
+    let s = setup();
+    StellarAssetClient::new(&s.env, &s.token.address).mint(&s.hedge.address, &(5 * USDC));
+    assert_eq!(s.hedge.absorb(), 5 * USDC);
+    assert_eq!(s.hedge.pool().free, 20_005 * USDC);
+    assert_eq!(s.hedge.absorb(), 0);
+    assert_conserved(&s);
+}
+
+#[test]
+fn a_carry_that_could_turn_the_forward_negative_is_refused() {
+    let s = setup();
+    let m = Market { carry_bps: -20_000, ..ars_market() }; // -200% a year over 120 days
+    assert_eq!(s.hedge.try_set_market(&ars(), &m).unwrap_err().unwrap(), Error::InvalidMarket.into());
+    let bad = Policy { max_tenor: MAX_TENOR + 1, ..policy() };
+    assert_eq!(s.hedge.try_set_policy(&bad).unwrap_err().unwrap(), Error::InvalidPolicy.into());
+}
+
+#[test]
+fn an_extreme_fixing_settles_at_the_cap_instead_of_overflowing() {
+    assert_eq!(settlement(Side::BuyUsd, i128::MAX / 2, 1, i128::MAX / 4, 7), 7);
+    assert_eq!(settlement(Side::SellUsd, i128::MAX / 2, 1, i128::MAX / 4, 7), -7);
 }

@@ -266,7 +266,7 @@
               "seq_num": "0",
               "num_sub_entries": 0,
               "inflation_dest": null,
-              "flags": 0,
+              "flags": 2,
               "home_domain": "",
               "thresholds": "01010101",
               "signers": [],
@@ -514,6 +514,14 @@
                     },
                     "val": {
                       "symbol": "ARS"
+                    }
+                  },
+                  {
+                    "key": {
+                      "symbol": "fixed_at"
+                    },
+                    "val": {
+                      "u64": "1802592000"
                     }
                   },
                   {
@@ -813,7 +821,7 @@
                               "symbol": "max_tenor"
                             },
                             "val": {
-                              "u64": "15552000"
+                              "u64": "10368000"
                             }
                           },
                           {
@@ -859,6 +867,14 @@
                             },
                             "val": {
                               "i128": "199692054795"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "owed"
+                            },
+                            "val": {
+                              "i128": "0"
                             }
                           },
                           {

@@ -33,13 +33,20 @@
 //!
 //! **Settlement** is open to anyone once the oracle has published the fixing.
 //! Maturities are aligned to the oracle's resolution, so the fixing is the
-//! oracle's own record for that moment. If the oracle no longer has that record
-//! (it keeps about a day of history), the hedge is voided and both margins are
-//! returned: whoever is owed money has every reason to settle in time.
+//! oracle's own record for that moment; if that one record is missing, the first
+//! record within `FIXING_WINDOW` periods after it is used. Only if the oracle has
+//! none of them (an outage, or history it no longer keeps, about a day) is the
+//! hedge voided and both margins returned. The operator runs a keeper that
+//! settles every hedge at maturity, so a losing side can't wait for a void.
+//!
+//! **Nobody can block a settlement.** What the business receives is sent in the
+//! same call when it can be; if the transfer fails (a removed trustline, a frozen
+//! account), the result is still recorded and the amount is held for `claim`.
 //!
 //! **The pool's operator (the admin)** sets markets and adds or withdraws free
-//! liquidity. It can't touch reserved liquidity or a business's margin, and the
-//! oracle and token are fixed when the contract is created.
+//! liquidity. It can't touch reserved liquidity, a business's margin or what is
+//! held for a business, and the oracle and token are fixed when the contract is
+//! created. A new operator must accept the role (`propose_admin`, `accept_admin`).
 
 use soroban_sdk::{
     contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
@@ -61,6 +68,10 @@ pub const MAX_LISTED: u32 = 50;
 pub const MAX_CARRY_BPS: i32 = 50_000;
 /// Largest spread a market may set (10%).
 pub const MAX_SPREAD_BPS: u32 = 1_000;
+/// Longest tenor a policy may allow, so a hedge record always outlives its maturity.
+pub const MAX_TENOR: u64 = 120 * 86_400;
+/// Oracle periods after maturity searched for a fixing when the maturity's own record is missing.
+pub const FIXING_WINDOW: u64 = 12;
 
 const DAY_LEDGERS: u32 = 17_280;
 const INSTANCE_TTL_THRESHOLD: u32 = DAY_LEDGERS * 30;
@@ -183,6 +194,8 @@ pub struct Hedge {
     pub status: Status,
     /// The oracle's rate at maturity, once settled (0 before, and when voided).
     pub fixing: i128,
+    /// When the oracle recorded the fixing: the maturity, or the first record after it (0 until settled).
+    pub fixed_at: u64,
     /// What the business received (positive) or paid (negative) beyond its margin.
     pub payout: i128,
 }
@@ -197,6 +210,8 @@ pub struct Pool {
     pub reserved: i128,
     /// Margin businesses have put up for open hedges.
     pub collateral: i128,
+    /// Settled amounts a business could not receive yet, held for `claim`.
+    pub owed: i128,
 }
 
 #[contracttype]
@@ -212,6 +227,9 @@ enum DataKey {
     Market(Symbol),
     Hedge(u64),
     Owner(Address),
+    /// Held for an owner whose settlement transfer failed.
+    Claim(Address),
+    PendingAdmin,
 }
 
 #[contracterror]
@@ -240,6 +258,10 @@ pub enum Error {
     InvalidPolicy = 14,
     InvalidMarket = 15,
     InsufficientFree = 16,
+    /// The forward or locked rate would not be positive.
+    RateOutOfRange = 17,
+    NothingToClaim = 18,
+    NoPendingAdmin = 19,
 }
 
 #[contractevent(topics = ["hedge_opened"])]
@@ -275,6 +297,29 @@ pub struct HedgeVoided {
     pub id: u64,
     #[topic]
     pub owner: Address,
+}
+
+/// A settlement's transfer to the owner failed; the amount is held for `claim`.
+#[contractevent(topics = ["payout_held"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PayoutHeld {
+    #[topic]
+    pub owner: Address,
+    pub amount: i128,
+}
+
+#[contractevent(topics = ["claimed"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Claimed {
+    #[topic]
+    pub owner: Address,
+    pub amount: i128,
+}
+
+#[contractevent(topics = ["admin_changed"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminChanged {
+    pub admin: Address,
 }
 
 #[contractevent(topics = ["market_set"])]
@@ -354,6 +399,16 @@ impl FxHedge {
         env.storage().instance().get(&DataKey::Market(currency))
     }
 
+    /// How many hedges have been opened; ids run from 1 to this.
+    pub fn count(env: Env) -> u64 {
+        get::<u64>(&env, &DataKey::NextId) - 1
+    }
+
+    /// What is held for `owner` after a settlement transfer failed.
+    pub fn claimable(env: Env, owner: Address) -> i128 {
+        env.storage().persistent().get(&DataKey::Claim(owner)).unwrap_or(0)
+    }
+
     pub fn hedge(env: Env, id: u64) -> Option<Hedge> {
         env.storage().persistent().get(&DataKey::Hedge(id))
     }
@@ -430,6 +485,7 @@ impl FxHedge {
             maturity: q.maturity,
             status: Status::Open,
             fixing: 0,
+            fixed_at: 0,
             payout: 0,
         };
         let ttl = record_ttl(&env, q.maturity);
@@ -476,21 +532,15 @@ impl FxHedge {
             panic_with_error!(&env, Error::NotMatured);
         }
 
-        let oracle = PriceOracleClient::new(&env, &Self::oracle(env.clone()));
-        let asset = Asset::Other(hedge.currency.clone());
-        let record = oracle.price(&asset, &hedge.maturity).filter(|r| r.price > 0);
-        let payout = match record {
-            Some(r) => {
-                let fixing = to_rate(&env, oracle.decimals(), r.price);
-                hedge.fixing = fixing;
+        let payout = match fixing(&env, &hedge) {
+            Fixing::Found(rate, at) => {
+                hedge.fixing = rate;
+                hedge.fixed_at = at;
                 hedge.status = Status::Settled;
-                settlement(hedge.side, hedge.notional, hedge.rate, fixing, hedge.margin)
+                settlement(hedge.side, hedge.notional, hedge.rate, rate, hedge.margin)
             }
-            None => {
-                let published = oracle.lastprice(&asset).map(|r| r.timestamp >= hedge.maturity).unwrap_or(false);
-                if !published {
-                    panic_with_error!(&env, Error::NotFixedYet);
-                }
+            Fixing::Pending => panic_with_error!(&env, Error::NotFixedYet),
+            Fixing::Missing => {
                 hedge.status = Status::Voided;
                 0
             }
@@ -501,12 +551,20 @@ impl FxHedge {
         pool.reserved -= hedge.margin;
         pool.collateral -= hedge.margin;
         pool.free += hedge.margin - payout;
-        env.storage().instance().set(&DataKey::Pool, &pool);
 
+        // The result is recorded whatever happens to the transfer: an owner who
+        // can't receive (no trustline, frozen) gets it later through `claim`.
         let to_owner = hedge.margin + payout;
         if to_owner > 0 {
-            token::Client::new(&env, &Self::token(env.clone())).transfer(&env.current_contract_address(), &hedge.owner, &to_owner);
+            let token = token::Client::new(&env, &Self::token(env.clone()));
+            let sent = matches!(token.try_transfer(&env.current_contract_address(), &hedge.owner, &to_owner), Ok(Ok(())));
+            if !sent {
+                hold(&env, &hedge.owner, to_owner);
+                pool.owed += to_owner;
+                PayoutHeld { owner: hedge.owner.clone(), amount: to_owner }.publish(&env);
+            }
         }
+        env.storage().instance().set(&DataKey::Pool, &pool);
         env.storage().persistent().set(&key, &hedge);
         bump_instance(&env);
 
@@ -518,11 +576,42 @@ impl FxHedge {
         hedge
     }
 
+    /// Send `owner` what was held for it. Anyone may call it; the money only goes to the owner.
+    pub fn claim(env: Env, owner: Address) -> i128 {
+        let key = DataKey::Claim(owner.clone());
+        let amount: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        if amount <= 0 {
+            panic_with_error!(&env, Error::NothingToClaim);
+        }
+        env.storage().persistent().remove(&key);
+        let mut pool = Self::pool(env.clone());
+        pool.owed -= amount;
+        env.storage().instance().set(&DataKey::Pool, &pool);
+        token::Client::new(&env, &Self::token(env.clone())).transfer(&env.current_contract_address(), &owner, &amount);
+        bump_instance(&env);
+        Claimed { owner, amount }.publish(&env);
+        amount
+    }
+
     // --- Operator ------------------------------------------------------------
 
-    pub fn set_admin(env: Env, new_admin: Address) {
+    /// Name the next operator. It takes over only once it accepts.
+    pub fn propose_admin(env: Env, new_admin: Address) {
         Self::admin(env.clone()).require_auth();
-        env.storage().instance().set(&DataKey::Admin, &new_admin);
+        env.storage().instance().set(&DataKey::PendingAdmin, &new_admin);
+    }
+
+    pub fn accept_admin(env: Env) {
+        let pending: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingAdmin)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NoPendingAdmin));
+        pending.require_auth();
+        let store = env.storage().instance();
+        store.set(&DataKey::Admin, &pending);
+        store.remove(&DataKey::PendingAdmin);
+        AdminChanged { admin: pending }.publish(&env);
     }
 
     pub fn set_policy(env: Env, policy: Policy) {
@@ -534,7 +623,11 @@ impl FxHedge {
     /// Add or change a market. Applies to new hedges only.
     pub fn set_market(env: Env, currency: Symbol, market: Market) {
         Self::admin(env.clone()).require_auth();
+        let policy = Self::policy(env.clone());
+        // Carried over the longest tenor, the forward must stay well clear of zero.
+        let carried = (market.carry_bps as i128).abs() * policy.max_tenor as i128;
         let valid = market.carry_bps.abs() <= MAX_CARRY_BPS
+            && carried < BPS * YEAR / 2
             && market.spread_bps <= MAX_SPREAD_BPS
             && market.min_notional > 0
             && market.min_notional <= market.max_notional;
@@ -583,6 +676,21 @@ impl FxHedge {
         bump_instance(&env);
         PoolWithdrawn { amount, to, free: pool.free }.publish(&env);
     }
+
+    /// Count dollars sent straight to the contract as free liquidity. Returns the amount added.
+    pub fn absorb(env: Env) -> i128 {
+        Self::admin(env.clone()).require_auth();
+        let mut pool = Self::pool(env.clone());
+        let balance = token::Client::new(&env, &Self::token(env.clone())).balance(&env.current_contract_address());
+        let surplus = balance - (pool.free + pool.reserved + pool.collateral + pool.owed);
+        if surplus > 0 {
+            pool.free += surplus;
+            env.storage().instance().set(&DataKey::Pool, &pool);
+            bump_instance(&env);
+            PoolFunded { amount: surplus, free: pool.free }.publish(&env);
+        }
+        surplus.max(0)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -592,10 +700,19 @@ impl FxHedge {
 /// Units of the currency per dollar, at `RATE_DECIMALS`, from an oracle price of
 /// one unit of the currency in dollars at `decimals`.
 pub fn to_rate(env: &Env, decimals: u32, price: i128) -> i128 {
-    if price <= 0 || decimals > 24 {
-        panic_with_error!(env, Error::NoPrice);
+    match rate_of(decimals, price) {
+        Some(rate) => rate,
+        None => panic_with_error!(env, Error::NoPrice),
     }
-    10i128.pow(decimals + RATE_DECIMALS) / price
+}
+
+/// `to_rate` without panicking: None for a price that gives no usable rate.
+fn rate_of(decimals: u32, price: i128) -> Option<i128> {
+    if price <= 0 || decimals > 24 {
+        return None;
+    }
+    let rate = 10i128.pow(decimals + RATE_DECIMALS) / price;
+    (rate > 0).then_some(rate)
 }
 
 /// Spot carried over `tenor` seconds at `carry_bps` a year.
@@ -619,7 +736,58 @@ pub fn settlement(side: Side, notional: i128, rate: i128, fixing: i128, margin: 
         Side::BuyUsd => fixing - rate,
         Side::SellUsd => rate - fixing,
     };
-    (notional * diff).div_euclid(fixing).clamp(-margin, margin)
+    match notional.checked_mul(diff) {
+        Some(v) => v.div_euclid(fixing).clamp(-margin, margin),
+        // Only an extreme fixing overflows, and the result is clamped to the margin anyway.
+        None if diff > 0 => margin,
+        None => -margin,
+    }
+}
+
+enum Fixing {
+    /// The rate and when the oracle recorded it.
+    Found(i128, u64),
+    /// The oracle hasn't reached the fixing yet.
+    Pending,
+    /// The oracle has passed the window without a usable record.
+    Missing,
+}
+
+/// The fixing: the oracle's record at maturity, or the first one within
+/// `FIXING_WINDOW` periods after it. The oracle only appends, so this is the same
+/// answer whenever it is asked, as long as the oracle still keeps those records.
+fn fixing(env: &Env, hedge: &Hedge) -> Fixing {
+    let oracle = PriceOracleClient::new(env, &get(env, &DataKey::Oracle));
+    let asset = Asset::Other(hedge.currency.clone());
+    let latest = match oracle.lastprice(&asset) {
+        Some(r) if r.timestamp >= hedge.maturity => r.timestamp,
+        _ => return Fixing::Pending,
+    };
+    let resolution = (oracle.resolution() as u64).max(1);
+    let decimals = oracle.decimals();
+    let last_in_window = hedge.maturity + FIXING_WINDOW * resolution;
+    let mut at = hedge.maturity;
+    while at <= latest && at <= last_in_window {
+        let record = oracle.price(&asset, &at).filter(|r| r.timestamp == at);
+        if let Some(rate) = record.and_then(|r| rate_of(decimals, r.price)) {
+            return Fixing::Found(rate, at);
+        }
+        at += resolution;
+    }
+    if latest >= last_in_window {
+        Fixing::Missing
+    } else {
+        Fixing::Pending
+    }
+}
+
+/// Holds `amount` for `owner` until it claims it.
+fn hold(env: &Env, owner: &Address, amount: i128) {
+    let key = DataKey::Claim(owner.clone());
+    let held: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+    env.storage().persistent().set(&key, &(held + amount));
+    let ttl = DAY_LEDGERS.saturating_mul(120).min(env.storage().max_ttl());
+    env.storage().persistent().extend_ttl(&key, ttl, ttl);
 }
 
 fn price(env: &Env, currency: &Symbol, side: Side, notional: i128, tenor: u64, cap_bps: u32, market: &Market) -> Quote {
@@ -644,6 +812,10 @@ fn price(env: &Env, currency: &Symbol, side: Side, notional: i128, tenor: u64, c
     }
     let spot = to_rate(env, oracle.decimals(), last.price);
     let forward = forward_rate(spot, market.carry_bps, tenor);
+    let rate = locked_rate(forward, side, market.spread_bps);
+    if forward <= 0 || rate <= 0 {
+        panic_with_error!(env, Error::RateOutOfRange);
+    }
     let resolution = (oracle.resolution() as u64).max(1);
     let maturity = (now + tenor).div_ceil(resolution) * resolution;
     let margin = notional * cap_bps as i128 / BPS;
@@ -654,7 +826,7 @@ fn price(env: &Env, currency: &Symbol, side: Side, notional: i128, tenor: u64, c
         spot,
         spot_at: last.timestamp,
         forward,
-        rate: locked_rate(forward, side, market.spread_bps),
+        rate,
         margin,
         maturity,
     }
@@ -675,6 +847,7 @@ fn active_market(env: &Env, currency: &Symbol) -> Market {
 fn validate_policy(env: &Env, p: &Policy) {
     let valid = p.min_tenor > 0
         && p.min_tenor <= p.max_tenor
+        && p.max_tenor <= MAX_TENOR
         && p.max_age > 0
         && p.min_cap_bps > 0
         && p.min_cap_bps <= p.max_cap_bps
@@ -687,7 +860,7 @@ fn validate_policy(env: &Env, p: &Policy) {
 /// Ledgers a hedge record must live: past its maturity by a month, within the network's limit.
 fn record_ttl(env: &Env, maturity: u64) -> u32 {
     let until = maturity.saturating_sub(env.ledger().timestamp()) / 5;
-    let wanted = (until as u32).saturating_add(RECORD_AFTER_MATURITY_LEDGERS);
+    let wanted = u32::try_from(until).unwrap_or(u32::MAX).saturating_add(RECORD_AFTER_MATURITY_LEDGERS);
     wanted.min(env.storage().max_ttl())
 }
 
