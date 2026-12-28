@@ -118,9 +118,12 @@ function openDialog({ title, body, actions, onAction, onOpen }) {
   $('console-dialog-title').textContent = title;
   $('console-dialog-body').innerHTML = body;
   $('console-dialog-error').textContent = '';
+  // Cancel is type="button": pressing Enter in a field submits the form's first submit
+  // button, which must be the action, not Cancel.
   $('console-dialog-actions').innerHTML = actions
-    .map((a) => `<button class="btn ${a.kind ?? ''}" value="${esc(a.value)}"${a.value === 'cancel' ? ' formnovalidate' : ''}>${esc(a.label)}</button>`)
+    .map((a) => `<button class="btn ${a.kind ?? ''}" value="${esc(a.value)}"${a.value === 'cancel' ? ' type="button"' : ''}>${esc(a.label)}</button>`)
     .join('');
+  for (const cancel of $('console-dialog-actions').querySelectorAll('button[value="cancel"]')) cancel.addEventListener('click', () => dialog.close('cancel'));
   return new Promise((resolve) => {
     const form = $('console-dialog-form');
     const onSubmit = async (event) => {
@@ -705,10 +708,21 @@ async function newLink() {
 }
 $('link-new').addEventListener('click', newLink);
 
+/** A link of this workspace and mode by id, read page by page (the console API lists links newest first). */
+async function findLink(id) {
+  let before = '';
+  for (let pages = 0; pages < 50; pages++) {
+    const page = await capi(withMode(`/links?limit=100${before ? `&before=${encodeURIComponent(before)}` : ''}`));
+    const found = page.data.find((x) => x.id === id);
+    if (found || !page.hasMore || !page.data.length) return found ?? null;
+    before = page.data.at(-1).id;
+  }
+  return null;
+}
+
 async function showLink(id) {
   try {
-    const { data } = await capi(withMode('/links?limit=100'));
-    const l = data.find((x) => x.id === id);
+    const l = await findLink(id);
     if (!l) return openDrawer('Payment link', errorBox(new Error('This link is in the other mode, or was made by another workspace.')));
     openDrawer('Payment link', `
       <p>${linkState(l)}</p>
