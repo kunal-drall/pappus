@@ -91,6 +91,9 @@ const TOOL_NAMES = [
   'build_rate_lock',
   'list_rate_locks',
   'build_rate_lock_settlement',
+  'swap_markets',
+  'quote_swap',
+  'build_swap',
 ];
 
 test('initialize echoes a supported version and otherwise offers the newest handshake version', async () => {

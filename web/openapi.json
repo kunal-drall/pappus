@@ -92,6 +92,10 @@
       "externalDocs": {
         "url": "https://pappus.dev/docs#ref-hedges"
       }
+    },
+    {
+      "name": "Swaps",
+      "description": "Swap USDC and local-currency coins at Reflector's FX rate plus a known spread, from an FX Pool contract with trading limits and circuit breakers. Testnet, with simulated pesos."
     }
   ],
   "paths": {
@@ -3144,6 +3148,206 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable",
             "description": "HEDGE_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/v1/swaps/markets": {
+      "get": {
+        "operationId": "swapMarkets",
+        "tags": [
+          "Swaps"
+        ],
+        "summary": "List swap pools",
+        "description": "Each FX Pool: the oracle's rate, what one USDC buys and costs after the spread, reserves, what the 5-minute and daily trading limits still allow, and whether the circuit breakers have stopped it.",
+        "parameters": [
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "testnet"
+              ],
+              "default": "testnet"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pools.",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwapMarkets"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "TESTNET_ONLY."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": "SWAP_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/v1/swaps/quote": {
+      "post": {
+        "operationId": "quoteSwap",
+        "tags": [
+          "Swaps"
+        ],
+        "summary": "Quote a swap",
+        "description": "What the pool gives right now for selling amount of sell, priced by the contract at the oracle's rate less the spread. Checks the pool's inventory and trading limits too, so a quote that would fail at signing fails here.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwapTerms"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The quote.",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwapQuote"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "INVALID_AMOUNT, UNSUPPORTED_PAIR, SAME_ASSET or TESTNET_ONLY."
+          },
+          "409": {
+            "description": "POOL_CLOSED, INSUFFICIENT_LIQUIDITY or TRADING_LIMIT (details.resetsAt).",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": "SWAP_UNAVAILABLE, NO_REFERENCE, PRICE_STALE or BREAKER_OPEN."
+          }
+        }
+      }
+    },
+    "/v1/swaps": {
+      "post": {
+        "operationId": "createSwap",
+        "tags": [
+          "Swaps"
+        ],
+        "summary": "Build a swap",
+        "description": "An unsigned transaction calling the pool's swap for the account, with the least it accepts (the quote less maxSlippagePercent) written into the call: if the rate moves further before it lands, the contract refuses with RATE_MOVED. An account that can't hold what it buys gets TRUSTLINE_REQUIRED with an unsigned trustline in details.xdr to sign first.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwapCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The transaction to sign.",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwapTransaction"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "INVALID_ACCOUNT, INVALID_AMOUNT, UNSUPPORTED_PAIR, SAME_ASSET, TOLERANCE_TOO_HIGH or TESTNET_ONLY."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "SOURCE_NOT_FOUND."
+          },
+          "409": {
+            "description": "TRUSTLINE_REQUIRED (details.xdr), POOL_CLOSED, INSUFFICIENT_LIQUIDITY or TRADING_LIMIT.",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable",
+            "description": "INSUFFICIENT_BALANCE."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": "SWAP_UNAVAILABLE, NO_REFERENCE, PRICE_STALE or BREAKER_OPEN."
           }
         }
       }
@@ -8969,6 +9173,463 @@
             }
           }
         }
+      },
+      "SwapPool": {
+        "type": "object",
+        "required": [
+          "currency",
+          "name",
+          "contract",
+          "asset",
+          "status",
+          "statusText",
+          "rate",
+          "rateAt",
+          "spreadPercent",
+          "weekend",
+          "dollarBuys",
+          "dollarCosts",
+          "reserves",
+          "limits",
+          "breakers"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "example": "ARS"
+          },
+          "name": {
+            "type": "string"
+          },
+          "contract": {
+            "type": "string",
+            "description": "The FX Pool contract"
+          },
+          "asset": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "issuer": {
+                "type": "string",
+                "nullable": true
+              },
+              "contract": {
+                "type": "string",
+                "description": "Its Stellar Asset Contract",
+                "nullable": true
+              },
+              "simulated": {
+                "type": "boolean",
+                "description": "A Pappus test asset, not a real stablecoin"
+              }
+            }
+          },
+          "status": {
+            "type": "string",
+            "description": "open, or why the pool is not swapping",
+            "enum": [
+              "open",
+              "paused",
+              "stale",
+              "breaker",
+              "no_price"
+            ]
+          },
+          "statusText": {
+            "type": "string"
+          },
+          "rate": {
+            "type": "string",
+            "description": "The oracle rate: units of the currency per US dollar, up to 14 decimals",
+            "nullable": true
+          },
+          "rateAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "spreadPercent": {
+            "type": "string",
+            "description": "The spread now: the weekend spread from Friday 21:00 to Sunday 21:00 UTC"
+          },
+          "weekend": {
+            "type": "boolean"
+          },
+          "dollarBuys": {
+            "type": "string",
+            "description": "Units of the currency one USDC buys now",
+            "nullable": true
+          },
+          "dollarCosts": {
+            "type": "string",
+            "description": "Units of the currency one USDC costs now",
+            "nullable": true
+          },
+          "reserves": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "description": "Inventory",
+              "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+            }
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "window": {
+                "type": "object",
+                "required": [
+                  "limit",
+                  "net",
+                  "dollarsInLeft",
+                  "dollarsOutLeft",
+                  "resetsAt"
+                ],
+                "properties": {
+                  "limit": {
+                    "type": "string",
+                    "description": "USDC that may flow in or out, net, per window",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "net": {
+                    "type": "string",
+                    "description": "Net USDC into the pool this window; negative when out",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "dollarsInLeft": {
+                    "type": "string",
+                    "description": "USDC that may still come in: people buying the currency",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "dollarsOutLeft": {
+                    "type": "string",
+                    "description": "USDC that may still go out: people selling the currency",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "resetsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              },
+              "day": {
+                "type": "object",
+                "required": [
+                  "limit",
+                  "net",
+                  "dollarsInLeft",
+                  "dollarsOutLeft",
+                  "resetsAt"
+                ],
+                "properties": {
+                  "limit": {
+                    "type": "string",
+                    "description": "USDC that may flow in or out, net, per window",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "net": {
+                    "type": "string",
+                    "description": "Net USDC into the pool this window; negative when out",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "dollarsInLeft": {
+                    "type": "string",
+                    "description": "USDC that may still come in: people buying the currency",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "dollarsOutLeft": {
+                    "type": "string",
+                    "description": "USDC that may still go out: people selling the currency",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  },
+                  "resetsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          },
+          "breakers": {
+            "type": "object",
+            "properties": {
+              "maxAgeSec": {
+                "type": "integer",
+                "description": "Oldest oracle rate a swap may use"
+              },
+              "maxJumpPercent": {
+                "type": "string",
+                "description": "Largest move between consecutive oracle records before swaps stop"
+              },
+              "weekdaySpreadPercent": {
+                "type": "string"
+              },
+              "weekendSpreadPercent": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "SwapMarkets": {
+        "type": "object",
+        "required": [
+          "network",
+          "oracle",
+          "settlementAsset",
+          "pools"
+        ],
+        "properties": {
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet"
+            ]
+          },
+          "oracle": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "resolutionSec": {
+                "type": "integer"
+              }
+            }
+          },
+          "settlementAsset": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "contract": {
+                "type": "string"
+              }
+            }
+          },
+          "pools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwapPool"
+            }
+          }
+        }
+      },
+      "SwapTerms": {
+        "type": "object",
+        "required": [
+          "sell",
+          "buy",
+          "amount"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet"
+            ],
+            "default": "testnet"
+          },
+          "sell": {
+            "type": "string",
+            "description": "USDC or a pool currency (case-insensitive)",
+            "example": "USDC"
+          },
+          "buy": {
+            "type": "string",
+            "description": "The other side: a pool currency or USDC",
+            "example": "ARS"
+          },
+          "amount": {
+            "type": "string",
+            "description": "How much of sell to sell, up to 7 decimals",
+            "pattern": "^[0-9]+(\\.[0-9]{1,7})?$",
+            "example": "10"
+          }
+        }
+      },
+      "SwapQuote": {
+        "type": "object",
+        "required": [
+          "network",
+          "contract",
+          "sell",
+          "buy",
+          "rate",
+          "rateAt",
+          "spreadPercent",
+          "fee",
+          "effectiveRate",
+          "weekend",
+          "simulated"
+        ],
+        "properties": {
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet"
+            ]
+          },
+          "contract": {
+            "type": "string"
+          },
+          "sell": {
+            "type": "object",
+            "required": [
+              "asset",
+              "amount"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "description": "USDC or the currency code"
+              },
+              "amount": {
+                "type": "string",
+                "description": "7 decimals",
+                "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+              }
+            }
+          },
+          "buy": {
+            "type": "object",
+            "required": [
+              "asset",
+              "amount"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "description": "USDC or the currency code"
+              },
+              "amount": {
+                "type": "string",
+                "description": "7 decimals",
+                "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+              }
+            }
+          },
+          "rate": {
+            "type": "string",
+            "description": "The oracle rate the swap fills at, before the spread"
+          },
+          "rateAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "spreadPercent": {
+            "type": "string"
+          },
+          "fee": {
+            "type": "object",
+            "required": [
+              "asset",
+              "amount"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "description": "USDC or the currency code"
+              },
+              "amount": {
+                "type": "string",
+                "description": "7 decimals",
+                "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+              }
+            }
+          },
+          "effectiveRate": {
+            "type": "string",
+            "description": "Units of the currency per USDC this swap gets or pays, after the spread"
+          },
+          "weekend": {
+            "type": "boolean"
+          },
+          "simulated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SwapCreateRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SwapTerms"
+          },
+          {
+            "type": "object",
+            "required": [
+              "account"
+            ],
+            "properties": {
+              "account": {
+                "type": "string",
+                "description": "The G... account that sells, signs and receives",
+                "pattern": "^G[A-Z2-7]{55}$"
+              },
+              "maxSlippagePercent": {
+                "type": "string",
+                "description": "How far below the quote the swap may fill, 0 to 3. Default 0.5",
+                "pattern": "^[0-9](\\.[0-9]{1,2})?$"
+              }
+            }
+          }
+        ]
+      },
+      "SwapTransaction": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SwapQuote"
+          },
+          {
+            "type": "object",
+            "required": [
+              "account",
+              "minReceived",
+              "xdr",
+              "networkPassphrase"
+            ],
+            "properties": {
+              "account": {
+                "type": "string"
+              },
+              "minReceived": {
+                "type": "object",
+                "required": [
+                  "asset",
+                  "amount"
+                ],
+                "properties": {
+                  "asset": {
+                    "type": "string",
+                    "description": "USDC or the currency code"
+                  },
+                  "amount": {
+                    "type": "string",
+                    "description": "7 decimals",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  }
+                }
+              },
+              "xdr": {
+                "type": "string",
+                "description": "Unsigned transaction envelope, base64"
+              },
+              "networkPassphrase": {
+                "type": "string"
+              },
+              "submit": {
+                "type": "string"
+              }
+            }
+          }
+        ]
       }
     },
     "parameters": {

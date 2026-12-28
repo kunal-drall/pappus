@@ -47,6 +47,7 @@
         <li><a href="#cashouts">Cash out to a bank</a></li>
         <li><a href="#guide-sim">Try a corridor in the simulator</a></li>
         <li><a href="#guide-hedge">Lock an exchange rate</a></li>
+        <li><a href="#guide-swap">Swap at the reference rate</a></li>
       </ul>
       <p class="toc-heading">Concepts</p>
       <ul>
@@ -66,6 +67,7 @@
         <li><a href="#ref-cashouts">Cash-outs</a></li>
         <li><a href="#ref-sim">Simulator</a></li>
         <li><a href="#ref-hedges">Rate locks</a></li>
+        <li><a href="#ref-swaps">Swaps</a></li>
         <li><a href="#ref-errors">Error codes</a></li>
         <li><a href="#limits">Limits of this release</a></li>
       </ul>
@@ -309,6 +311,7 @@ claude mcp add --transport http pappus https://pappus.dev/mcp --header <span cla
             <tr><td><code>create_payment_link</code>, <code>list_payment_links</code>, <code>update_payment_link</code></td><td>With a secret key: make a checkout link, see what each link has taken, switch one off or rename it.</td></tr>
             <tr><td><code>list_cashout_anchors</code>, <code>get_cashout</code>, <code>build_cashout_payment</code></td><td>Anchors that pay out to banks, where a cash-out stands, and the payment that funds it once the anchor is ready. The person starts a cash-out in the console, where the anchor collects their details.</td></tr>
             <tr><td><code>quote_rate_lock</code>, <code>build_rate_lock</code>, <code>list_rate_locks</code>, <code>build_rate_lock_settlement</code></td><td>On testnet: what a <a href="#guide-hedge">rate lock</a> would fix and pay, the unsigned transaction that opens it from the business's account, its locks, and the settlement once one matures.</td></tr>
+            <tr><td><code>swap_markets</code>, <code>quote_swap</code>, <code>build_swap</code></td><td>On testnet: the <a href="#guide-swap">swap pools</a> with their rates, reserves and limits, what a swap gives now, and the unsigned transaction for the account to sign.</td></tr>
           </tbody>
         </table>
         <p>No tool can move funds. The assistant prepares; the person signs in their own wallet, and the floor is in the transaction they sign. A key on the connection only lets the assistant manage your links; it can't sign or send anything.</p>
@@ -448,6 +451,30 @@ curl -X POST https://pappus.dev/v1/hedges -H 'content-type: application/json' \
 curl -X POST https://pappus.dev/v1/hedges/hg_12/settle -H 'content-type: application/json' -d '{"account":"G…"}'</pre>
         <p>A signed transaction goes to <code>POST /v1/transactions</code>. The open transaction carries a limit: the locked rate plus <code>maxSlippagePercent</code> (0.5% unless set), so if the oracle moves between quote and signature the contract refuses it with <code>RATE_MOVED</code> instead of locking a worse rate. <a href="/app">The rate-lock app</a> runs the same calls with a wallet.</p>
         <p>Rate locks are a derivative. On testnet they use test USDC and the carry and spread are illustrative, set by Pappus as the pool's operator. Pappus will offer them with real money only through a licensed partner, so there is no mainnet contract.</p>
+      </section>
+
+      <section id="guide-swap">
+        <h2>Swap at the reference rate <span class="status testnet">Testnet</span></h2>
+        <p>Local-currency coins on Stellar trade on thin order books: a large order walks the book, and on a quiet day there may be no book at all. An FX Pool quotes a price instead of matching orders. It's a <a href="https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ">contract</a> that holds both coins and swaps them at <a href="https://reflector.network">Reflector</a>'s FX rate plus a fixed spread, whatever the size within its limits. The same oracle sets the floor for payments, so a business sees one rate everywhere.</p>
+        <table class="ruled kv">
+          <tbody>
+            <tr><th scope="row">Price</th><td>The oracle's rate, in units of the currency per US dollar. Selling dollars gives <code>amount × rate</code> less the spread; selling the currency gives <code>amount ÷ rate</code> less the spread. Both are rounded toward the pool.</td></tr>
+            <tr><th scope="row">Spread</th><td>0.3% each way on testnet. From Friday 21:00 to Sunday 21:00 UTC, while FX markets are shut and the oracle's rate goes quiet, it widens to 1% instead of the pool closing.</td></tr>
+            <tr><th scope="row">Your minimum</th><td>The swap call carries the least you accept: the quote less <code>maxSlippagePercent</code> (0.5% unless set). If the rate moves further before it lands, the contract refuses with <code>RATE_MOVED</code> and nothing moves.</td></tr>
+            <tr><th scope="row">Circuit breakers</th><td>Swaps stop when the oracle's rate is more than 10 minutes old (<code>PRICE_STALE</code>), or when it moved more than 3% from the oracle's previous record (<code>BREAKER_OPEN</code>). Both clear on their own when the oracle next publishes a rate in line with the last.</td></tr>
+            <tr><th scope="row">Trading limits</th><td>Net dollars in or out are capped per 5 minutes and per UTC day (50 and 250 USDC on testnet), so a bad price or a drained reserve costs at most a window's worth. <code>GET /v1/swaps/markets</code> shows what's left.</td></tr>
+            <tr><th scope="row">Reserves</th><td>The contract's own balances. The spread stays in the pool. The operator can top it up, withdraw from it or pause it, but can't touch a swap in progress or change the oracle or the coins.</td></tr>
+          </tbody>
+        </table>
+<pre class="code"><span class="c"># what 10 USDC buys in test pesos right now</span>
+curl -X POST https://pappus.dev/v1/swaps/quote -H 'content-type: application/json' \
+  -d '{"sell":"USDC","buy":"ARS","amount":"10"}'
+
+<span class="c"># the same swap for your account: an unsigned transaction to sign in your wallet</span>
+curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
+  -d '{"sell":"USDC","buy":"ARS","amount":"10","account":"G…"}'</pre>
+        <p>A signed transaction goes to <code>POST /v1/transactions</code>. An account without a trustline for the coin it's buying gets <code>TRUSTLINE_REQUIRED</code>, with an unsigned trustline in <code>details.xdr</code>: sign that first, then build the swap again. <a href="/app#swap">The app</a> runs the same calls with a wallet.</p>
+        <p>On testnet the pool trades <code>ARS</code> issued by the Pappus test issuer, not a real peso stablecoin. A mainnet pool needs an anchor partner to supply the currency side of its inventory.</p>
       </section>
 
       <section id="guard">
@@ -659,6 +686,16 @@ curl -X POST https://pappus.dev/v1/hedges/hg_12/settle -H 'content-type: applica
         <p><code>{"account":"G…"}</code>, the owner. Returns the <code>amount</code> held for it and an unsigned <code>xdr</code> that sends it. 409 <code>NOTHING_TO_CLAIM</code> if nothing is held. 300 per client per hour.</p>
       </section>
 
+      <section id="ref-swaps" class="ref">
+        <h2>Swaps <span class="status testnet">Testnet</span></h2>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/swaps/markets</h3>
+        <p>The oracle and each pool: its <code>contract</code> and coin, <code>status</code> (<code>open</code>, <code>paused</code>, <code>stale</code>, <code>breaker</code> or <code>no_price</code>) with <code>statusText</code>, the oracle <code>rate</code> and <code>rateAt</code>, the <code>spreadPercent</code> now, <code>dollarBuys</code> and <code>dollarCosts</code> (units of the currency one USDC buys or costs after the spread), <code>reserves</code>, and <code>limits.window</code> and <code>limits.day</code>: the <code>limit</code>, the <code>net</code> flow so far, <code>dollarsInLeft</code>, <code>dollarsOutLeft</code> and <code>resetsAt</code>.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/swaps/quote</h3>
+        <p><code>sell</code> and <code>buy</code> (one of them <code>USDC</code>, the other a pool's currency) and <code>amount</code> of <code>sell</code>. Returns <code>sell</code> and <code>buy</code> as <code>{asset, amount}</code>, the oracle <code>rate</code> and <code>rateAt</code>, <code>spreadPercent</code>, the <code>fee</code> kept, <code>effectiveRate</code> after the spread, and <code>weekend</code>. Checks the pool's inventory and trading limits, so a swap that would fail fails here. 1,200 per client per hour.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/swaps</h3>
+        <p>The quote's fields plus <code>account</code> (a G address holding what it sells) and optional <code>maxSlippagePercent</code> (0 to 3). Returns the quote, <code>minReceived</code> written into the call, and an unsigned <code>xdr</code> for the account to sign. 300 per client per hour.</p>
+      </section>
+
       <section id="ref-errors" class="ref">
         <h2>Error codes</h2>
         <table class="ruled params">
@@ -715,9 +752,13 @@ curl -X POST https://pappus.dev/v1/hedges/hg_12/settle -H 'content-type: applica
             <tr><td><code>HEDGE_UNAVAILABLE</code></td><td>Rate locks run on testnet, and this server has no FX Hedge contract configured (503). On mainnet they answer <code>TESTNET_ONLY</code>.</td></tr>
             <tr><td><code>UNSUPPORTED_CURRENCY</code>, <code>MARKET_CLOSED</code></td><td>No rate lock market for that currency (the message lists the ones there are), or its operator has paused it.</td></tr>
             <tr><td><code>INVALID_SIDE</code>, <code>INVALID_TENOR</code>, <code>INVALID_CAP</code></td><td>Rate lock terms: <code>side</code> isn't <code>buy_usd</code> or <code>sell_usd</code>, the tenor isn't 10 minutes to 90 days written like <code>30d</code>, or <code>capPercent</code> isn't 5 to 50. <code>maxSlippagePercent</code> over 3 is <code>TOLERANCE_TOO_HIGH</code>.</td></tr>
-            <tr><td><code>PRICE_STALE</code>, <code>RATE_MOVED</code></td><td>The oracle's latest rate is older than 15 minutes, so no lock opens (503); or the rate moved past your limit between the quote and the signature (409). Quote again.</td></tr>
+            <tr><td><code>PRICE_STALE</code>, <code>RATE_MOVED</code></td><td>The oracle's latest rate is too old to lock or swap at: over 6 minutes for a rate lock, over 10 for a swap (503); or the rate moved past your limit between the quote and the signature (409). Quote again.</td></tr>
             <tr><td><code>POOL_EXHAUSTED</code></td><td>The pool doesn't have enough free USDC to match the margin (409). Try a smaller amount or a lower <code>capPercent</code>.</td></tr>
             <tr><td><code>HEDGE_NOT_FOUND</code>, <code>HEDGE_CLOSED</code>, <code>HEDGE_NOT_MATURED</code>, <code>FIXING_PENDING</code></td><td>No such rate lock (404); it's already settled or voided (409); its date hasn't come (409); or the oracle hasn't published the price for that five-minute mark yet: try again in a few minutes (409).</td></tr>
+            <tr><td><code>SWAP_UNAVAILABLE</code>, <code>POOL_CLOSED</code></td><td>No swap pool is deployed on this network (503); or its operator has paused it (409).</td></tr>
+            <tr><td><code>BREAKER_OPEN</code></td><td>The oracle's rate moved more than the pool allows from its previous record, or that record is missing. Swaps resume when the next record agrees, within minutes (503).</td></tr>
+            <tr><td><code>INSUFFICIENT_LIQUIDITY</code>, <code>TRADING_LIMIT</code></td><td>The pool holds too little of what you're buying; or the swap would take its net flow for the 5-minute window or the day past the limit, with <code>details.resetsAt</code> (409). Try a smaller amount.</td></tr>
+            <tr><td><code>TRUSTLINE_REQUIRED</code></td><td>The account can't hold what it's buying. <code>details.xdr</code> is an unsigned trustline: sign and submit it, then build the swap again (409).</td></tr>
             <tr><td><code>RATE_OUT_OF_RANGE</code>, <code>NOTHING_TO_CLAIM</code></td><td>The rate for this tenor would not be positive: choose a shorter tenor (422); or nothing is held for the account to claim (409).</td></tr>
             <tr><td><code>UPSTREAM_UNAVAILABLE</code></td><td>A Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) didn’t answer in time (502, with <code>Retry-After</code>). Nothing on our side broke; send the same request again. Resending a signed transaction is safe, since Stellar applies it at most once.</td></tr>
             <tr><td><code>INTERNAL</code></td><td>A bug on our side (500). Quote the <code>requestId</code> when you report it.</td></tr>

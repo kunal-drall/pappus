@@ -71,6 +71,8 @@ export interface NetworkConfig {
   previousAccountWasm: string[];
   /** Deployed FX Hedge contract (rate locks), if any. Testnet only for now. */
   hedgeContract: string | null;
+  /** Deployed FX Pool contracts (oracle-priced swaps against USDC), by currency code. */
+  swapPools: Record<string, string>;
   stablecoins: Record<string, Stablecoin>;
   cctp: { domain: number; forwarder: string; irisUrl: string };
 }
@@ -103,6 +105,14 @@ interface Deployment {
   pq_account_previous?: Array<{ wasm?: string }>;
   simulation?: { issuer?: string };
   hedge?: { contract?: string };
+  pools?: Record<string, { contract?: string }>;
+}
+
+/** FX Pool contracts by currency: PAPPUS_<NET>_SWAP_POOLS ("ARS=C…,PEN=C…"), else those scripts/deploy-pool.ts recorded. */
+function swapPools(name: NetworkName): Record<string, string> {
+  const listed = env(`PAPPUS_${name.toUpperCase()}_SWAP_POOLS`);
+  if (listed) return Object.fromEntries(listed.split(',').map((pair) => pair.trim().split('=') as [string, string]).filter(([code, id]) => code && id));
+  return Object.fromEntries(Object.entries(deployment(name).pools ?? {}).flatMap(([code, p]) => (p.contract ? [[code, p.contract]] : [])));
 }
 
 /** Test assets for the simulator, once scripts/sim-setup.ts has issued them. */
@@ -141,6 +151,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     accountWasmHash: env('PAPPUS_TESTNET_ACCOUNT_WASM') ?? deployment('testnet').wasm?.pq_account ?? null,
     previousAccountWasm: (deployment('testnet').pq_account_previous ?? []).flatMap((p) => (p.wasm ? [p.wasm] : [])),
     hedgeContract: env('PAPPUS_TESTNET_HEDGE') ?? deployment('testnet').hedge?.contract ?? null,
+    swapPools: swapPools('testnet'),
     stablecoins: {
       USDC: {
         code: 'USDC',
@@ -179,6 +190,8 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     previousAccountWasm: (deployment('mainnet').pq_account_previous ?? []).flatMap((p) => (p.wasm ? [p.wasm] : [])),
     // Rate locks are derivatives: no mainnet contract until they're offered under a licence.
     hedgeContract: null,
+    // Swaps against simulated coins are testnet-only; mainnet pools need real anchor inventory.
+    swapPools: {},
     stablecoins: {
       USDC: {
         code: 'USDC',

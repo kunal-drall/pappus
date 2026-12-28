@@ -7,7 +7,8 @@
   "wasm": {
     "fx_guard": "8df3a4b766214a87110977792954f563aa69e24fa43373ed2674f0612bb5a502",
     "pq_account": "b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211",
-    "fx_hedge": "0cefb6c0ff2f0a2303bedb0ffe48a31af47b78b72fe9dec235cf068382121aa2"
+    "fx_hedge": "0cefb6c0ff2f0a2303bedb0ffe48a31af47b78b72fe9dec235cf068382121aa2",
+    "fx_pool": "2d6732ae9db4515451fe94a3c132d669d53ce7a713e53ba8d0a65c22126bb1dd"
   },
   "guard": {
     "contract": "CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y",
@@ -119,5 +120,33 @@
       "retire_tx": "9688524089730ef3027a1b0c809468a4124ea94428e25ea26b3b3347ef6a503f",
       "note": "No open hedges at retirement; 251.0011474 free USDC withdrawn to the operator."
     }
-  ]
+  ],
+  "pools": {
+    "ARS": {
+      "contract": "CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ",
+      "operator": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
+      "usd": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "local": "CCMX3EXR7Q7IK2LCMLO5M4NVGL4UEPCO3N526J3JEM7ENC5T4GMX67FJ",
+      "symbol": "ARS",
+      "oracle": "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
+      "config": {
+        "spreadBps": 30,
+        "weekendSpreadBps": 100,
+        "maxAgeSec": 600,
+        "maxJumpBps": 300,
+        "limitWindow": "50",
+        "limitDay": "250"
+      },
+      "upload_tx": "5474ab7ff4e7c8a6d941c526e2c9e1bef5e8d1473a74f06e2ff2ba2d7c147a23",
+      "create_tx": "44a7f9b68a84782617fd17122a738bfc0b04b3a83438df105b37407dc379fbe7",
+      "deployedAt": "2026-12-28T06:51:03.573Z",
+      "stock_txs": [
+        {
+          "usd": "e213b620895a74574f2973cdf6369fc483b8bd122a2f8e267ed7b90ebebfa114",
+          "ARS": "100000",
+          "local": "2b28b553252f2b8948a0da62eebfcba54e5ceeaf769e1b447a1d135aaa61278d"
+        }
+      ]
+    }
+  }
 }
