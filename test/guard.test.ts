@@ -63,9 +63,39 @@ test('with only official feeds the reference is their median', () => {
 });
 
 test('stale feed is ignored', () => {
-  const r = computeReference([fx(), feed('market', MARKET_RATE, NOW - 10_000)], { ...DEFAULT_POLICY, minFeeds: 1 }, NOW);
+  const r = computeReference([fx(), feed('fiat2', MARKET_RATE, NOW - 10_000, 'official')], { ...DEFAULT_POLICY, minFeeds: 1 }, NOW);
   assert.equal(r.feedsUsed, 1);
   assert.equal(r.rate, FX_RATE);
+});
+
+test('a stale official feed does not drop the basis bound', () => {
+  const depegged = [marketAt('market', 120_000_000_000_000n), marketAt('dex', 120_000_000_000_000n)];
+  assert.throws(
+    () => computeReference([fx(), ...depegged], DEFAULT_POLICY, NOW),
+    (e: unknown) => e instanceof GuardError && e.code === 'BASIS_TOO_WIDE',
+  );
+  // Two market feeds still meet minFeeds, but the pair has an official feed and none is fresh.
+  assert.throws(
+    () => computeReference([feed('fiat', FX_RATE, NOW - 10_000), ...depegged], DEFAULT_POLICY, NOW),
+    (e: unknown) => e instanceof GuardError && e.code === 'NOT_ENOUGH_FRESH_FEEDS',
+  );
+});
+
+test('stale market feeds do not fall back to the official rate', () => {
+  const officials = [fx(), feed('fiat2', FX_RATE, NOW - 60, 'official')];
+  assert.equal(computeReference([...officials, market()], DEFAULT_POLICY, NOW).rate, MARKET_RATE);
+  assert.throws(
+    () => computeReference([...officials, feed('market', MARKET_RATE, NOW - 10_000)], DEFAULT_POLICY, NOW),
+    (e: unknown) => e instanceof GuardError && e.code === 'NOT_ENOUGH_FRESH_FEEDS',
+  );
+});
+
+test('official feeds that disagree are an error, even with a market', () => {
+  const second = feed('fiat2', rateFromPrices(ONE, 110_000_000_000_000n), NOW - 60, 'official'); // EUR at 1.10
+  assert.throws(
+    () => computeReference([fx(), second, market()], DEFAULT_POLICY, NOW, { maxBasisBps: 1200 }),
+    (e: unknown) => e instanceof GuardError && e.code === 'SPREAD_TOO_WIDE',
+  );
 });
 
 test('too few fresh feeds is an error', () => {

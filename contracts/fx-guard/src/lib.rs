@@ -16,6 +16,9 @@
 //! 3. the market may sit at most the pair's `max_basis_bps` from the official
 //!    rate (`BasisTooWide`), which bounds a manipulated or depegged market.
 //!
+//! A pair configured with both kinds of feed answers only while at least one
+//! feed of each kind is fresh, so the basis bound can't be skipped.
+//!
 //! A pair with no market feed uses the median official rate. Callers turn the
 //! answer into a hard floor for a swap: the
 //! `floor` value becomes `destMin` on a Stellar path payment (or `amount_out_min`
@@ -489,6 +492,16 @@ fn compute_reference(env: &Env, policy: &Policy, config: &PairConfig) -> Referen
     if (count as u32) < policy.min_feeds {
         panic_with_error!(env, Error::NotEnoughFreshFeeds);
     }
+    // A pair configured with both kinds of feed needs a fresh one of each.
+    // Otherwise a stale official feed would drop the basis bound, and stale
+    // market feeds would let a depegged coin trade at the official rate.
+    let fresh_market = fresh[..count].iter().any(|f| f.1);
+    let fresh_official = fresh[..count].iter().any(|f| !f.1);
+    let has_market = config.feeds.iter().any(|f| f.kind == FeedKind::Market);
+    let has_official = config.feeds.iter().any(|f| f.kind == FeedKind::Official);
+    if (has_market && !fresh_market) || (has_official && !fresh_official) {
+        panic_with_error!(env, Error::NotEnoughFreshFeeds);
+    }
 
     let mut jump: Option<i128> = None;
     for &(rate, is_market, spot) in fresh[..count].iter() {
@@ -518,11 +531,11 @@ fn compute_reference(env: &Env, policy: &Policy, config: &PairConfig) -> Referen
             no += 1;
         }
     }
-    let primary = if nm > 0 { &market[..nm] } else { &official[..no] };
-    let low = primary.iter().copied().min().unwrap();
-    let high = primary.iter().copied().max().unwrap();
-    let spread_bps = (high - low) * BPS / low;
-    if spread_bps > policy.max_spread_bps as i128 {
+    // Each kind's feeds must agree within the policy's spread. The reported
+    // spread is that of the feeds the rate comes from.
+    let official_spread = spread_of(&official[..no]);
+    let spread_bps = if nm > 0 { spread_of(&market[..nm]) } else { official_spread };
+    if spread_bps > policy.max_spread_bps as i128 || official_spread > policy.max_spread_bps as i128 {
         panic_with_error!(env, Error::SpreadTooWide);
     }
 
@@ -546,6 +559,14 @@ fn compute_reference(env: &Env, policy: &Policy, config: &PairConfig) -> Referen
         official_rate,
         basis_bps,
         jump_bps: jump.map(|j| j as u32),
+    }
+}
+
+/// Disagreement between rates, in bps of the lowest; 0 for none or one.
+fn spread_of(rates: &[i128]) -> i128 {
+    match (rates.iter().copied().min(), rates.iter().copied().max()) {
+        (Some(low), Some(high)) => (high - low) * BPS / low,
+        _ => 0,
     }
 }
 

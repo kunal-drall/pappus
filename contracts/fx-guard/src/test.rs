@@ -210,10 +210,73 @@ fn stale_feed_is_ignored() {
         min_feeds: 1,
         ..default_policy()
     });
-    s.market.set(&eurc(), &107_200_000_000_000, &(NOW - 10_000));
+    let second = s.env.register(MockOracle, ());
+    MockOracleClient::new(&s.env, &second).set(&symbol_short!("EUR"), &107_200_000_000_000, &(NOW - 10_000));
+    s.guard.set_pair(
+        &usdc(),
+        &eurc(),
+        &config(
+            vec![
+                &s.env,
+                official(&s.env, &s.fx.address, FeedAsset::Base, other("EUR")),
+                official(&s.env, &second, FeedAsset::Base, other("EUR")),
+            ],
+            100,
+            100,
+        ),
+    );
     let r = s.guard.reference(&usdc(), &eurc());
     assert_eq!(r.feeds_used, 1);
     assert_eq!(r.rate, FX_RATE);
+}
+
+#[test]
+fn a_stale_official_feed_does_not_drop_the_basis_bound() {
+    // Two market feeds keep min_feeds met once the official feed goes stale.
+    let s = setup();
+    let dex = s.env.register(MockOracle, ());
+    let dex_client = MockOracleClient::new(&s.env, &dex);
+    dex_client.set(&usdc(), &ONE, &(NOW - 60));
+    dex_client.set(&eurc(), &120_000_000_000_000, &(NOW - 60));
+    s.market.set(&eurc(), &120_000_000_000_000, &(NOW - 60));
+    let mut pair = s.guard.pair(&usdc(), &eurc());
+    pair.feeds.push_back(market(&dex, FeedAsset::Other(usdc()), FeedAsset::Other(eurc()), 1));
+    s.guard.set_pair(&usdc(), &eurc(), &pair);
+    let err = s.guard.try_reference(&usdc(), &eurc()).unwrap_err().unwrap();
+    assert_eq!(err, Error::BasisTooWide.into());
+
+    s.fx.set(&symbol_short!("EUR"), &107_000_000_000_000, &(NOW - 10_000));
+    let err = s.guard.try_reference(&usdc(), &eurc()).unwrap_err().unwrap();
+    assert_eq!(err, Error::NotEnoughFreshFeeds.into());
+}
+
+#[test]
+fn stale_market_feeds_do_not_fall_back_to_the_official_rate() {
+    // Two official feeds keep min_feeds met once the market feed goes stale.
+    let s = setup();
+    let second = s.env.register(MockOracle, ());
+    MockOracleClient::new(&s.env, &second).set(&symbol_short!("EUR"), &107_000_000_000_000, &(NOW - 60));
+    let mut pair = s.guard.pair(&usdc(), &eurc());
+    pair.feeds.push_back(official(&s.env, &second, FeedAsset::Base, other("EUR")));
+    s.guard.set_pair(&usdc(), &eurc(), &pair);
+    assert_eq!(s.guard.reference(&usdc(), &eurc()).rate, MARKET_RATE);
+
+    s.market.set(&eurc(), &107_200_000_000_000, &(NOW - 10_000));
+    let err = s.guard.try_reference(&usdc(), &eurc()).unwrap_err().unwrap();
+    assert_eq!(err, Error::NotEnoughFreshFeeds.into());
+}
+
+#[test]
+fn official_feeds_that_disagree_are_an_error_even_with_a_market() {
+    let s = setup();
+    let second = s.env.register(MockOracle, ());
+    MockOracleClient::new(&s.env, &second).set(&symbol_short!("EUR"), &110_000_000_000_000, &(NOW - 60));
+    let mut pair = s.guard.pair(&usdc(), &eurc());
+    pair.max_basis_bps = 1200;
+    pair.feeds.push_back(official(&s.env, &second, FeedAsset::Base, other("EUR")));
+    s.guard.set_pair(&usdc(), &eurc(), &pair);
+    let err = s.guard.try_reference(&usdc(), &eurc()).unwrap_err().unwrap();
+    assert_eq!(err, Error::SpreadTooWide.into());
 }
 
 #[test]
