@@ -48,6 +48,19 @@ async function api(path, body) {
   return json;
 }
 
+/** Runs a read again, twice at most, when the network or a Stellar service hiccups. */
+async function retried(task, stillWanted = () => true) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await task();
+    } catch (error) {
+      const transient = !error.status || error.status >= 500;
+      if (!transient || attempt >= 2 || !stillWanted()) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 800 * 2 ** attempt));
+    }
+  }
+}
+
 function problem(error) {
   if (!error) return '';
   const hints = {
@@ -59,7 +72,10 @@ function problem(error) {
     BREAKER_OPEN: 'This protects you from a price that jumped. It clears on its own within minutes.',
     PRICE_STALE: 'Swaps resume when the oracle next publishes, within five minutes.',
   };
-  return `<div class="problem" role="alert"><p>${esc(error.message)}</p>${hints[error.code] ? `<p class="hint">${hints[error.code]}</p>` : ''}</div>`;
+  // Failures that aren't about the request get plain words, not a server's.
+  const message = !error.status || error.status >= 500 ? 'The Stellar testnet didn’t answer just now.' : error.message;
+  const hint = hints[error.code] ?? (!error.status || error.status >= 500 ? 'Try again in a moment.' : '');
+  return `<div class="problem" role="alert"><p>${esc(message)}</p>${hint ? `<p class="hint">${hint}</p>` : ''}</div>`;
 }
 
 function terms() {
@@ -76,7 +92,7 @@ function terms() {
 
 async function loadPool() {
   try {
-    const markets = await api(`/v1/swaps/markets?network=${NETWORK}`);
+    const markets = await retried(() => api(`/v1/swaps/markets?network=${NETWORK}`));
     state.pool = markets.pools[0] ?? null;
     state.poolError = state.pool ? null : { message: 'No swap pool is open on testnet right now.' };
     if (state.pool) $('pool-link').href = `https://stellar.expert/explorer/testnet/contract/${state.pool.contract}`;
@@ -124,7 +140,7 @@ function requote() {
     const mine = ++seq;
     const asked = terms();
     try {
-      const q = await api('/v1/swaps/quote', asked);
+      const q = await retried(() => api('/v1/swaps/quote', asked), () => mine === seq);
       if (mine !== seq) return;
       state.quote = { ...q, asked };
       state.error = null;

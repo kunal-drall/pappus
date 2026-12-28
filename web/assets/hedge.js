@@ -82,6 +82,19 @@ async function api(path, body) {
   return json;
 }
 
+/** Runs a read again, twice at most, when the network or a Stellar service hiccups. */
+async function retried(task, stillWanted = () => true) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await task();
+    } catch (error) {
+      const transient = !error.status || error.status >= 500;
+      if (!transient || attempt >= 2 || !stillWanted()) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 800 * 2 ** attempt));
+    }
+  }
+}
+
 function terms() {
   const f = $('terms');
   return {
@@ -102,14 +115,17 @@ function problem(error) {
     POOL_EXHAUSTED: 'The pool can’t reserve that much right now. Try a smaller amount or margin.',
     RATE_MOVED: 'The oracle moved the rate past your limit. The quote has been refreshed: try again.',
   };
-  return `<div class="problem" role="alert"><p>${esc(error.message)}</p>${hints[error.code] ? `<p class="hint">${hints[error.code]}</p>` : ''}</div>`;
+  // Failures that aren't about the request get plain words, not a server's.
+  const message = !error.status || error.status >= 500 ? 'The Stellar testnet didn’t answer just now.' : error.message;
+  const hint = hints[error.code] ?? (!error.status || error.status >= 500 ? 'Try again in a moment.' : '');
+  return `<div class="problem" role="alert"><p>${esc(message)}</p>${hint ? `<p class="hint">${hint}</p>` : ''}</div>`;
 }
 
 // --- Markets and quote ----------------------------------------------------------------
 
 async function loadMarkets() {
   try {
-    state.markets = await api(`/v1/hedges/markets?network=${NETWORK}`);
+    state.markets = await retried(() => api(`/v1/hedges/markets?network=${NETWORK}`));
   } catch (error) {
     $('quote').innerHTML = problem(error);
     return;
@@ -149,7 +165,7 @@ function requote() {
     const mine = ++seq;
     const asked = terms();
     try {
-      const q = await api('/v1/hedges/quote', asked);
+      const q = await retried(() => api('/v1/hedges/quote', asked), () => mine === seq);
       if (mine !== seq) return;
       state.quote = q;
       state.quotedTerms = asked;
