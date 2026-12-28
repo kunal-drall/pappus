@@ -75,7 +75,7 @@ export const consoleRoutes: ConsoleRoute[] = [
   { method: 'GET', path: '/console/api/session', open: true, handler: (_b, _p, _q, ctx) => (ctx.session ? { signedIn: true, ...currentSession(ctx) } : { signedIn: false }) },
 
   // The developer's own settings
-  { method: 'POST', path: '/console/api/passkeys/options', handler: (b, _p, _q, ctx) => addPasskeyOptions(b, ctx) },
+  { method: 'POST', path: '/console/api/passkeys/options', perHour: 30, handler: (b, _p, _q, ctx) => addPasskeyOptions(b, ctx) },
   { method: 'POST', path: '/console/api/passkeys/verify', handler: (b, _p, _q, ctx) => addPasskeyVerify(b, ctx) },
   { method: 'POST', path: '/console/api/passkeys/:id', handler: (b, p, _q, ctx) => renamePasskey(b, p, ctx) },
   { method: 'DELETE', path: '/console/api/passkeys/:id', handler: (_b, p, _q, ctx) => deletePasskey(p, ctx) },

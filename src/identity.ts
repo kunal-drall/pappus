@@ -60,10 +60,18 @@ interface Challenge {
 
 const challenges = new Map<string, Challenge>();
 
+const MAX_CHALLENGES = 20_000;
+
 function issueChallenge(challenge: Omit<Challenge, 'expiresAt'>): string {
   const now = Date.now();
-  if (challenges.size > 10_000) for (const [k, v] of challenges) if (v.expiresAt < now) challenges.delete(k);
-  if (challenges.size > 10_000) throw new PappusError('RATE_LIMITED', 'too many sign-in attempts in progress; retry in a minute', 429, { retryAfterSec: 60 });
+  if (challenges.size >= MAX_CHALLENGES) {
+    // Oldest first (a Map keeps insertion order): drop the expired, then the oldest
+    // outstanding ones, so a flood of unfinished attempts can't lock everyone out.
+    for (const [k, v] of challenges) {
+      if (challenges.size < MAX_CHALLENGES && v.expiresAt >= now) break;
+      challenges.delete(k);
+    }
+  }
   const value = randomBytes(32).toString('base64url');
   challenges.set(value, { ...challenge, expiresAt: now + CHALLENGE_MS });
   return value;
@@ -129,8 +137,10 @@ function startSession(ctx: RequestContext, userId: string, workspaceId: string):
 }
 
 /** The signed-in developer, from the session cookie, or null. */
-export function readSession(req: IncomingMessage): SessionContext | null {
-  const token = readCookie(req, COOKIE_SECURE) ?? readCookie(req, COOKIE_PLAIN);
+export function readSession(req: IncomingMessage, secure = false): SessionContext | null {
+  // Over HTTPS only the __Host- cookie counts: a sibling subdomain can set a plain
+  // cookie for the domain, and must not be able to plant a session.
+  const token = secure ? readCookie(req, COOKIE_SECURE) : (readCookie(req, COOKIE_SECURE) ?? readCookie(req, COOKIE_PLAIN));
   if (!token || !token.startsWith('ps_') || token.length > 100) return null;
   const hash = sha256hex(token);
   const row = get<{ user_id: string; expires_at: number; last_seen_at: number }>(
@@ -219,7 +229,7 @@ export function signupOptions(body: Record<string, unknown>, ctx: RequestContext
       rp: rpFor(ctx),
       user: { id: Buffer.from(userId).toString('base64url'), name: workspaceName, displayName: workspaceName },
       pubKeyCredParams: PUB_KEY_PARAMS,
-      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' },
+      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
       attestation: 'none',
       timeout: CHALLENGE_MS,
     },
@@ -268,7 +278,7 @@ export function signinOptions(_body: Record<string, unknown>, ctx: RequestContex
       challenge: issueChallenge({ purpose: 'signin' }),
       rpId: rpFor(ctx).id,
       allowCredentials: [],
-      userVerification: 'preferred',
+      userVerification: 'required',
       timeout: CHALLENGE_MS,
     },
   };
@@ -305,6 +315,8 @@ export function recover(body: Record<string, unknown>, ctx: RequestContext) {
   run('UPDATE users SET recovery_hash = ? WHERE id = ?', next.hash, user.id);
   const member = get<{ workspace_id: string }>('SELECT workspace_id FROM members WHERE user_id = ? ORDER BY created_at LIMIT 1', user.id);
   if (!member) throw new PappusError('INVALID_RECOVERY_CODE', 'that recovery code is not valid', 401);
+  // Recovery means a device may be lost: sign out every other session first.
+  run('DELETE FROM sessions WHERE user_id = ?', user.id);
   return { ...sessionJson(startSession(ctx, user.id, member.workspace_id)), recoveryCode: next.code };
 }
 
@@ -330,7 +342,7 @@ export function addPasskeyOptions(_body: Record<string, unknown>, ctx: RequestCo
       user: { id: Buffer.from(session.userId).toString('base64url'), name: workspace?.name ?? 'Pappus', displayName: workspace?.name ?? 'Pappus' },
       pubKeyCredParams: PUB_KEY_PARAMS,
       excludeCredentials: existing.map((p) => ({ type: 'public-key', id: p.id })),
-      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' },
+      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
       attestation: 'none',
       timeout: CHALLENGE_MS,
     },
@@ -371,6 +383,9 @@ export function deletePasskey(params: Record<string, string>, ctx: RequestContex
   if (count <= 1) throw new PappusError('LAST_PASSKEY', 'add another passkey before removing this one, or you could not sign in', 409);
   const result = run('DELETE FROM passkeys WHERE id = ? AND user_id = ?', params.id, session.userId);
   if (Number(result.changes) === 0) throw new PappusError('NOT_FOUND', 'no such passkey', 404);
+  // A passkey is removed when a device is lost or retired, so its sessions go too:
+  // every session but this one is signed out.
+  run('DELETE FROM sessions WHERE user_id = ? AND hash <> ?', session.userId, session.hash);
   return sessionJson(session);
 }
 

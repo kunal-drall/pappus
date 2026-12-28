@@ -201,6 +201,8 @@ function checkCommon(clientDataJSON: Buffer, authData: Buffer, expect: Expectati
   const rpId = new URL(client.origin).hostname;
   if (!parsed.rpIdHash.equals(sha256(rpId))) throw new PappusError('INVALID_CREDENTIAL', 'the passkey belongs to a different site');
   if (!parsed.userPresent) throw new PappusError('INVALID_CREDENTIAL', 'the authenticator did not confirm a person was present');
+  // A passkey is the only factor, so it must check who is there (PIN, face or fingerprint), not just that someone is.
+  if (!parsed.userVerified) throw new PappusError('INVALID_CREDENTIAL', 'the authenticator did not verify you (PIN, face or fingerprint); use a passkey that does');
   return { parsed, origin: client.origin, rpId };
 }
 
