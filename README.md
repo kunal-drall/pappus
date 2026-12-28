@@ -44,9 +44,17 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 - **Simulated, and labelled so everywhere:** test ARS, PEN and NGNC issued by Pappus, worth nothing; the order book, placed by a Pappus market maker; the bank payout, priced from the real anchor's published fees.
 - **Markets:** switch each corridor between healthy, thin and manipulated, then send up to 500 test USDC and watch the payment settle or be refused on-chain. The dashboard's Simulator tab and `/v1/simulations` do this.
 
-**Rate locks for small businesses** at [pappus.dev/app](https://pappus.dev/app). A business that will pay or be paid in dollars later fixes today's exchange rate for ARS, BRL, MXN or EUR, from 10 minutes to 90 days.
+**Swaps at the oracle's rate** at [app.pappus.dev](https://app.pappus.dev/#swap). On a thin corridor a large order walks the order book and pays for it. An FX Pool swaps at the reference rate instead, whatever the size.
+- **The contract:** `contracts/fx-pool` holds USDC and one local coin and swaps them at Reflector's FX rate less a fixed spread (0.3%; 1% from Friday 21:00 to Sunday 21:00 UTC, when FX markets shut, instead of closing). The trader signs the least they'll accept.
+- **Circuit breakers:** no swap on an oracle rate older than 10 minutes, or one that moved more than 3% from the oracle's previous record. Both clear on the next record in line.
+- **Trading limits:** net USDC in or out is capped per 5-minute window and per UTC day, so a bad price can't drain the pool.
+- **Operator limits:** the operator sets terms within fixed bounds and manages inventory; the oracle and the two coins are fixed at deployment.
+- **Where:** `/app#swap` signs with Varial and adds the trustline first if needed. The same flow is at `/v1/swaps`, in both SDKs and as MCP tools.
+- **Testnet only:** the testnet pool trades a simulated peso. A mainnet pool needs an anchor partner to supply the local coin.
+
+**Rate locks for small businesses** at [app.pappus.dev](https://app.pappus.dev/#lock). A business that will pay or be paid in dollars later fixes today's exchange rate for ARS, BRL, MXN or EUR, from 10 minutes to 90 days.
 - **The contract:** `contracts/fx-hedge` is a cash-settled forward. The locked rate is the Reflector FX rate carried to the date plus a spread. The business pays a margin (5 to 50% of the amount) and the pool reserves the same, so the payout is capped at the margin both ways.
-- **Settlement:** at maturity the contract reads the oracle's price for that exact five-minute mark and pays the difference in USDC. Anyone can settle. If the fixing is gone from the oracle's history, both margins go back.
+- **Settlement:** at maturity the contract reads the oracle's price for that exact five-minute mark, or the first record within an hour after it, and pays the difference in USDC. Pappus settles matured locks within minutes; anyone else can too. If the owner can't receive USDC then, the contract holds the payout for them to claim. If no fixing exists, both margins go back.
 - **Operator limits:** the operator can withdraw only free liquidity, never reserved liquidity or margins. The oracle and token are fixed at deployment, and there is no upgrade function.
 - **Where:** the app signs with Varial (or any wallet, by pasting a signed XDR). The same flow is at `/v1/hedges`.
 - **Testnet only:** a forward is a regulated derivative, so real money waits for a licensed partner.
@@ -58,7 +66,8 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 | Pappus Accounts and agent keys | Testnet |
 | CCTP V2 deposits | Testnet |
 | Simulator (test corridors, switchable markets) | Testnet |
-| Rate locks (FX Hedge contract, `/app`) | Testnet |
+| Swaps at the oracle's rate (FX Pool contract, `/app#swap`) | Testnet |
+| Rate locks (FX Hedge contract, `/app#lock`) | Testnet |
 | JavaScript SDK, web component, MCP server, OpenAPI spec, receipts | Live |
 
 ## Run it
@@ -78,7 +87,7 @@ The landing page, quotes, corridors and payment building work right away against
 
 ```sh
 cd contracts
-cargo test                    # 15 fx-guard, 15 fx-hedge and 19 pq-account tests
+cargo test                    # 15 fx-guard, 22 fx-hedge, 14 fx-pool and 19 pq-account tests
 stellar contract build        # needs stellar-cli 30 or newer (Protocol 30)
 cd ..
 npm run deploy                # creates and funds a testnet relayer in .env, uploads both contracts,
@@ -96,7 +105,10 @@ npm run sim:setup             # funds the simulator accounts, issues test ARS/PE
 
 ```sh
 npm run deploy:hedge          # deploys the FX Hedge contract with the relayer as operator, opens the
-                              # ARS/BRL/MXN/EUR markets and funds the pool with 250 test USDC
+                              # ARS/BRL/MXN/EUR markets and funds the pool with 250 test USDC;
+                              # --retire withdraws the previous contract's free pool first
+npm run deploy:pool           # deploys an FX Pool for a simulated currency (--currency ARS) and stocks
+                              # it with 60 test USDC and 100,000 of the test coin
 ```
 
 The simulator's keys (issuer, market maker, sender, test anchor) are derived from the relayer secret, so there is nothing extra to store. The accounts and setup transactions go into `deployments/testnet.json`.
@@ -117,6 +129,8 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 |---|---|
 | FX Guard contract | [`CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y`](https://stellar.expert/explorer/testnet/contract/CAEKT3RWLIBHWIBVTHZEJDU4E52QIDKEI2FACKVHGMWAJN2LKRECMX4Y) |
 | FX Hedge contract (rate locks) | [`CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K`](https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K) |
+| FX Pool contract (USDC/ARS swaps) | [`CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ`](https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ) |
+| A swap: 10 USDC for 16,251.37 test ARS | [`8bc44a97…fbca1`](https://stellar.expert/explorer/testnet/tx/8bc44a973438bb39b660972b8f07109adfb4aceb48ff96d0a032ec7d8e8fbca1) |
 | A rate lock opened and settled | [open `dc75239d…71be9d`](https://stellar.expert/explorer/testnet/tx/dc75239d3ecd442d7d305464779b9f0a33a36512854ce62024aab1b0fa71be9d) |
 | Pappus Account wasm v2 (sha-256) | `b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211` ([upload](https://stellar.expert/explorer/testnet/tx/b6b5d91d0e81b982ba202cf903366943a119287f7ff9acc1bc9d63162490332b)) |
 | A payment the network refused below the floor | [`5e56bfc0…82b0`](https://stellar.expert/explorer/testnet/tx/5e56bfc0b826a4f56f54c90f8eaa44b9c53b1484cb96bd2725a0da5e072382b0) (`op_under_dest_min`) |
@@ -148,8 +162,9 @@ src/cashout.ts       cash-out through anchors: stellar.toml checks, SEP-10 chall
 src/account.ts       account creation, prepare/sign/submit calls, relayer allowlist, faucet
 src/cctp.ts          CCTP V2 calls and mint completion
 src/simulation.ts    testnet simulator: test assets, scripted order books, guarded remittances
-src/hedge.ts         rate locks: the contract's maths mirrored, quotes, open/settle calls, contract errors mapped
-web/app.html         /app (or PAPPUS_APP_HOST): rate locks for small businesses, with a payoff chart and a wallet
+src/hedge.ts         rate locks: the contract's maths mirrored, quotes, open/settle/claim calls, the settlement keeper
+src/swap.ts          swaps: the pool's fill mirrored, breaker and limit state, quotes, swap calls with trustline checks
+web/app.html         /app (or PAPPUS_APP_HOST): the FX desk, swaps and rate locks, signed with the business's wallet
 src/limits.ts        per-client rate limits and the relayer's one-at-a-time lock
 src/db.ts            SQLite (node:sqlite) with migrations; PAPPUS_DATA_DIR or PAPPUS_DB_PATH
 src/webauthn.ts      passkey registration and assertion checks (CBOR, COSE: Ed25519, ES256, RS256)
@@ -162,6 +177,7 @@ src/console.ts       the console's routes (/console/api/*)
 sdk-python/          Python SDK, standard library only
 contracts/fx-guard   Soroban: market reference bounded by the official rate, hourly medians, jump/spread/age limits, min-out
 contracts/fx-hedge   Soroban: cash-settled FX forwards against Reflector, margins capped both ways, a reserved pool
+contracts/fx-pool    Soroban: swaps at Reflector's rate plus a spread, circuit breakers, 5-minute and daily net-flow limits
 contracts/pq-account Soroban custom account: ML-DSA-44 owner, Ed25519 agents with period and per-payment limits, payee lists, revoke_all
 src/grants.ts        approval links: signed agent-key requests and their on-chain status
 ```
@@ -177,6 +193,7 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 - There is no account recovery yet. An owner key lives in one browser unless the user downloads a backup.
 - A workspace has one member; inviting teammates isn't built yet.
 - The simulator's coins, markets and bank payouts are simulated. Only its transactions, floor and reference rate are real.
+- Swaps run on testnet only, against a simulated peso; the pool is small (tens of USDC) and its limits are set to match.
 - Rate locks run on testnet only. The pool's carry and spread are illustrative, and Reflector's testnet FX feed has four currencies; mainnet adds PEN, COP, NGN, KES and more.
 
 The roadmap is on the landing page (`/#roadmap`).
