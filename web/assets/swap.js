@@ -462,6 +462,12 @@ function renderAct() {
   // A pool that can't swap blocks only a swap through it; the order book may still fill.
   const blocked = q.venue === 'fx_pool' && legs().some(({ pool }) => pool.status !== 'open');
   const to = recipient();
+  if ($('swap-form').dataset.purpose === 'pay' && !validAccount(to)) {
+    // Paying needs someone to pay: the button waits for a valid account.
+    box.innerHTML = `<button class="btn accent wide" type="button" disabled>${to ? 'Check the account you’re paying' : 'Enter who you’re paying'}</button>
+      <p class="hint">Paste their Stellar account (G…). They receive exactly ${esc(amount(buying(q) ? minimum(q) : q.buy.amount))} ${esc(q.buy.asset)}.</p>`;
+    return;
+  }
   const got = buying(q) ? minimum(q) : q.buy.amount;
   const label = to
     ? `Pay ${buying(q) ? 'exactly ' : ''}${esc(amount(got))} ${esc(q.buy.asset)} to ${validAccount(to) ? esc(short(to)) : 'them'}`
@@ -502,7 +508,7 @@ function bind() {
 function connect(wallet, account, announce) {
   Object.assign(state, { wallet, account, actionError: null });
   if (announce) {
-    sessionStorage.setItem('pappus-hedge-account', JSON.stringify({ wallet, account }));
+    localStorage.setItem('pappus-hedge-account', JSON.stringify({ wallet, account }));
     window.dispatchEvent(new CustomEvent('pappus:account', { detail: { wallet, account, from: 'swap' } }));
   }
   renderAct();
@@ -610,6 +616,8 @@ async function swap() {
     state.phase = 'done';
     renderAct();
     loadPool();
+    // The app refreshes balances and remembers who was paid.
+    window.dispatchEvent(new CustomEvent('pappus:swapped', { detail: state.done }));
   } catch (error) {
     state.phase = 'idle';
     state.actionError = error?.code === 'CANCELLED' ? null : error;
@@ -618,33 +626,29 @@ async function swap() {
   }
 }
 
-// --- Tabs -------------------------------------------------------------------------------
+// --- Purpose: converting for yourself, or paying someone -------------------------------
 
-const TABS = { swap: ['tab-swap', 'mode-swap'], lock: ['tab-lock', 'mode-lock'] };
-
-function show(mode, focus) {
-  for (const [name, [tab, panel]] of Object.entries(TABS)) {
-    const on = name === mode;
-    $(tab).setAttribute('aria-selected', String(on));
-    $(tab).tabIndex = on ? 0 : -1;
-    $(panel).hidden = !on;
+/**
+ * The app shows this desk under Convert and under Pay. Paying puts who's paid first, names
+ * what they receive, and fixes that amount, as an invoice does; converting has no recipient.
+ */
+export function setPurpose(purpose) {
+  const paying = purpose === 'pay';
+  $('swap-form').dataset.purpose = paying ? 'pay' : 'convert';
+  const box = $('swap-send-to');
+  box.open = paying;
+  box.hidden = !paying;
+  document.querySelector('label[for="swap-out"]').textContent = paying ? 'They receive' : 'You get';
+  document.querySelector('label[for="swap-to"]').textContent = paying ? 'Who you’re paying' : 'Their Stellar testnet account';
+  if (paying && state.exact === 'sell') {
+    // An invoice names what arrives: start from what the last quote would have delivered, rounded.
+    const got = Number(current()?.buy.amount);
+    state.exact = 'buy';
+    $('swap-out').value = got >= 1 ? String(Math.round(got)) : '100';
   }
-  if (focus) $(TABS[mode][0]).focus();
-  // The rate-lock chart sizes itself to its box, which is empty while hidden.
-  window.dispatchEvent(new Event('resize'));
+  state.actionError = null;
+  requote();
 }
-
-const modeFromHash = () => (location.hash === '#lock' ? 'lock' : 'swap');
-$('tab-swap').addEventListener('click', () => history.replaceState(null, '', '#swap') ?? show('swap'));
-$('tab-lock').addEventListener('click', () => history.replaceState(null, '', '#lock') ?? show('lock'));
-document.querySelector('.modes').addEventListener('keydown', (e) => {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-  const next = modeFromHash() === 'swap' ? 'lock' : 'swap';
-  history.replaceState(null, '', `#${next}`);
-  show(next, true);
-});
-window.addEventListener('hashchange', () => show(modeFromHash()));
-show(modeFromHash());
 
 // --- Start ------------------------------------------------------------------------------
 
@@ -671,7 +675,7 @@ window.addEventListener('pappus:account', (e) => {
   connect(e.detail?.wallet ?? null, e.detail?.account ?? '', false);
 });
 
-const saved = JSON.parse(sessionStorage.getItem('pappus-hedge-account') ?? 'null');
+const saved = JSON.parse(localStorage.getItem('pappus-hedge-account') ?? 'null');
 if (saved?.account) Object.assign(state, saved);
 loadPool().then(requote);
 setInterval(() => state.phase === 'idle' && loadPool(), 30_000);

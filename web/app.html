@@ -3,40 +3,76 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Swaps and rate locks · Pappus</title>
-  <meta name="description" content="Swap USDC and local currencies, or one local currency for another, at the oracle's rate. Or lock today's dollar rate for a payment you'll make or receive later. On Stellar, priced by Reflector.">
-  <meta name="theme-color" content="#ffffff">
+  <title>Pappus</title>
+  <meta name="description" content="Hold dollars, convert to pesos and reais at the oracle's rate, pay suppliers in their currency and lock tomorrow's rate. On Stellar.">
+  <meta name="theme-color" content="#f6f7f8">
   <link rel="icon" href="/assets/seed.svg" type="image/svg+xml">
   <link rel="preload" href="/assets/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/pappus.css">
   <link rel="stylesheet" href="/assets/hedge.css">
+  <link rel="stylesheet" href="/assets/app.css">
 </head>
-<body class="hedge-page">
-  <a class="skip" href="#main">Skip to the desk</a>
+<body class="hedge-page app">
+  <a class="skip" href="#main">Skip to content</a>
 
-  <header class="topbar">
-    <div class="page">
+  <div class="shell">
+    <aside class="rail">
       <a class="wordmark" href="https://pappus.dev/" aria-label="Pappus home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg>pappus</a>
-      <span class="app-name">FX desk</span>
-      <span class="status test-mode" title="Test USDC on Stellar testnet. Nothing here is real money.">Testnet</span>
-      <div class="account" id="account" aria-live="polite"></div>
-    </div>
-  </header>
-
-  <main id="main" tabindex="-1">
-    <div class="page modes-bar">
-      <div class="modes" role="tablist" aria-label="What you want to do">
-        <button class="mode" type="button" role="tab" id="tab-swap" aria-controls="mode-swap" aria-selected="true">Swap now</button>
-        <button class="mode" type="button" role="tab" id="tab-lock" aria-controls="mode-lock" aria-selected="false" tabindex="-1">Lock a rate for later</button>
+      <nav class="rail-nav" aria-label="App">
+        <a href="#home" data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
+        <a href="#convert" data-view="convert"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13m0 0-3.5-3.5M17 8l-3.5 3.5M20 16H7m0 0 3.5-3.5M7 16l3.5 3.5"/></svg><span>Convert</span></a>
+        <a href="#pay" data-view="pay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14m0 0-5-5m5 5-5 5"/><path d="M20 5v14"/></svg><span>Pay</span></a>
+        <a href="#lock" data-view="lock"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>Rate locks</span></a>
+        <a href="#activity" data-view="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span>Activity</span></a>
+      </nav>
+      <div class="rail-foot">
+        <a href="https://pappus.dev/dashboard">Developers</a>
+        <a href="https://pappus.dev/docs">Docs</a>
+        <a href="https://pappus.dev/status">Status</a>
+        <p class="network-note"><span class="status test-mode">Testnet</span> Test coins on Stellar testnet. Nothing here is real money.</p>
       </div>
-    </div>
+    </aside>
 
-    <div id="mode-swap" role="tabpanel" aria-labelledby="tab-swap">
-      <section class="page intro" aria-labelledby="swap-title">
-        <h1 id="swap-title">Swap at the oracle's rate, however thin the market.</h1>
-        <p class="lead">USDC, Argentine pesos, Brazilian reais and Mexican pesos, any one for another, for you or for someone you're paying. The FX Pools swap at Reflector's FX rate less a fixed spread, and the Stellar order book fills instead when it pays more. Nothing fills for less, and your wallet signs the least you'll accept.</p>
-      </section>
+    <div class="stage">
+      <header class="stage-bar">
+        <a class="wordmark small-only" href="https://pappus.dev/" aria-label="Pappus home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/seed.svg#seed"/></svg></a>
+        <h1 id="view-title">Home</h1>
+        <div class="account" id="account" aria-live="polite"></div>
+      </header>
 
+      <main id="main" tabindex="-1">
+        <section class="view" id="view-home" aria-labelledby="view-title">
+          <div class="worth">
+            <div class="worth-figure-block">
+              <p class="worth-label">Total balance</p>
+              <p class="worth-figure" id="home-total">…</p>
+              <p class="worth-note" id="home-note"></p>
+            </div>
+            <div class="worth-actions">
+              <a class="btn accent" href="#convert">Convert</a>
+              <a class="btn ink" href="#pay">Pay<span class="more"> someone</span></a>
+              <a class="btn quiet" href="#lock">Lock a rate</a>
+            </div>
+          </div>
+          <div class="connect" id="home-connect" hidden></div>
+          <div class="home-grid">
+            <section class="block" aria-labelledby="balances-title">
+              <header class="block-head"><h2 id="balances-title">Balances</h2><a id="home-explorer" href="https://stellar.expert/explorer/testnet" target="_blank" rel="noopener" hidden>Stellar Expert</a></header>
+              <div id="home-balances"><p class="empty-line">No wallet connected.</p></div>
+            </section>
+            <section class="block" aria-labelledby="rates-title">
+              <header class="block-head"><h2 id="rates-title">Rates</h2><span class="block-note">per US dollar, from Reflector</span></header>
+              <ul class="rates" id="home-rates"><li class="empty-line">Reading the oracle…</li></ul>
+            </section>
+          </div>
+          <section class="block" aria-labelledby="recent-title">
+            <header class="block-head"><h2 id="recent-title">Recent activity</h2><a href="#activity">All activity</a></header>
+            <ol class="feed" id="home-feed"><li class="empty-line">Nothing yet.</li></ol>
+          </section>
+        </section>
+
+        <section class="view" id="view-convert" aria-labelledby="view-title" hidden>
+          <div class="desk-slot" id="convert-slot">
       <section class="page desk swap-desk" aria-label="Swap">
         <form class="swap-form" id="swap-form" novalidate>
           <div class="leg">
@@ -78,9 +114,9 @@
           <div class="act" id="swap-act"></div>
         </section>
       </section>
-
-      <section class="page how" aria-labelledby="swap-how-title">
-        <h2 id="swap-how-title">How a swap is priced</h2>
+          </div>
+          <details class="explain">
+            <summary>How a conversion is priced</summary>
         <ol class="how-steps">
           <li><h3>The oracle sets the price</h3><p>Each currency has its own FX Pool contract on Stellar, holding USDC and that currency and swapping them at Reflector's FX rate, the same rate that sets the floor on Pappus payments. A fixed spread, 0.3% each way, stays in the pool. Between two currencies, the FX Router runs both pools in one transaction, and each takes its spread.</p></li>
           <li><h3>The order book competes above it</h3><p>Pappus also asks the Stellar order book. When the book pays more, or a pool can't fill, the swap goes there as a path payment whose minimum is the pool's price, so Stellar itself refuses a worse fill. A thin or manipulated book never fills below the oracle's rate less the spread.</p></li>
@@ -88,15 +124,17 @@
           <li><h3>Limits cap the damage</h3><p>Net dollars in or out of a pool are capped every 5 minutes and every day; past a cap, only the order book can fill, and only above the pool's price. Your wallet signs the least you'll accept, so a rate that moves further is refused and nothing moves.</p></li>
         </ol>
         <p class="fine disclaimer">Testnet only. The pesos and reais are test assets from the Pappus test issuer, not real stablecoins; a mainnet pool needs an anchor partner to supply each one. Build on it with the <a href="https://pappus.dev/docs#ref-swaps">swap API</a>, or read <a href="https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ" id="pool-link" target="_blank" rel="noopener">the contract on Stellar Expert</a>.</p>
-      </section>
-    </div>
+          </details>
+        </section>
 
-    <div id="mode-lock" role="tabpanel" aria-labelledby="tab-lock" hidden>
-    <section class="page intro" aria-labelledby="title">
-      <h1 id="title">Know what your dollars will cost before you need them.</h1>
-      <p class="lead">Lock today's rate for a payment you'll make or receive in dollars later. On the day, the difference from the oracle's rate settles in USDC. You put up a margin, and that's the most you can lose.</p>
-    </section>
+        <section class="view" id="view-pay" aria-labelledby="view-title" hidden>
+          <p class="view-lead">Pay anyone in the currency they use. They receive exactly the amount on the invoice; you pay from what you hold, converted at the oracle's rate in the same transaction.</p>
+          <div class="payees" id="payees" hidden></div>
+          <div class="desk-slot" id="pay-slot"></div>
+        </section>
 
+        <section class="view" id="view-lock" aria-labelledby="view-title" hidden>
+          <p class="view-lead">Fix today's dollar rate for a payment you'll make or receive later. On the day, the difference from the oracle's rate settles in USDC; your margin is the most you can lose.</p>
     <section class="page desk" aria-label="Lock a rate">
       <form class="terms-form" id="terms" novalidate>
         <fieldset class="choice side">
@@ -157,23 +195,26 @@
       <div class="table-scroll" id="locks"></div>
     </section>
 
-    <section class="page how" aria-labelledby="how-title">
-      <h2 id="how-title">How a rate lock works</h2>
+          <details class="explain">
+            <summary>How a rate lock works</summary>
       <ol class="how-steps">
         <li><h3>You lock a rate</h3><p>The FX Hedge contract on Stellar prices it from Reflector's FX oracle: today's rate, carried to your date at the pool's yearly carry, plus its spread. You sign in your own wallet and your margin moves to the contract. The pool reserves the same amount.</p></li>
         <li><h3>The oracle fixes the rate</h3><p>On your date the contract reads the oracle's rate for that exact five-minute mark. If the currency ended weaker than your rate, a buyer of dollars is owed the difference; if stronger, the seller is.</p></li>
         <li><h3>It settles itself</h3><p>Within minutes of maturity Pappus settles the lock at the oracle's rate, and the contract pays you your margin plus what you're owed, or minus what you owe, never beyond the margin. If your account can't take USDC then, the contract keeps it for you to claim.</p></li>
       </ol>
       <p class="fine disclaimer">Testnet only, with test USDC. A rate lock is a derivative: Pappus will offer it with real money only through a licensed partner. Carry and spread on testnet are illustrative, set by Pappus as the pool's operator. Build on it with the <a href="https://pappus.dev/docs#ref-hedges">rate-lock API</a>, or read <a href="https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K" id="contract-link" target="_blank" rel="noopener">the contract on Stellar Expert</a>.</p>
-    </section>
-    </div>
-  </main>
+          </details>
+        </section>
 
-  <footer class="page app-foot">
-    <a href="https://pappus.dev/">pappus.dev</a><a href="https://pappus.dev/privacy">Privacy</a><a href="https://pappus.dev/security">Security</a><a href="https://pappus.dev/status">Status</a>
-  </footer>
+        <section class="view" id="view-activity" aria-labelledby="view-title" hidden>
+          <ol class="feed full" id="activity-feed"><li class="empty-line">Connect a wallet to see its activity.</li></ol>
+        </section>
+      </main>
+    </div>
+  </div>
 
   <script type="module" src="/assets/hedge.js"></script>
   <script type="module" src="/assets/swap.js"></script>
+  <script type="module" src="/assets/app.js"></script>
 </body>
 </html>

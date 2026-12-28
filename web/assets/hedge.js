@@ -369,7 +369,7 @@ function bind() {
 
 function connect(wallet, account) {
   Object.assign(state, { wallet, account, actionError: null });
-  sessionStorage.setItem('pappus-hedge-account', JSON.stringify({ wallet, account }));
+  localStorage.setItem('pappus-hedge-account', JSON.stringify({ wallet, account }));
   // The swap desk on the same page (swap.js) uses the same account.
   window.dispatchEvent(new CustomEvent('pappus:account', { detail: { wallet, account, from: 'lock' } }));
   renderAccount();
@@ -396,7 +396,7 @@ async function act(what, el) {
   }
   if (what === 'disconnect') {
     Object.assign(state, { wallet: null, account: '', built: null, locks: null, phase: 'idle' });
-    sessionStorage.removeItem('pappus-hedge-account');
+    localStorage.removeItem('pappus-hedge-account');
     window.dispatchEvent(new CustomEvent('pappus:account', { detail: { wallet: null, account: '', from: 'lock' } }));
     renderAccount();
     renderAct();
@@ -644,7 +644,7 @@ window.addEventListener('pappus:account', (e) => {
   else renderLocks();
 });
 
-const saved = JSON.parse(sessionStorage.getItem('pappus-hedge-account') ?? 'null');
+const saved = JSON.parse(localStorage.getItem('pappus-hedge-account') ?? 'null');
 if (saved?.account) Object.assign(state, saved);
 renderAccount();
 loadMarkets();
