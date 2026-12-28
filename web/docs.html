@@ -647,7 +647,12 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
         <h3 class="endpoint"><span class="method">POST</span> /v1/accounts/:address/calls/submit</h3>
         <p><code>{"network","authEntry","validUntilLedger","signature"}</code> where <code>signature</code> is <code>{"type":"owner","signature":"…4840 hex"}</code> or <code>{"type":"agent","publicKey":"…","signature":"…128 hex"}</code>. Returns <code>hash</code>, <code>ledger</code>, <code>explorer</code>.</p>
         <h3 class="endpoint"><span class="method">POST</span> /v1/faucet</h3>
-        <p><code>{"network":"testnet","account":"C…"}</code>. Sends 25 test USDC and 5 XLM, once per account per hour.</p>
+        <p><code>{"network":"testnet","account":"G… or C…"}</code>, once per account per hour. Dollars are Circle's testnet USDC from what the relayer holds; pesos and reais are Pappus's own test coins, minted on the spot.</p>
+        <ul>
+          <li>A Pappus Account (C…) gets 25 USDC, 5 XLM and 40,000 test ARS.</li>
+          <li>A wallet (G…) is opened with Friendbot if it's new. If it can't hold the coins yet, the answer is <code>TRUSTLINE_REQUIRED</code> (409) with <code>details.xdr</code>, one transaction adding every trustline it lacks: sign it, send it to <code>/v1/transactions</code>, and ask again. It then gets 10 USDC, 20,000 ARS, 60 BRL and 200 MXN in one transaction.</li>
+        </ul>
+        <p>Returns <code>sent</code> (each <code>asset</code> and <code>amount</code>), <code>hash</code> and <code>explorer</code>, and a <code>note</code> when the relayer is out of test USDC and sent only the minted coins.</p>
         <h3 class="endpoint"><span class="method">POST</span> /v1/grants</h3>
         <p><code>account</code>, <code>agentKey</code> (64 hex), <code>label</code> (up to 40 characters), <code>limits</code>, optional <code>periodHours</code>, <code>recipients</code>, <code>expiresInDays</code> (default 7) and <code>returnUrl</code>. Returns <code>id</code> and <code>approveUrl</code>, a link to <code>/approve</code> that works for 24 hours. Nothing is stored: the id is signed by the server.</p>
         <h3 class="endpoint"><span class="method">GET</span> /v1/grants/:id</h3>
@@ -759,7 +764,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
             <tr><td><code>SUBMIT_FAILED</code></td><td>The network refused the relayer's transaction before it ran (502). <code>details</code> has the reason.</td></tr>
             <tr><td><code>RATE_LIMITED</code></td><td>Too many requests from this client; the <code>retry-after</code> header says when to try again. Limits apply where Pappus pays fees or moves the simulator's markets, and to every API and MCP call per hour.</td></tr>
             <tr><td><code>BUSY</code></td><td>Too many requests are waiting for the same signing account (503, with <code>retry-after</code>). Nothing was sent; retry in a few seconds.</td></tr>
-            <tr><td><code>FAUCET_EMPTY</code></td><td>The testnet faucet needs refilling.</td></tr>
+            <tr><td><code>FAUCET_EMPTY</code></td><td>The testnet faucet has nothing to send right now (503).</td></tr>
             <tr><td><code>SIMULATOR_NOT_SET_UP</code>, <code>SIMULATOR_FUNDS_LOW</code>, <code>INVALID_SCENARIO</code></td><td>Simulator state or inputs.</td></tr>
             <tr><td><code>UNKNOWN_ANCHOR</code>, <code>INVALID_CHALLENGE</code></td><td>From cash-outs: no such anchor on that network, or the challenge isn't this anchor's SEP-10 challenge for this account (wrong signing key, sequence, domain or time bounds) (422).</td></tr>
             <tr><td><code>ANCHOR_UNAVAILABLE</code>, <code>ANCHOR_REFUSED</code>, <code>ANCHOR_ASSET_MISMATCH</code></td><td>The anchor's <code>stellar.toml</code> or server can't be reached or fails checks (502); the anchor answered with an error, quoted in the message, or asked for a payment Pappus won't build (not a Stellar account, a malformed memo, or more than the cash-out was started with); or its <code>stellar.toml</code> lists another issuer for the coin, so Pappus won't send it there (502).</td></tr>
@@ -788,7 +793,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
             <tr><td><code>SWAP_UNAVAILABLE</code>, <code>POOL_CLOSED</code></td><td>No swap pool is deployed on this network (503); or its operator has paused it (409).</td></tr>
             <tr><td><code>BREAKER_OPEN</code></td><td>The oracle's rate moved more than the pool allows from its previous record, or that record is missing. Swaps resume when the next record agrees, within minutes (503).</td></tr>
             <tr><td><code>INSUFFICIENT_LIQUIDITY</code>, <code>TRADING_LIMIT</code></td><td>The pool holds too little of what you're buying; or the swap would take its net flow for the 5-minute window or the day past the limit, with <code>details.resetsAt</code> (409). Try a smaller amount.</td></tr>
-            <tr><td><code>TRUSTLINE_REQUIRED</code></td><td>The account can't hold what it's buying. <code>details.xdr</code> is an unsigned trustline: sign and submit it, then build the swap again (409).</td></tr>
+            <tr><td><code>TRUSTLINE_REQUIRED</code></td><td>The account can't hold what it's buying, or what the faucet sends. <code>details.xdr</code> is an unsigned transaction adding the trustlines: sign and submit it, then ask again (409).</td></tr>
             <tr><td><code>RATE_OUT_OF_RANGE</code>, <code>NOTHING_TO_CLAIM</code></td><td>The rate for this tenor would not be positive: choose a shorter tenor (422); or nothing is held for the account to claim (409).</td></tr>
             <tr><td><code>UPSTREAM_UNAVAILABLE</code></td><td>A Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) didn’t answer in time or answered with an error (502, with <code>Retry-After</code>). Nothing on our side broke; send the same request again. Resending a signed transaction is safe, since Stellar applies it at most once.</td></tr>
             <tr><td><code>INTERNAL</code></td><td>A bug on our side (500). Quote the <code>requestId</code> when you report it.</td></tr>

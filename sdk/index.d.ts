@@ -844,8 +844,14 @@ export interface FaucetParams {
 
 export interface FaucetDrip {
   network: NetworkName;
+  /** A G... wallet or a C... Pappus Account. */
   account: string;
-  sent: Array<{ asset: string; amount: Amount; hash: string }>;
+  /** Each coin sent; for a Pappus Account each has its own transaction hash. */
+  sent: Array<{ asset: string; amount: Amount; hash?: string }>;
+  /** A wallet only: Friendbot opened it for this drip. */
+  opened?: boolean;
+  /** Present when the relayer is out of test USDC and sent only the minted coins. */
+  note?: string;
   hash: string;
   explorer: string;
 }

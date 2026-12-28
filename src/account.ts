@@ -99,7 +99,7 @@ function hexBytes(value: unknown, length: number, field: string): Buffer {
   return Buffer.from(hex, 'hex');
 }
 
-function requireContract(value: string): string {
+export function requireContract(value: string): string {
   if (!StrKey.isValidContract(value)) throw new PappusError('INVALID_ACCOUNT', 'account must be a C... contract address');
   return value;
 }
@@ -174,7 +174,7 @@ export async function isPappusAccount(net: NetworkConfig, account: string): Prom
   return ok;
 }
 
-async function requirePappusAccount(net: NetworkConfig, account: string) {
+export async function requirePappusAccount(net: NetworkConfig, account: string) {
   if (!(await isPappusAccount(net, account))) throw new PappusError('NOT_FOUND', `no Pappus account at ${account}`, 404);
 }
 
@@ -737,7 +737,7 @@ async function attachSignature(net: NetworkConfig, entry: AuthEntry, validUntil:
   return { signed, payload: Buffer.from(payload) };
 }
 
-function invokeTx(net: NetworkConfig, source: { accountId(): string; sequenceNumber(): string; incrementSequenceNumber(): void }, inv: Invocation, auth: xdr.SorobanAuthorizationEntry[]) {
+export function invokeTx(net: NetworkConfig, source: { accountId(): string; sequenceNumber(): string; incrementSequenceNumber(): void }, inv: Invocation, auth: xdr.SorobanAuthorizationEntry[]) {
   return new TransactionBuilder(source, { fee: '2000000', networkPassphrase: net.passphrase })
     .addOperation(Operation.invokeContractFunction({ contract: inv.contract, function: inv.fn, args: inv.args, auth }))
     .setTimeout(120)
@@ -900,59 +900,3 @@ export async function submitCall(
   return { network: net.name, account, function: inv.fn, hash: result.hash, ledger: result.ledger, explorer: `${net.explorerUrl}/tx/${result.hash}` };
 }
 
-// ---------------------------------------------------------------------------
-// Testnet faucet: test USDC for a new account, bought on the testnet DEX.
-// ---------------------------------------------------------------------------
-
-const lastDrip = new Map<string, number>();
-const DRIP = '25';
-const DRIP_XLM = '5';
-
-export async function faucet(input: { network?: unknown; account?: unknown }) {
-  const net = testnet(input.network);
-  const account = requireContract(String(input.account ?? ''));
-  const last = lastDrip.get(account) ?? 0;
-  const waitMs = last + 60 * 60 * 1000 - Date.now();
-  if (waitMs > 0) {
-    const retryAfterSec = Math.ceil(waitMs / 1000);
-    throw new PappusError('RATE_LIMITED', `one faucet drip per account per hour; try again in ${Math.ceil(retryAfterSec / 60)} min`, 429, { retryAfterSec });
-  }
-  await requirePappusAccount(net, account);
-
-  const payer = relayer(net);
-  const server = rpcServer(net);
-  const usdc = net.stablecoins.USDC;
-  const usdcContract = tokenContract(net, 'USDC');
-  const held = BigInt((await simulateRead(net, usdcContract, 'balance', [new Address(payer.publicKey()).toScVal()]).catch(() => 0n)) as bigint);
-  if (held < toStroops(DRIP)) {
-    throw new PappusError('FAUCET_EMPTY', `the relayer holds ${fromStroops(held)} test USDC; run "npm run demo -- --fund-relayer"`, 503);
-  }
-  lastDrip.set(account, Date.now());
-  const send = async (token: string, amount: string) => {
-    const tx = (await server.prepareTransaction(
-      invokeTx(
-        net,
-        await server.getAccount(payer.publicKey()),
-        {
-          contract: token,
-          fn: 'transfer',
-          args: [new Address(payer.publicKey()).toScVal(), new Address(account).toScVal(), nativeToScVal(toStroops(amount), { type: 'i128' })],
-        },
-        [],
-      ),
-    )) as Transaction;
-    return (await signAndSubmit(net, tx, payer)).hash;
-  };
-  const hash = await send(usdcContract, DRIP);
-  const xlmHash = await send(tokenContract(net, 'XLM'), DRIP_XLM);
-  return {
-    network: net.name,
-    account,
-    sent: [
-      { asset: `${usdc.code}:${usdc.issuer}`, amount: DRIP, hash },
-      { asset: 'XLM', amount: DRIP_XLM, hash: xlmHash },
-    ],
-    hash,
-    explorer: `${net.explorerUrl}/tx/${hash}`,
-  };
-}

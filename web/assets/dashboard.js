@@ -848,7 +848,7 @@ function renderAccountStep() {
     <div id="account-version"></div>
     <div id="balances"><p class="muted">Reading balances…</p></div>
     <div class="actions">
-      <button class="btn quiet small" type="button" id="faucet"${ready ? '' : ' disabled'}>Add 25 test USDC</button>
+      <button class="btn quiet small" type="button" id="faucet"${ready ? '' : ' disabled'}>Add test money</button>
       <button class="btn quiet small" type="button" id="refresh">Refresh</button>
       ${ready ? '' : '<span class="fine">Save your key backup before adding money.</span>'}
     </div>
@@ -877,8 +877,9 @@ function renderAccountStep() {
   $('faucet').addEventListener('click', (event) =>
     runLogged(event.currentTarget, {
       who: 'Pappus faucet',
-      what: (ok) => (ok ? 'Sent 25 test USDC and 5 XLM to the account' : 'Could not add test money'),
+      what: (ok) => (ok ? 'Sent test USDC, XLM and pesos to the account' : 'Could not add test money'),
       task: () => api('/v1/faucet', { network: 'testnet', account: address }),
+      onSuccess: () => setTimeout(renderAccounts, 1500),
     }),
   );
   $('owner-send').addEventListener('submit', async (event) => {

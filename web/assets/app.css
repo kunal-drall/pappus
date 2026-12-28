@@ -201,6 +201,50 @@
   flex-wrap: wrap;
   gap: 0.6rem;
 }
+/* Testnet only: a click opens the wallet if it's new and fills it with test coins. */
+.worth-faucet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin: 0.9rem 0 0;
+}
+.faucet-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.8rem 0.35rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+.faucet-btn:hover:not(:disabled) {
+  background: var(--shade);
+}
+.faucet-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.faucet-btn svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.faucet-note {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.faucet-note.error {
+  color: var(--serial, #b42318);
+}
 .btn.ink {
   border-color: var(--ink);
   background: var(--ink);

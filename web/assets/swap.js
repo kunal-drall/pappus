@@ -80,8 +80,8 @@ async function retried(task, stillWanted = () => true) {
 function problem(error) {
   if (!error) return '';
   const hints = {
-    INSUFFICIENT_BALANCE: 'Get test USDC at <a href="https://faucet.circle.com" target="_blank" rel="noopener">faucet.circle.com</a> (choose Stellar testnet), or swap a smaller amount.',
-    SOURCE_NOT_FOUND: 'This account isn’t on testnet yet. Fund it with Friendbot from your wallet or Stellar Laboratory.',
+    INSUFFICIENT_BALANCE: 'Get test money on <a href="#home">Home</a> (dollars, pesos and reais), or swap a smaller amount.',
+    SOURCE_NOT_FOUND: 'This account isn’t on testnet yet. <a href="#home">Get test money</a> on Home opens it.',
     TRADING_LIMIT: 'The pool caps how many dollars move in or out per 5 minutes and per day. Try a smaller amount, or wait for the window to reset.',
     INSUFFICIENT_LIQUIDITY: 'Try a smaller amount.',
     DESTINATION_NO_TRUSTLINE: 'Only they can add it: ask them to add the coin in their wallet, then try again.',
@@ -347,10 +347,7 @@ function venues(q) {
 function renderQuote() {
   const q = current();
   const box = $('swap-quote');
-  const faucet =
-    state.sell === 'USDC'
-      ? 'Test USDC from <a href="https://faucet.circle.com" target="_blank" rel="noopener">faucet.circle.com</a> (Stellar testnet).'
-      : `Get test ${esc(state.sell)} by swapping USDC for it.`;
+  const faucet = 'Need test money? <a href="#home">Get some on Home</a>.';
   const exactly = state.exact === 'buy';
   // The field not typed in shows the quote's figure, quieter than the one typed.
   const shownIn = $(exactly ? 'swap-amount' : 'swap-out');

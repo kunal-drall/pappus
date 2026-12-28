@@ -126,7 +126,7 @@ stellar contract build        # needs stellar-cli 30 or newer (Protocol 30)
 cd ..
 npm run deploy                # creates and funds a testnet relayer in .env, uploads both contracts,
                               # creates the guard and its pairs, writes deployments/testnet.json
-npm run demo -- --fund-relayer   # once: gives the relayer test USDC for the faucet
+npm run demo -- --fund-relayer   # once: gives the relayer test USDC (the faucet mints its own ARS, BRL, MXN)
 npm run demo                  # mainnet quote, an on-chain refusal, and the full account lifecycle
 ```
 
@@ -206,7 +206,8 @@ src/payments.ts      guarded path payments, submission with readable failure hin
 src/corridors.ts     safe-size probes and anchor SEP-24 terms per local currency
 src/links.ts         payment links: a price, a hosted checkout at /pay/{id}, payments sized so the floor covers the price
 src/cashout.ts       cash-out through anchors: stellar.toml checks, SEP-10 challenges, SEP-24 withdrawals, the payment with the anchor's memo
-src/account.ts       account creation, prepare/sign/submit calls, relayer allowlist, faucet
+src/account.ts       account creation, prepare/sign/submit calls, relayer allowlist
+src/faucet.ts        test money: Circle test USDC from the relayer, Pappus's own test pesos and reais minted on the spot
 src/cctp.ts          CCTP V2 calls and mint completion
 src/simulation.ts    testnet simulator: test assets, scripted order books, guarded remittances
 src/hedge.ts         rate locks: the contract's maths mirrored, quotes, open/settle/claim calls, the settlement keeper

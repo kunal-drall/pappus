@@ -7,9 +7,10 @@
 //   Activity    everything the account did lately, in plain terms
 //
 // The account is shared with swap.js and hedge.js through localStorage and the
-// `pappus:account` event; this file reads it, it never signs anything itself.
+// `pappus:account` event. The one thing this file asks the wallet to sign is the
+// trustlines "Get test money" needs; swaps and locks are signed in their desks.
 
-import { wallets, walletById, varial } from '/assets/wallet.js';
+import { wallets, walletById, varial, checkNetwork } from '/assets/wallet.js';
 import { formatAmount } from '/assets/money.js';
 import { setPurpose } from '/assets/swap.js';
 
@@ -75,6 +76,7 @@ function setAccount(wallet, account) {
   if (changed) {
     state.overview = null;
     state.overviewError = null;
+    faucetNote('');
   }
   render();
   if (account) refresh();
@@ -85,6 +87,71 @@ async function getJson(path) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body?.error?.message ?? `HTTP ${res.status}`), { code: body?.error?.code, status: res.status });
   return body;
+}
+
+async function postJson(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data?.error?.message ?? `HTTP ${res.status}`), { code: data?.error?.code, status: res.status, details: data?.error?.details });
+  return data;
+}
+
+// --- Test money -------------------------------------------------------------------------
+
+async function signWithWallet(xdr, networkPassphrase, what) {
+  const wallet = walletById(state.wallet);
+  if (!wallet) {
+    await navigator.clipboard?.writeText(xdr).catch(() => undefined);
+    const signed = window.prompt(`The ${what} transaction is copied. Sign it for testnet in your wallet and paste it here.`) ?? '';
+    if (!signed.trim()) throw Object.assign(new Error('Nothing was signed.'), { code: 'CANCELLED' });
+    return signed.trim();
+  }
+  await checkNetwork(wallet, networkPassphrase);
+  return wallet.sign(xdr, { networkPassphrase, address: state.account });
+}
+
+const listSent = (sent) => sent.map((s) => `${formatAmount(s.amount, { max: 2, min: 0 })} ${s.asset}`).join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+function faucetNote(text, error = false) {
+  const note = $('faucet-note');
+  note.textContent = text;
+  note.classList.toggle('error', error);
+}
+
+/** Opens a new wallet, adds the trustlines it lacks (signed in the wallet), and fills it with test coins. */
+async function getTestMoney(button) {
+  const account = state.account;
+  button.disabled = true;
+  faucetNote(state.overview?.exists === false ? 'Opening the account on testnet…' : 'Asking the faucet…');
+  try {
+    let sent;
+    try {
+      sent = await postJson('/v1/faucet', { network: NETWORK, account });
+    } catch (error) {
+      if (error.code !== 'TRUSTLINE_REQUIRED') throw error;
+      faucetNote(`Approve ${error.details.assets.join(', ')} in your wallet, so the account can hold them…`);
+      const signed = await signWithWallet(error.details.xdr, error.details.networkPassphrase, 'trustline');
+      faucetNote('Adding them on Stellar…');
+      await postJson('/v1/transactions', { network: NETWORK, xdr: signed });
+      faucetNote('Sending the test money…');
+      sent = await postJson('/v1/faucet', { network: NETWORK, account });
+    }
+    if (account !== state.account) return;
+    faucetNote(`Added ${listSent(sent.sent)}.${sent.note ? ` ${sent.note}` : ''}`);
+    state.overview = null;
+    refresh();
+  } catch (error) {
+    if (error.code === 'CANCELLED') return faucetNote('');
+    const wait = error.details?.retryAfterSec;
+    faucetNote(
+      error.code === 'RATE_LIMITED'
+        ? `This account got test money within the hour. Try again in ${Math.ceil((wait ?? 3600) / 60)} min.`
+        : error.message || 'The faucet didn’t answer. Try again shortly.',
+      true,
+    );
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function refresh() {
@@ -143,7 +210,7 @@ function renderWorth() {
   $('home-total').textContent = usd(o.totalUsd);
   $('home-note').textContent = o.exists
     ? 'Everything you hold, in US dollars at the oracle’s rates.'
-    : `${short(o.account)} isn’t on Stellar testnet yet. Fund it with Friendbot, then add USDC from faucet.circle.com.`;
+    : `${short(o.account)} isn’t on Stellar testnet yet. Get test money opens it and fills it with test dollars, pesos and reais.`;
   $('home-explorer').href = o.explorer;
   $('home-explorer').hidden = false;
 }
@@ -346,6 +413,7 @@ function renderPayees() {
 // --- Start ------------------------------------------------------------------------------
 
 window.addEventListener('hashchange', () => show(viewFromHash()));
+$('home-faucet').addEventListener('click', (e) => getTestMoney(e.currentTarget));
 window.addEventListener('pappus:account', (e) => {
   if (e.detail?.from === 'app') return;
   setAccount(e.detail?.wallet ?? null, e.detail?.account ?? '');

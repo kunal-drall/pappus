@@ -432,7 +432,11 @@ class Faucet(_Resource):
         max_retries: Optional[int] = None,
         headers: Optional[Mapping[str, str]] = None,
     ) -> PappusObject:
-        """``POST /v1/faucet``: send testnet funds to a Pappus account (C...)."""
+        """``POST /v1/faucet``: test money for a wallet (G...) or a Pappus account (C...).
+
+        A wallet that can't hold the coins yet gets ``TRUSTLINE_REQUIRED`` with
+        ``details["xdr"]`` to sign and submit before asking again.
+        """
         body = {"network": self._network(network), "account": account}
         return self._post("/v1/faucet", body, idempotency_key, timeout, max_retries, headers)
 

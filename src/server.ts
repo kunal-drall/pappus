@@ -11,7 +11,8 @@ import { defaultTolerance, getQuote, quoteJson, MAX_FEE_BPS } from './quote.ts';
 import { buildPayment, envelopeExpiry, getTransaction, submitTransaction } from './payments.ts';
 import { completeDeposit, prepareDeposit, SOURCE_CHAINS } from './cctp.ts';
 import { feedsFor, pairLimits } from './oracle.ts';
-import { createAccount, faucet, getAccount, getAgent, prepareCall, submitCall } from './account.ts';
+import { createAccount, getAccount, getAgent, prepareCall, submitCall } from './account.ts';
+import { faucet } from './faucet.ts';
 import { rememberAccount } from './renew.ts';
 import { createGrant, getGrant } from './grants.ts';
 import { getCorridors, supportedPairs } from './corridors.ts';
@@ -142,7 +143,7 @@ route('GET', '/v1', async () => ({
     'GET /v1/accounts/:address/agents/:key': 'agent limits, spend this period, allowed recipients and expiry',
     'POST /v1/accounts/:address/calls': '{ action: transfer | swap | add_agent | remove_agent | revoke_all | rotate_owner | set_swaps } -> payload for the owner or an agent to sign',
     'POST /v1/accounts/:address/calls/submit': '{ authEntry, signature, validUntilLedger } -> submitted transaction',
-    'POST /v1/faucet': '{ account } -> 25 test USDC (testnet)',
+    'POST /v1/faucet': '{ account: G... wallet or C... Pappus Account } -> test USDC, plus test ARS, BRL and MXN minted by Pappus (testnet)',
     'POST /v1/grants': '{ account, agentKey, label, limits, periodHours?, recipients?, expiresInDays?, returnUrl? } -> a link the owner opens to approve an agent key',
     'GET /v1/grants/:id': 'whether the owner approved the agent: pending, approved, changed, revoked or expired',
     'GET /v1/simulations': 'testnet simulator: each corridor\'s market condition and order book',

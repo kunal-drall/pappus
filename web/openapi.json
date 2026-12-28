@@ -1536,8 +1536,8 @@
         "tags": [
           "Accounts"
         ],
-        "summary": "Fund a test account",
-        "description": "Testnet only. Sends 25 test USDC and 5 XLM to a Pappus Account, at most once per account per hour. Limited to 5 requests per client per hour.",
+        "summary": "Get test money",
+        "description": "Testnet only, at most once per account per hour; 5 requests per client per hour. Dollars are Circle's testnet USDC from what the relayer holds; pesos and reais are Pappus's own test coins, minted on the spot. A Pappus Account (C...) gets 25 USDC, 5 XLM and 40,000 ARS. A wallet (G...) is opened with Friendbot if new; if it lacks trustlines the answer is 409 TRUSTLINE_REQUIRED with details.xdr adding them all (sign, submit to /v1/transactions, ask again); then it gets 10 USDC, 20,000 ARS, 60 BRL and 200 MXN in one transaction.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1556,6 +1556,13 @@
                   "value": {
                     "network": "testnet",
                     "account": "CDXMNMEUGTQW44WLPZBGQVOOKRYPXBG3FS2NXE4OSBARKKCXACF3VJXF"
+                  }
+                },
+                "wallet": {
+                  "summary": "Fill a Stellar wallet",
+                  "value": {
+                    "network": "testnet",
+                    "account": "GA2A6TBG2POKG4V6JBBD4ZCLCWTZPX73BJOBFZ6ZJRFTX35DWL47UXUM"
                   }
                 }
               }
@@ -1612,6 +1619,10 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict",
+            "description": "TRUSTLINE_REQUIRED: the wallet can't hold the coins yet; details has assets, xdr (one transaction adding them) and networkPassphrase."
           }
         },
         "x-rate-limit-per-hour": 5
@@ -6010,8 +6021,9 @@
             "description": "Must be testnet."
           },
           "account": {
-            "$ref": "#/components/schemas/ContractAddress",
-            "description": "Pappus Account to fund."
+            "type": "string",
+            "description": "A G... Stellar wallet or a C... Pappus Account to fill.",
+            "example": "GA2A6TBG2POKG4V6JBBD4ZCLCWTZPX73BJOBFZ6ZJRFTX35DWL47UXUM"
           }
         }
       },
@@ -6019,13 +6031,12 @@
         "type": "object",
         "required": [
           "asset",
-          "amount",
-          "hash"
+          "amount"
         ],
         "properties": {
           "asset": {
             "type": "string",
-            "description": "\"USDC:<issuer>\" or \"XLM\".",
+            "description": "\"CODE:<issuer>\" or \"XLM\" for a Pappus Account; the code alone for a wallet.",
             "examples": [
               "XLM"
             ]
@@ -6034,7 +6045,8 @@
             "$ref": "#/components/schemas/Decimal"
           },
           "hash": {
-            "$ref": "#/components/schemas/TransactionHash"
+            "$ref": "#/components/schemas/TransactionHash",
+            "description": "For a Pappus Account, each coin's own transaction."
           }
         }
       },
@@ -6053,22 +6065,31 @@
             "$ref": "#/components/schemas/Network"
           },
           "account": {
-            "$ref": "#/components/schemas/ContractAddress"
+            "type": "string",
+            "description": "The wallet or Pappus Account filled."
           },
           "sent": {
             "type": "array",
-            "description": "25 test USDC, then 5 XLM.",
+            "description": "For a Pappus Account: 25 USDC, 5 XLM and 40,000 ARS, each with its own hash. For a wallet: 10 USDC (while the relayer holds enough), 20,000 ARS, 60 BRL and 200 MXN, in one transaction.",
             "items": {
               "$ref": "#/components/schemas/FaucetDrip"
             }
           },
           "hash": {
             "$ref": "#/components/schemas/TransactionHash",
-            "description": "The USDC transfer."
+            "description": "The first (for a wallet, the only) transaction."
           },
           "explorer": {
             "$ref": "#/components/schemas/ExplorerUrl",
-            "description": "Explorer link for the USDC transfer."
+            "description": "Explorer link for that transaction."
+          },
+          "opened": {
+            "type": "boolean",
+            "description": "A wallet only: true when Friendbot opened it for this drip."
+          },
+          "note": {
+            "type": "string",
+            "description": "Present when the relayer is out of test USDC and sent only the minted coins (and XLM)."
           }
         }
       },
