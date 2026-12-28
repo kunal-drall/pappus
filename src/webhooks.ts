@@ -483,6 +483,11 @@ export function post(url: string, payload: string, headers: Record<string, strin
       },
     );
     req.on('timeout', () => req.destroy(new Error(`no answer within ${TIMEOUT_MS / 1000} s`)));
+    // `timeout` only notices an idle socket; this bounds the whole exchange, so an
+    // endpoint that answers one byte at a time can't hold a delivery open.
+    const deadline = setTimeout(() => req.destroy(new Error(`no complete answer within ${TIMEOUT_MS / 1000} s`)), TIMEOUT_MS);
+    deadline.unref();
+    req.on('close', () => clearTimeout(deadline));
     req.on('error', (e: Error & { code?: string }) =>
       resolve({ status: null, error: e.code === 'EPRIVATE' ? e.message : e.message || String(e.code), durationMs: Date.now() - started, response: null }),
     );
@@ -567,20 +572,60 @@ export async function sendTest(workspaceId: string, id: string) {
 // --- Worker ---------------------------------------------------------------------------
 
 let timer: NodeJS.Timeout | null = null;
-let running: Promise<void> | null = null;
+/** Deliveries being attempted, by id, with their endpoint. */
+const inFlight = new Map<string, { endpoint: string; done: Promise<unknown> }>();
+const MAX_IN_FLIGHT = 50;
+const MAX_PER_ENDPOINT = 5;
 
-/** Delivers whatever is due. Returns once this batch is done. */
+/** An attempt that threw before recording itself (say, a secret that can't be unsealed) counts as a failed attempt. */
+function recordCrash(d: DeliveryRow, error: unknown, now = Date.now()) {
+  console.error(JSON.stringify({ level: 'error', msg: 'webhook delivery crashed', delivery: d.id, error: String(error) }));
+  const number = d.attempts + 1;
+  const exhausted = number >= BACKOFF_SEC.length;
+  run(
+    'UPDATE deliveries SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?, updated_at = ? WHERE id = ?',
+    exhausted ? 'failed' : 'pending',
+    number,
+    exhausted ? null : now + BACKOFF_SEC[number] * 1000,
+    'the delivery could not be prepared; it will be retried',
+    now,
+    d.id,
+  );
+}
+
+/**
+ * Starts whatever is due and returns once those attempts finish. Each delivery runs
+ * on its own, so a slow endpoint holds only its own slots (at most MAX_PER_ENDPOINT),
+ * never the next batch for everyone else.
+ */
 export async function deliverDue(now = Date.now()) {
-  if (running) return running;
-  running = (async () => {
-    try {
-      const due = all<DeliveryRow>("SELECT * FROM deliveries WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY next_attempt_at LIMIT 25", now);
-      await Promise.all(due.map((d) => attempt(d).catch((e: unknown) => console.error('webhook delivery', d.id, e))));
-    } finally {
-      running = null;
-    }
-  })();
-  return running;
+  const room = MAX_IN_FLIGHT - inFlight.size;
+  if (room <= 0) return;
+  const due = all<DeliveryRow>(
+    "SELECT * FROM deliveries WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY next_attempt_at LIMIT ?",
+    now,
+    room + inFlight.size,
+  );
+  const perEndpoint = new Map<string, number>();
+  for (const f of inFlight.values()) perEndpoint.set(f.endpoint, (perEndpoint.get(f.endpoint) ?? 0) + 1);
+  const started: Promise<unknown>[] = [];
+  for (const d of due) {
+    if (started.length >= room) break;
+    if (inFlight.has(d.id) || (perEndpoint.get(d.endpoint_id) ?? 0) >= MAX_PER_ENDPOINT) continue;
+    perEndpoint.set(d.endpoint_id, (perEndpoint.get(d.endpoint_id) ?? 0) + 1);
+    const done = attempt(d)
+      .catch((e: unknown) => {
+        try {
+          recordCrash(d, e);
+        } catch (inner) {
+          console.error('webhook delivery', d.id, inner);
+        }
+      })
+      .finally(() => inFlight.delete(d.id));
+    inFlight.set(d.id, { endpoint: d.endpoint_id, done });
+    started.push(done);
+  }
+  await Promise.all(started);
 }
 
 export function startWebhookWorker(intervalMs = 2000) {
@@ -601,5 +646,5 @@ export async function stopWebhookWorker() {
   if (timer) clearInterval(timer);
   timer = null;
   wake = null;
-  await running;
+  await Promise.all([...inFlight.values()].map((f) => f.done));
 }
