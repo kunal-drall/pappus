@@ -345,6 +345,8 @@ The short version is on the landing page (`/#next-title`).
 **Later**
 - **Pappus coins on other chains.** Burn on Stellar, mint on Base and then Solana over a messaging rail live on Stellar, with a cap per chain and one supply ledger kept by the reserve. Then the guard and pools on Base with Chainlink, Pyth and RedStone FX feeds.
 - **Open liquidity.** Anyone deposits both sides in the pool's current ratio for shares valued at the reserves at the oracle's rate, with the spread accruing to the shares. It waits until the anchor-operated pools have priced the inventory risk.
+- **Earn in the currency you hold.** A business or person chooses to put dollars, pesos or reais to work and can withdraw at any time, earning in the same currency. The return comes from stocking Pappus pools (their spread, through open liquidity) or from over-collateralized lending on Stellar (Blend, through DeFindex vaults). Pappus coins themselves never pay their holders: the return comes from swaps and borrowers, not from the issuer, and it goes through a licensed partner where the rules require one.
+- **Savings other apps offer under their own name.** An API for wallets, payroll and remittance apps: they launch a savings account with their own name, pick its currencies and venues, show a live rate, and keep a share of the return. A protected option puts a first-loss buffer, funded by those who take the riskier share, ahead of the savers, with the buffer's size published.
 - **Account recovery** with a guardian key that can rotate a lost owner key after a delay, passkey-protected owner keys, and team workspaces with roles.
 - **Post-quantum signers for regular Stellar accounts**, once the network accepts ML-DSA signatures outside contracts.
 
