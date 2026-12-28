@@ -808,6 +808,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-router"
+version = "0.1.0"
+dependencies = [
+ "fx-pool",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

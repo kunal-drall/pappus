@@ -23,6 +23,7 @@ const deployment = JSON.parse(readFileSync(new URL('../deployments/testnet.json'
   guard?: { contract: string; set_pair_txs?: Record<string, unknown> };
   hedge?: { contract: string };
   pools?: Record<string, { contract: string }>;
+  router?: { contract: string };
   pq_account_previous?: Array<{ wasm: string }>;
 };
 // The account from the recorded demo run, which the README and landing page link to.
@@ -34,6 +35,7 @@ const contracts: Record<string, string> = {};
 if (deployment.guard) contracts['fx-guard'] = deployment.guard.contract;
 if (deployment.hedge) contracts['fx-hedge'] = deployment.hedge.contract;
 for (const [code, pool] of Object.entries(deployment.pools ?? {})) contracts[`fx-pool ${code}`] = pool.contract;
+if (deployment.router) contracts['fx-router'] = deployment.router.contract;
 if (demo.account?.address) contracts['demo account'] = demo.account.address;
 for (const [name, id] of Object.entries(contracts)) entries.push({ name: `${name} instance`, key: new Contract(id).getFootprint() });
 // Accounts created before an upgrade still run the wasm they were created from.

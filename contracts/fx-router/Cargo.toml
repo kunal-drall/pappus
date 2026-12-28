@@ -1,0 +1,18 @@
+[package]
+name = "fx-router"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Swaps one local-currency coin for another in one transaction, through two FX Pools that share a dollar stablecoin."
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+fx-pool = { path = "../fx-pool" }

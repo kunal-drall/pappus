@@ -8,7 +8,8 @@
     "fx_guard": "0a1862eee5bc28af7c289be7d5438d64be4da38c71c80c1d96720fe9c9a3c6cd",
     "pq_account": "f682749122184649b81b5ed1b8699433cb922ff778216b03f85ed8ffef36f05a",
     "fx_hedge": "0cefb6c0ff2f0a2303bedb0ffe48a31af47b78b72fe9dec235cf068382121aa2",
-    "fx_pool": "2d6732ae9db4515451fe94a3c132d669d53ce7a713e53ba8d0a65c22126bb1dd"
+    "fx_pool": "2d6732ae9db4515451fe94a3c132d669d53ce7a713e53ba8d0a65c22126bb1dd",
+    "fx_router": "ed6ec62be35532c2d6dd05fc382d93f99f022fa98dd867349d7b38683ca980ab"
   },
   "guard": {
     "contract": "CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L",
@@ -209,5 +210,11 @@
         }
       ]
     }
+  },
+  "router": {
+    "contract": "CB4OSEFTMQA2BWH5SV5APBBJWS6MRAJHTHRHYKBJ5EG5BFRHMJZYCUEJ",
+    "upload_tx": "088315ac19834675dc9a29abbff2fead79ca3e95311a4606c5861a730fe95934",
+    "create_tx": "2fc16839db409c4563628bdaf5c58befd2ac217c791420a94337c0da7dabec0b",
+    "deployedAt": "2026-12-28T12:03:17.141Z"
   }
 }
