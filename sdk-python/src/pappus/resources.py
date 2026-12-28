@@ -862,6 +862,80 @@ class Hedges(_Resource):
         return self._post("/v1/hedges/claim", body, idempotency_key, timeout, max_retries, headers)
 
 
+class Swaps(_Resource):
+    """Swaps at the oracle's rate through an FX Pool contract, on testnet only.
+
+    A pool swaps USDC and one local coin at Reflector's FX rate plus a fixed spread.
+    It stops on a stale or jumping price and caps net dollars in and out per five
+    minutes and per day. ``create`` returns unsigned XDR for the trader's wallet to
+    sign and submit with ``transactions.submit``. On mainnet these raise ``TESTNET_ONLY``.
+    """
+
+    def markets(
+        self,
+        *,
+        network: Optional[Network] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``GET /v1/swaps/markets``: each pool's oracle rate, spread, reserves, remaining limits and breaker state."""
+        return self._get("/v1/swaps/markets", {"network": self._network(network)}, timeout, max_retries, headers)
+
+    def quote(
+        self,
+        *,
+        sell: str,
+        buy: str,
+        amount: AmountLike,
+        network: Optional[Network] = None,
+        idempotency_key: Optional[str] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``POST /v1/swaps/quote``: what the pool gives for ``amount`` of ``sell``, after the spread.
+
+        One of ``sell`` and ``buy`` is ``"USDC"``, the other the pool's currency. Raises
+        ``INSUFFICIENT_LIQUIDITY`` or ``TRADING_LIMIT`` (409), ``BREAKER_OPEN`` or
+        ``PRICE_STALE`` (503).
+        """
+        body = {"network": self._network(network), "sell": sell, "buy": buy, "amount": checked_amount(amount)}
+        return self._post("/v1/swaps/quote", body, idempotency_key, timeout, max_retries, headers)
+
+    def create(
+        self,
+        *,
+        account: str,
+        sell: str,
+        buy: str,
+        amount: AmountLike,
+        max_slippage_percent: Optional[PercentLike] = None,
+        network: Optional[Network] = None,
+        idempotency_key: Optional[str] = None,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> PappusObject:
+        """``POST /v1/swaps``: unsigned XDR for the swap, for ``account`` to sign.
+
+        ``max_slippage_percent`` (0 to 3, default 0.5) is how much less than quoted the
+        swap may give; the contract refuses less. An account that can't hold what it
+        buys gets ``TRUSTLINE_REQUIRED`` (409) whose ``details["xdr"]`` is an unsigned
+        trustline to sign and submit first.
+        """
+        body: Dict[str, Any] = {
+            "network": self._network(network),
+            "account": account,
+            "sell": sell,
+            "buy": buy,
+            "amount": checked_amount(amount),
+        }
+        if max_slippage_percent is not None:
+            body["maxSlippagePercent"] = _percent(max_slippage_percent, "max_slippage_percent")
+        return self._post("/v1/swaps", body, idempotency_key, timeout, max_retries, headers)
+
+
 class Status(_Resource):
     def get(
         self,

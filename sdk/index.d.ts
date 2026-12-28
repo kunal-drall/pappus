@@ -1457,6 +1457,99 @@ export interface HedgeClaim {
   submit: string;
 }
 
+export type SwapPoolStatus = 'open' | 'paused' | 'stale' | 'breaker' | 'no_price';
+
+export interface SwapFlow {
+  /** Most net USDC that may move in either direction in the window, as a decimal string. */
+  limit: string;
+  /** Net USDC into the pool so far this window (negative when more went out). */
+  net: string;
+  /** USDC that may still come in (people buying the currency) and go out (people selling it). */
+  dollarsInLeft: string;
+  dollarsOutLeft: string;
+  resetsAt: string;
+}
+
+export interface SwapPool {
+  currency: string;
+  name: string;
+  contract: string;
+  /** The coin the pool trades against USDC; `simulated` marks a Pappus test asset. */
+  asset: { code: string; issuer: string | null; contract: string | null; simulated: boolean };
+  status: SwapPoolStatus;
+  statusText: string;
+  /** Units of the currency per US dollar, from the oracle; null without a price. */
+  rate: string | null;
+  rateAt: string | null;
+  spreadPercent: string;
+  /** Whether the weekend spread applies (Friday 21:00 to Sunday 21:00 UTC). */
+  weekend: boolean;
+  /** What a dollar buys, and what one costs, in the currency, after the spread. */
+  dollarBuys: string | null;
+  dollarCosts: string | null;
+  reserves: Record<string, string>;
+  limits: { window: SwapFlow; day: SwapFlow };
+  breakers: { maxAgeSec: number; maxJumpPercent: string; weekdaySpreadPercent: string; weekendSpreadPercent: string };
+}
+
+export interface SwapMarkets {
+  network: 'testnet';
+  oracle: { contract: string; name: string; resolutionSec: number };
+  settlementAsset: { code: 'USDC'; contract: string };
+  pools: SwapPool[];
+}
+
+export interface SwapQuoteParams extends NetworkParams {
+  /** "USDC" or the pool's currency code; buy is the other one. */
+  sell: string;
+  buy: string;
+  /** Of the asset sold, as a decimal string. */
+  amount: string;
+}
+
+export interface SwapQuote {
+  network: 'testnet';
+  contract: string;
+  sell: { asset: string; amount: string };
+  buy: { asset: string; amount: string };
+  /** The oracle's rate, units of the currency per US dollar. */
+  rate: string;
+  rateAt: string;
+  spreadPercent: string;
+  fee: { asset: string; amount: string };
+  /** Units of the currency per dollar this swap gets (or pays), after the spread. */
+  effectiveRate: string;
+  weekend: boolean;
+  simulated: boolean;
+}
+
+export interface SwapCreateParams extends SwapQuoteParams {
+  /** The trader's Stellar account (G…), which signs. */
+  account: string;
+  /** How much less than quoted the swap may give, 0 to 3. Default 0.5. */
+  maxSlippagePercent?: string | number;
+}
+
+export interface SwapTransaction extends SwapQuote {
+  account: string;
+  /** The least the contract will give when the transaction lands. */
+  minReceived: { asset: string; amount: string };
+  xdr: string;
+  networkPassphrase: string;
+  submit: string;
+}
+
+export interface SwapsResource {
+  markets(params?: NetworkParams, options?: RequestOptions): Result<SwapMarkets>;
+  /** Throws POOL_CLOSED, BREAKER_OPEN or PRICE_STALE (503), INSUFFICIENT_LIQUIDITY or TRADING_LIMIT (409). */
+  quote(params: SwapQuoteParams, options?: RequestOptions): Result<SwapQuote>;
+  /**
+   * Throws TRUSTLINE_REQUIRED (409) when the account can't hold what it buys: details.xdr is an unsigned
+   * trustline to sign and submit first. INSUFFICIENT_BALANCE (422) when it can't pay.
+   */
+  create(params: SwapCreateParams, options?: RequestOptions): Result<SwapTransaction>;
+}
+
 export type ComponentState = 'operational' | 'degraded' | 'down';
 
 export interface ServiceStatus {
@@ -1504,6 +1597,8 @@ export declare class Pappus {
   readonly grants: GrantsResource;
   /** Rate locks: cash-settled FX forwards against the US dollar. Testnet only. */
   readonly hedges: HedgesResource;
+  /** Swaps at the oracle's rate through an FX Pool contract. Testnet only. */
+  readonly swaps: SwapsResource;
   readonly status: StatusResource;
   readonly simulations: SimulationsResource;
 

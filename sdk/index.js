@@ -645,6 +645,15 @@ export class Pappus {
       claim: async (/** @type {any} */ params, /** @type {any} */ opts) => post('/v1/hedges/claim', withNetwork(params), opts),
     });
 
+    this.swaps = Object.freeze({
+      /** Swap pools: the oracle's rate, the spread, reserves, what the trading limits still allow, and breaker state. Testnet only. */
+      markets: async (/** @type {any} */ params, /** @type {any} */ opts) => get('/v1/swaps/markets', { network: networkOf(params) }, opts),
+      /** Price a swap with the pool contract, checking inventory and limits first. */
+      quote: async (/** @type {any} */ params, /** @type {any} */ opts) => post('/v1/swaps/quote', withNetwork(params), opts),
+      /** Unsigned XDR for the swap, with the minimum to receive written in, for the account to sign and submit. */
+      create: async (/** @type {any} */ params, /** @type {any} */ opts) => post('/v1/swaps', withNetwork(params), opts),
+    });
+
     this.status = Object.freeze({
       /** Pappus and the Stellar services it depends on, checked live. */
       get: async (/** @type {any} */ opts) => get('/v1/status', {}, opts),

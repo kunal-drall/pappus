@@ -36,6 +36,7 @@ from .resources import (
     Quotes,
     Simulations,
     Status,
+    Swaps,
     Transactions,
 )
 from .types import Network, PappusList, PappusObject, PayResult, ResponseInfo, Signer
@@ -273,6 +274,7 @@ class Pappus:
     faucet: Faucet
     grants: Grants
     hedges: Hedges
+    swaps: Swaps
     status: Status
     simulations: Simulations
     webhooks: Webhooks
@@ -330,6 +332,7 @@ class Pappus:
         self.faucet = Faucet(self)
         self.grants = Grants(self)
         self.hedges = Hedges(self)
+        self.swaps = Swaps(self)
         self.status = Status(self)
         self.simulations = Simulations(self)
         self.webhooks = Webhooks()

@@ -573,6 +573,22 @@ test('rate locks and status: each method calls its route, with the client networ
   await assert.rejects(pappus.hedges.retrieve(''), (e: unknown) => e instanceof PappusError && e.code === 'INVALID_ARGUMENT');
 });
 
+test('swaps: each method calls its route, with the client network as the default', async () => {
+  const { calls, client } = fake(() => json(200, { ok: true }));
+  const pappus = client();
+  const terms = { sell: 'USDC', buy: 'ARS', amount: '10' };
+  await pappus.swaps.markets();
+  await pappus.swaps.quote(terms);
+  await pappus.swaps.create({ ...terms, account: 'GACCOUNT', maxSlippagePercent: '1' });
+  assert.deepEqual(
+    calls.map((c) => `${c.method} ${pathOf(c)}${new URL(c.url).search}`),
+    ['GET /v1/swaps/markets?network=testnet', 'POST /v1/swaps/quote', 'POST /v1/swaps'],
+  );
+  assert.deepEqual(bodyOf(calls[1]), { ...terms, network: 'testnet' });
+  assert.deepEqual(bodyOf(calls[2]), { ...terms, account: 'GACCOUNT', maxSlippagePercent: '1', network: 'testnet' });
+  assert.ok(calls.filter((c) => c.method === 'POST').every((c) => UUID.test(c.headers['idempotency-key'])), 'POSTs carry an Idempotency-Key');
+});
+
 test('rate locks refuse mainnet with TESTNET_ONLY', async () => {
   const pappus = new Pappus({ baseUrl: base });
   const error = await rejection(pappus.hedges.markets({ network: 'mainnet' }));
