@@ -74,12 +74,37 @@ export async function prepareContractCall(
     .addOperation(new Contract(contractId).call(method, ...args))
     .setTimeout(120)
     .build();
+  let sim: rpc.Api.SimulateTransactionResponse;
   try {
-    return await server.prepareTransaction(tx);
+    sim = await server.simulateTransaction(tx);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new PappusError('SIMULATION_FAILED', `${method} would fail: ${message}`, 422);
   }
+  if (!rpc.Api.isSimulationSuccess(sim)) {
+    const message = rpc.Api.isSimulationError(sim) ? sim.error : 'the ledger entries it needs are archived';
+    throw new PappusError('SIMULATION_FAILED', `${method} would fail: ${message}`, 422);
+  }
+  withHeadroom(sim);
+  return rpc.assembleTransaction(tx, sim).build();
+}
+
+/**
+ * Simulation can undercount what a call writes: when a token transfer fails inside a
+ * contract that carries on (a payout held for a missing trustline), the network still
+ * meters the bytes the failed transfer wrote. Declare a margin over the simulated
+ * resources so such a call doesn't fail with "resources exceed amount specified".
+ * The fee ceiling rises with them; the network refunds what goes unused.
+ */
+export function withHeadroom(sim: rpc.Api.SimulateTransactionSuccessResponse): void {
+  const data = sim.transactionData.build();
+  const r = data.resources;
+  const writeBytes = Math.ceil(r.writeBytes * 1.25) + 1024;
+  sim.transactionData.setResources(Math.ceil(r.instructions * 1.15), r.diskReadBytes, writeBytes);
+  const fee = BigInt(sim.minResourceFee);
+  const padded = (fee * 3n) / 2n + 20_000n;
+  sim.transactionData.setResourceFee(padded);
+  sim.minResourceFee = padded.toString();
 }
 
 /** Sign and submit a prepared Soroban transaction, then wait for the result. */
