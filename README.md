@@ -1,8 +1,14 @@
 # Pappus
 
-One API for stablecoin products on Stellar: quotes and payments with an on-chain price floor, accounts that AI agents can spend from within limits, and USDC from other chains through Circle CCTP V2.
+Foreign exchange for stablecoin money, on Stellar. A business holds dollars, converts to pesos and reais at the oracle's rate, pays a supplier exactly what they invoiced in the supplier's own currency, and locks next month's rate today. Every price comes from one oracle rate, and the contracts hold each move to it.
 
-The site is designed for **pappus.dev**. It has a landing page, a developer console, docs, and status, security and privacy pages, and the Node server serves them all with the API.
+One network, three ways in:
+
+- **The app** ([app.pappus.dev](https://app.pappus.dev)) for finance teams: Home (balances valued at the oracle's rate, live rates, recent activity), Convert, Pay, Rate locks and Activity. The user's wallet keeps the keys and signs every move.
+- **The API** ([pappus.dev/docs](https://pappus.dev/docs)) for platforms, wallets and AI agents: REST, JavaScript and Python SDKs, an MCP server, OpenAPI, a `<pappus-pay>` widget and a developer console.
+- **The protocol** (`contracts/`): FX Pools, the FX Router, the FX Guard, FX Hedge and the Pappus Account, Soroban contracts anyone can call.
+
+The site is designed for **pappus.dev**, and the Node server serves it with the API: a landing page, the app, a developer console, docs, and status, security and privacy pages.
 
 ## What's different
 
@@ -14,6 +20,16 @@ Oracle-priced FX pools are where Mento started, and Pappus has them too. What Pa
 - **Rate locks.** Cash-settled FX forwards (`contracts/fx-hedge`) fix today's rate for a payment up to 90 days out, settled at the oracle's fixing, with the margin as the most either side can lose. As far as Mento's own pages describe it, it offers spot swaps, not hedging.
 - **Accounts for AI agents.** Post-quantum (ML-DSA-44) smart accounts whose agent keys spend within on-chain limits, and an MCP server whose tools quote and build all of the above.
 - **Issuer-neutral, no token.** Mento issues its own stablecoins: USDm and EURm against a reserve, and most other currencies as CDP-backed synthetics, all governed by the MENTO token. Pappus issues no currency and has no token. A mainnet pool holds the coins licensed anchors already issue and redeem (Anclap's ARS, Link's NGNC), and cash-out reaches a bank through the same anchor.
+
+## The market
+
+Figures as of December 2026, with sources:
+
+- **The need.** $14.4tn moved across borders between small and mid-sized businesses in 2025, the largest revenue pool in cross-border payments ([FXC Intelligence](https://fxcintel.com/research/reports/how-big-is-the-b2b-cross-border-payments-market)). Sending $200 still costs 6.36% on average, and 8.46% into Sub-Saharan Africa ([World Bank RPW, Q3 2025](https://remittanceprices.worldbank.org/)).
+- **Stablecoins are already the rail.** Latin America received $594bn of crypto value from mid-2025 to mid-2026, and stablecoins carried 32% of its cross-border value ([Chainalysis](https://www.chainalysis.com/blog/latin-america-crypto-adoption-2026/)). Real-economy stablecoin payments ran at about $390bn a year at the end of 2025, $226bn of it B2B ([McKinsey and Artemis](https://www.mckinsey.com/industries/financial-services/our-insights/stablecoins-in-payments-what-the-raw-transaction-numbers-miss)).
+- **The gap is the exchange rate.** Non-dollar stablecoins are 0.87% of the $281bn supply ([DefiLlama](https://defillama.com/stablecoins)), and local-currency coins on Stellar total under $250k. So the conversion still happens off-chain, at a markup the business can't see. Pappus prices it on-chain, against an oracle, with a floor the network enforces.
+- **Stellar is where the anchors are.** Anclap (ARS, PEN) and Link (NGNC) issue and redeem local currency on Stellar, MoneyGram pays out on it, and Reflector's mainnet FX oracle covers 24 currencies, including the Peruvian sol, which neither Chainlink nor Pyth carries on any chain.
+- **The honest limits.** Liquidity in local-currency coins is thin everywhere, so at first Pappus is a pricing, guard and routing layer over anchors that pay out off-chain. Cash-settled rate locks count as derivatives in the US, the EU and Mexico, so they go to mainnet only through a licensed partner; Brazil treats stablecoin transfers as FX operations. The large, licensed players (Bitso Business, Circle's StableFX, Bridge) are the competition, and the reason Pappus starts as open infrastructure they could also route through.
 
 ## What it does
 
@@ -55,7 +71,7 @@ Oracle-priced FX pools are where Mento started, and Pappus has them too. What Pa
 - **Simulated, and labelled so everywhere:** test ARS, PEN and NGNC issued by Pappus, worth nothing; the order book, placed by a Pappus market maker; the bank payout, priced from the real anchor's published fees.
 - **Markets:** switch each corridor between healthy, thin and manipulated, then send up to 500 test USDC and watch the payment settle or be refused on-chain. The dashboard's Simulator tab and `/v1/simulations` do this.
 
-**Swaps at the oracle's rate, or better** at [app.pappus.dev](https://app.pappus.dev/#swap). On a thin corridor a large order walks the order book and pays for it. An FX Pool swaps at the reference rate instead, whatever the size, and the order book fills only when it beats that.
+**Swaps at the oracle's rate, or better** at [app.pappus.dev](https://app.pappus.dev/#convert). On a thin corridor a large order walks the order book and pays for it. An FX Pool swaps at the reference rate instead, whatever the size, and the order book fills only when it beats that.
 - **The contract:** `contracts/fx-pool` holds USDC and one local coin and swaps them at Reflector's FX rate less a fixed spread (0.3%; 1% from Friday 21:00 to Sunday 21:00 UTC, when FX markets shut, instead of closing). The trader signs the least they'll accept.
 - **Circuit breakers:** no swap on an oracle rate older than 10 minutes, or one that moved more than 3% from the oracle's previous record. Both clear on the next record in line.
 - **Trading limits:** net USDC in or out is capped per 5-minute window and per UTC day, so a bad price can't drain the pool.
