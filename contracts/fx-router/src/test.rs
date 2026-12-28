@@ -328,3 +328,51 @@ fn the_route_runs_both_ways() {
     assert_eq!(s.brl.balance(&s.trader), 49_900 * UNIT + reais);
     assert_eq!(s.ars.balance(&s.trader), 0);
 }
+
+#[test]
+fn a_reserve_routes_like_a_pool_and_mints_what_the_supplier_receives() {
+    let s = setup();
+    let env = &s.env;
+    // A reserve issuing pesos of Mexico at 20 per dollar, with a 500-dollar buffer.
+    let mxn = symbol_short!("MXN");
+    let oracle = s.oracle.address.clone();
+    s.oracle.set_last(&mxn, &price_for(2_000), &(NOW - 300));
+    s.oracle.set_last(&mxn, &price_for(2_000), &NOW);
+    let coin = env.register_stellar_asset_contract_v2(Address::generate(env)).address();
+    let terms = fx_reserve::Config {
+        spread_bps: 30,
+        weekend_spread_bps: 100,
+        max_age: 360,
+        max_jump_bps: 300,
+        limit_window: 5_000 * UNIT,
+        limit_day: 20_000 * UNIT,
+        min_ratio_bps: 12_000,
+        active: true,
+    };
+    let id = env.register(fx_reserve::FxReserve, (Address::generate(env), s.usd.address.clone(), coin.clone(), mxn, oracle, terms));
+    StellarAssetClient::new(env, &coin).set_admin(&id);
+    StellarAssetClient::new(env, &s.usd.address).mint(&id, &(500 * UNIT));
+    let reserve = fx_reserve::FxReserveClient::new(env, &id);
+    let pesos = TokenClient::new(env, &coin);
+
+    // Reais to the real's pool for dollars, the dollars to the reserve, newly minted pesos to a supplier.
+    let supplier = Address::generate(env);
+    let route = vec![env, s.reais.address.clone(), id.clone()];
+    let q = s.router.quote(&s.brl.address, &route, &(1_100 * UNIT));
+    let out = s.router.swap(&s.trader, &s.brl.address, &route, &(1_100 * UNIT), &q.amount_out, &supplier);
+    assert_eq!(out, q.amount_out);
+    assert_eq!(pesos.balance(&supplier), out);
+    assert_eq!(reserve.supply(), out);
+    // The router keeps nothing, and the reserve holds the coin's backing, not the coin.
+    assert_eq!(pesos.balance(&s.router.address), 0);
+    assert_eq!(s.usd.balance(&s.router.address), 0);
+    assert_eq!(pesos.balance(&id), 0);
+
+    // The supplier sells them back the same way: burned at the reserve, reais from the pool.
+    let back = vec![env, id.clone(), s.reais.address.clone()];
+    let returned = s.router.swap(&supplier, &coin, &back, &out, &1, &supplier);
+    assert!(returned > 0);
+    assert_eq!(pesos.balance(&supplier), 0);
+    assert_eq!(reserve.supply(), 0);
+    assert_eq!(s.brl.balance(&supplier), returned);
+}

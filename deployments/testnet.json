@@ -9,7 +9,8 @@
     "pq_account": "361b2679d21e317259b99eeddf47f036db5f9bb85448bd1d8ce9e4469e737eea",
     "fx_hedge": "0cefb6c0ff2f0a2303bedb0ffe48a31af47b78b72fe9dec235cf068382121aa2",
     "fx_pool": "2d6732ae9db4515451fe94a3c132d669d53ce7a713e53ba8d0a65c22126bb1dd",
-    "fx_router": "177353cefbed301f05f0c2460b461312b18979a837713e562c54bf949f25b883"
+    "fx_router": "177353cefbed301f05f0c2460b461312b18979a837713e562c54bf949f25b883",
+    "fx_reserve": "ec214836da248c000b7ebd1acdc436cc62deb4b79c0117dfde89ebe1987f9879"
   },
   "guard": {
     "contract": "CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L",
@@ -230,5 +231,49 @@
     "upload_tx": "ba7f59ac3af09dffb2967bbf4e8e8dd7d3ccd93e152e00e95b5fa82fd5d7668c",
     "create_tx": "930390b0e4c35779442771e8c6ff63813320a952ea499292ad1f887b7a611858",
     "deployedAt": "2026-12-28T12:26:42.605Z"
+  },
+  "reserves": {
+    "pMXN": {
+      "issuer_tx": "7e4be933d14a1d594c74a73458bcd76ef4689dc1ce1e703fc3d736a72ffa8047",
+      "coin": {
+        "code": "pMXN",
+        "issuer": "GBRA6RCZJ5ULZOEFCHNJATV2RBURENOLEGLXLLPFCMRHXLETNR6KJEUL",
+        "contract": "CD7EUQ6ONIKWRLAENTJAUOXTNZLSPWERJEBTHESYKXEDH4MSHMSF3NCA"
+      },
+      "symbol": "MXN",
+      "asset_contract_tx": "ed8815b79c65d5675cf52603f50dcba810939d266b17aa3d7de75c4ae87aa33c",
+      "contract": "CARQ7UCNIDVVAV74RIL47W5PX6KSC2WXYQNLNTQ7YPXRKENNFCST67AY",
+      "operator": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
+      "usd": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "oracle": "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
+      "config": {
+        "spreadBps": 30,
+        "weekendSpreadBps": 100,
+        "maxAgeSec": 600,
+        "maxJumpBps": 300,
+        "limitWindow": "100",
+        "limitDay": "500",
+        "minRatioBps": 12000
+      },
+      "upload_tx": "a3c6caad68447ead2b60957712464e823b7e19f30e70b31f85d2d617b4cad8de",
+      "create_tx": "7c63fdcfd58bd4dd1873347ad059ed55c60ffd85e93d67745f02f467cfce9275",
+      "deployedAt": "2026-12-28T18:20:13.478Z",
+      "set_admin_tx": "419f2f59e136da5bb44d6b6949fe8a77a22f658d15da37930f3bb13fa09b3048",
+      "lock_tx": "10bb49a4a436f988f6f85e3c6b15131cf3153d055a42e7da1e8cd5a6978d6ccd",
+      "buffer_txs": [
+        {
+          "usd": "100",
+          "tx": "d97a7a515cc95fab930db8381b77c2e488946b497175d74c54fe6ba7a9fbfa22"
+        }
+      ],
+      "trust_tx": "b5cfcb3e2f9a97fd372833ac9b5b7ddf70bbee0f5ae06a4019b5a9522fc70fda",
+      "mint_tx": "b4d8dfc8905b02dcfce5fc6b9b501ae5e0b2d5f9e5b82d1c802dc3b6748b3109",
+      "minted": "198.5040893",
+      "redeem_tx": "37e993415df8ea3032f060ff8b04dc1ffd03941b7455a48e803505d7cc2f9c34",
+      "redeemed": {
+        "pMXN": "50",
+        "USDC": "2.5037493"
+      }
+    }
   }
 }
