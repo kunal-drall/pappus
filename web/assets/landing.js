@@ -1,5 +1,7 @@
 // Landing page: live data from the Pappus API.
 
+import { formatAmount } from '/assets/money.js';
+
 const SVG = 'http://www.w3.org/2000/svg';
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EXPLORER = 'https://stellar.expert/explorer/testnet';
@@ -17,7 +19,8 @@ async function getJson(path, init) {
 
 const number = (value, digits = 2) =>
   Number(value).toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
-const money = (value) => Number(value).toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+// Amounts are cut, never rounded up: a floor must not read higher than it is.
+const money = (value) => formatAmount(value, { max: 2, min: 2 });
 
 function percent(bps) {
   const abs = Math.abs(bps);
