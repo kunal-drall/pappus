@@ -1,6 +1,7 @@
 // Sets up the testnet simulator (idempotent; safe to re-run):
 //   1. funds the issuer, market maker, sender and test anchor with friendbot
-//   2. issues test ARS, PEN and NGNC from the Pappus test issuer (home domain pappus.dev)
+//   2. issues test ARS, PEN and NGNC from the Pappus test issuer (home domain pappus.dev); the test
+//      anchor also trusts BRL and MXN, so the app can offer it as a recipient to try Pay with
 //   3. gives the sender test USDC from the relayer
 //   4. puts every corridor's order book into the healthy market condition
 // The simulator keys are derived from PAPPUS_RELAYER_SECRET; nothing new needs storing.
@@ -9,7 +10,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Account, Asset, Keypair, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
-import { SIMULATED_CORRIDORS, network } from '../src/config.ts';
+import { SIMULATED_CORRIDORS, SWAP_ONLY_COINS, network } from '../src/config.ts';
 import { balanceOf, loadAccount } from '../src/horizon.ts';
 import { fromStroops, toStroops } from '../src/amount.ts';
 import { submitTransaction } from '../src/payments.ts';
@@ -33,6 +34,7 @@ const net = network('testnet');
 const usdc = net.stablecoins.USDC;
 const locals = SIMULATED_CORRIDORS.map((c) => new Asset(c.code, keys.issuer.publicKey()));
 const usdcAsset = new Asset(usdc.code, usdc.issuer);
+const swapOnly = SWAP_ONLY_COINS.map((c) => new Asset(c.code, keys.issuer.publicKey()));
 
 async function send(label: string, signer: Keypair, build: (b: TransactionBuilder) => void, extraSigners: Keypair[] = []) {
   const info = await loadAccount(net, signer.publicKey());
@@ -66,7 +68,7 @@ if ((issuerInfo as { home_domain?: string } | null)?.home_domain !== 'pappus.dev
 
 for (const [role, assets] of [
   ['maker', [...locals, usdcAsset]],
-  ['anchor', [...locals, usdcAsset]],
+  ['anchor', [...locals, ...swapOnly, usdcAsset]],
   ['sender', [usdcAsset]],
 ] as const) {
   const kp = keys[role];

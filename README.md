@@ -23,7 +23,7 @@ The site is designed for **pappus.dev**, and the Node server serves it with the 
 2. **Pay a supplier in their currency.**
    - Open [app.pappus.dev](https://app.pappus.dev) and connect a Stellar testnet wallet (Varial/Freighter, or paste an address).
    - Tap **Get test money**. The first time, sign the trustlines it asks for.
-   - In **Pay**, send someone exactly 10 BRL from USDC and sign once. The link opens the transaction on stellar.expert.
+   - In **Pay**, send someone exactly 10 BRL from USDC and sign once. No second account? **Use Pappus's test recipient** fills in a testnet account that holds every test coin. The link opens the transaction on stellar.expert.
 3. **Mint and burn reserve-issued pesos.**
    - In **Convert**, sell 5 USDC for pMXN, then sell it back.
    - [`/v1/reserves?network=testnet`](https://pappus.dev/v1/reserves?network=testnet) shows the supply and backing move.

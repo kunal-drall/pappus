@@ -223,6 +223,23 @@
   font-weight: 500;
   cursor: pointer;
 }
+.inline-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.inline-link:hover:not(:disabled) {
+  color: var(--ink);
+}
+.inline-link:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
 .faucet-btn:hover:not(:disabled) {
   background: var(--shade);
 }

@@ -667,6 +667,22 @@ $('swap-send-to').addEventListener('toggle', () => {
 });
 $('swap-form').addEventListener('submit', (e) => e.preventDefault());
 $('swap-flip').addEventListener('click', flip);
+// Someone to pay when you have no second account: the simulator's test anchor, which trusts every test coin.
+$('swap-to-test').addEventListener('click', async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    const sim = await retried(() => api('/v1/simulations'));
+    const input = $('swap-to');
+    input.value = sim.accounts.anchor;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  } catch (error) {
+    state.actionError = error;
+    renderAct();
+  } finally {
+    button.disabled = false;
+  }
+});
 window.addEventListener('pappus:account', (e) => {
   if (e.detail?.from === 'swap') return;
   connect(e.detail?.wallet ?? null, e.detail?.account ?? '', false);
