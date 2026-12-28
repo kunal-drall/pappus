@@ -109,6 +109,8 @@ npm run deploy:hedge          # deploys the FX Hedge contract with the relayer a
                               # --retire withdraws the previous contract's free pool first
 npm run deploy:pool           # deploys an FX Pool for a simulated currency (--currency ARS) and stocks
                               # it with 60 test USDC and 100,000 of the test coin
+npm run ttl                   # how long each contract, wasm and pair has before Soroban archives it;
+                              # --extend renews whatever has under 60 days (run it every month or two)
 ```
 
 The simulator's keys (issuer, market maker, sender, test anchor) are derived from the relayer secret, so there is nothing extra to store. The accounts and setup transactions go into `deployments/testnet.json`.
@@ -190,6 +192,7 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 - ARS is priced at its hourly Stellar exchange median, held to a band around the official rate. PEN and NGNC have one price source, the official rate, because no oracle prices those tokens yet.
 - Routing covers the Stellar exchange (order books and AMM pools through Horizon path finding), not Soroban exchanges.
 - Cash-out runs end to end on testnet against Stellar's test anchor. Mainnet anchors (Anclap, Link) are wired in, but no mainnet withdrawal has been completed through Pappus yet.
+- A Pappus Account's own storage isn't renewed by the server yet: an account untouched for months needs its TTL extended (`npm run ttl` covers the deployment's contracts and the demo account).
 - There is no account recovery yet. An owner key lives in one browser unless the user downloads a backup.
 - A workspace has one member; inviting teammates isn't built yet.
 - The simulator's coins, markets and bank payouts are simulated. Only its transactions, floor and reference rate are real.

@@ -13,6 +13,7 @@
     "deploy:account": "node --env-file-if-exists=.env scripts/deploy-account.ts",
     "deploy:hedge": "node --env-file-if-exists=.env scripts/deploy-hedge.ts",
     "deploy:pool": "node --env-file-if-exists=.env scripts/deploy-pool.ts",
+    "ttl": "node --env-file-if-exists=.env scripts/extend-ttl.ts",
     "demo": "node --env-file-if-exists=.env scripts/demo.ts",
     "test": "PAPPUS_DB_PATH=:memory: PAPPUS_ACCESS_LOG=0 node --disable-warning=ExperimentalWarning --test 'test/**/*.test.ts'",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit -p .",

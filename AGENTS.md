@@ -7,6 +7,7 @@
 - `npm start`: API and site on `PORT` (default 8787).
 - `cd contracts && cargo test`: contract tests. `stellar contract build` makes the wasm (stellar-cli 30+).
 - `npm run deploy` and `npm run demo`: these write to testnet and to `deployments/`.
+- `npm run ttl`: shows how long the testnet deployment's ledger entries have left; `-- --extend` renews those under 60 days.
 
 ## Conventions
 

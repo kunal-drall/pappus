@@ -1,0 +1,94 @@
+// Keeps the testnet deployment's ledger entries alive: every contract instance, every
+// uploaded wasm (Pappus Accounts are created from pq_account's, and older ones still run
+// the previous version), the guard's pairs, and the demo run's account.
+// Soroban archives an entry whose TTL runs out, and a read-only call never extends one, so
+// a deployment that is only read would go dark. Run it every month or two:
+//
+//   npm run ttl                 show how long each entry has left
+//   npm run ttl -- --extend     extend whatever has under 60 days to 90 days (the relayer pays)
+
+import { existsSync, readFileSync } from 'node:fs';
+import { Account, Contract, Keypair, Operation, SorobanDataBuilder, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import { network } from '../src/config.ts';
+import { rpcServer, signAndSubmit } from '../src/soroban.ts';
+
+const DAY_LEDGERS = 17_280;
+const EXTEND_BELOW = DAY_LEDGERS * 60;
+const EXTEND_TO = DAY_LEDGERS * 90;
+
+const net = network('testnet');
+const server = rpcServer(net);
+const deployment = JSON.parse(readFileSync(new URL('../deployments/testnet.json', import.meta.url), 'utf8')) as {
+  wasm: Record<string, string>;
+  guard?: { contract: string; set_pair_txs?: Record<string, unknown> };
+  hedge?: { contract: string };
+  pools?: Record<string, { contract: string }>;
+  pq_account_previous?: Array<{ wasm: string }>;
+};
+// The account from the recorded demo run, which the README and landing page link to.
+const demoFile = new URL('../deployments/testnet-demo.json', import.meta.url);
+const demo = existsSync(demoFile) ? (JSON.parse(readFileSync(demoFile, 'utf8')) as { account?: { address?: string } }) : {};
+
+const entries: Array<{ name: string; key: xdr.LedgerKey }> = [];
+const contracts: Record<string, string> = {};
+if (deployment.guard) contracts['fx-guard'] = deployment.guard.contract;
+if (deployment.hedge) contracts['fx-hedge'] = deployment.hedge.contract;
+for (const [code, pool] of Object.entries(deployment.pools ?? {})) contracts[`fx-pool ${code}`] = pool.contract;
+if (demo.account?.address) contracts['demo account'] = demo.account.address;
+for (const [name, id] of Object.entries(contracts)) entries.push({ name: `${name} instance`, key: new Contract(id).getFootprint() });
+// Accounts created before an upgrade still run the wasm they were created from.
+const wasms = { ...deployment.wasm, ...Object.fromEntries((deployment.pq_account_previous ?? []).map((p, i) => [`pq_account v${i + 1}`, p.wasm])) };
+for (const [name, hash] of Object.entries(wasms)) {
+  entries.push({ name: `${name} wasm`, key: xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(hash, 'hex') })) });
+}
+if (deployment.guard) {
+  for (const pair of Object.keys(deployment.guard.set_pair_txs ?? {})) {
+    const [from, to] = pair.split('->');
+    const key = xdr.ScVal.scvVec([nativeToScVal('Pair', { type: 'symbol' }), nativeToScVal(from, { type: 'symbol' }), nativeToScVal(to, { type: 'symbol' })]);
+    entries.push({
+      name: `fx-guard pair ${pair}`,
+      key: xdr.LedgerKey.contractData(
+        new xdr.LedgerKeyContractData({ contract: new Contract(deployment.guard.contract).address().toScAddress(), key, durability: xdr.ContractDataDurability.persistent }),
+      ),
+    });
+  }
+}
+
+const latest = (await server.getLatestLedger()).sequence;
+const found = await server.getLedgerEntries(...entries.map((e) => e.key));
+const live = new Map(found.entries.map((e) => [e.key.toXDR('base64'), e.liveUntilLedgerSeq ?? 0]));
+const due: xdr.LedgerKey[] = [];
+for (const e of entries) {
+  const until = live.get(e.key.toXDR('base64'));
+  if (until === undefined) {
+    console.log(`${e.name.padEnd(28)} missing or archived`);
+    continue;
+  }
+  const left = until - latest;
+  console.log(`${e.name.padEnd(28)} ${(left / DAY_LEDGERS).toFixed(1).padStart(6)} days left`);
+  if (left < EXTEND_BELOW) due.push(e.key);
+}
+
+if (!process.argv.includes('--extend')) {
+  console.log(due.length ? `\n${due.length} entries have under 60 days. Run with --extend to extend them.` : '\nNothing is due.');
+  process.exit(0);
+}
+if (!due.length) {
+  console.log('\nNothing is due.');
+  process.exit(0);
+}
+const secret = process.env.PAPPUS_RELAYER_SECRET?.trim();
+if (!secret) {
+  console.error('No PAPPUS_RELAYER_SECRET: run "npm run deploy" first.');
+  process.exit(1);
+}
+const payer = Keypair.fromSecret(secret);
+const source = await server.getAccount(payer.publicKey());
+const tx = new TransactionBuilder(new Account(source.accountId(), source.sequenceNumber()), { fee: '1000000', networkPassphrase: net.passphrase })
+  .addOperation(Operation.extendFootprintTtl({ extendTo: EXTEND_TO }))
+  .setSorobanData(new SorobanDataBuilder().setReadOnly(due).build())
+  .setTimeout(60)
+  .build();
+const prepared = await server.prepareTransaction(tx);
+const sent = await signAndSubmit(net, prepared, payer);
+console.log(`\nExtended ${due.length} entries to 90 days: ${sent.hash}`);
