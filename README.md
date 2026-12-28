@@ -12,6 +12,31 @@ One network, three ways in:
 
 The site is designed for **pappus.dev**, and the Node server serves it with the API: a landing page, the app, a developer console, docs, and status, security and privacy pages.
 
+## For judges: check it in five minutes
+
+1. **Check the record against Stellar, with no key:** `npm install && npm run verify`.
+   - It confirms that each contract above runs the wasm `deployments/testnet.json` names.
+   - It checks that all 72 recorded transactions succeeded, and that the one meant to fail (a payment under the guard's floor) was refused by the network.
+   - It reads the reserve's backing and its locked issuer, quotes through the pools, the router and the reserve, and asks the mainnet guard for a live quote.
+2. **Pay a supplier in their currency.**
+   - Open [app.pappus.dev](https://app.pappus.dev) and connect a Stellar testnet wallet (Varial/Freighter, or paste an address).
+   - Tap **Get test money**. The first time, sign the trustlines it asks for.
+   - In **Pay**, send someone exactly 10 BRL from USDC and sign once. The link opens the transaction on stellar.expert.
+3. **Mint and burn reserve-issued pesos.**
+   - In **Convert**, sell 5 USDC for pMXN, then sell it back.
+   - [`/v1/reserves?network=testnet`](https://pappus.dev/v1/reserves?network=testnet) shows the supply and backing move.
+4. **Lock a rate.** **Rate locks** fixes next month's BRL or MXN rate against a capped margin.
+5. **See the guard refuse on mainnet.** Run:
+
+   ```sh
+   curl -s https://pappus.dev/v1/quotes -H 'content-type: application/json' \
+     -d '{"network":"mainnet","from":"USDC","to":"ARS","amount":"50000"}'
+   ```
+
+   The response has `verdict: "no_safe_route"`, the floor, and `maxSafe`, the most the real order book can take right now (a few hundred dollars). With `"amount":"100"` the verdict is `ok`, and `POST /v1/payments` builds a payment that carries the floor as `destMin`.
+
+All 90 commits in this repository were made between 27 and 29 December 2026, after submissions opened on 14 December.
+
 ## What's different
 
 Oracle-priced FX pools are where Mento started, and Pappus has them too. What Pappus adds is one oracle rate under every FX action, so a business sees one number everywhere and nothing fills below it:
@@ -122,6 +147,7 @@ npm install
 npm start         # the one command: http://localhost:8787 (site), /app (the app), /docs, /v1 (API)
 npm test          # 249 tests, no network: guard maths, pool and reserve maths, quotes, the relayer's allowlist, HTTP
 npm run typecheck
+npm run verify    # no key: each contract's wasm, all 72 recorded transactions, live reserve and pool state, a mainnet quote
 ```
 
 With no `.env`, the site, the app's rates, quotes, swap quotes, corridors and payment building all work against the contracts already deployed on testnet and against mainnet. Anything the relayer pays for also needs a testnet relayer key: test money, Pappus Accounts, CCTP relaying and the simulator. `npm run deploy` creates one in `.env` (next section).
