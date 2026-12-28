@@ -9536,8 +9536,7 @@
         "type": "object",
         "required": [
           "sell",
-          "buy",
-          "amount"
+          "buy"
         ],
         "additionalProperties": false,
         "properties": {
@@ -9560,9 +9559,15 @@
           },
           "amount": {
             "type": "string",
-            "description": "How much of sell to sell, up to 7 decimals",
+            "description": "How much of sell to sell, up to 7 decimals. Give this or buyAmount",
             "pattern": "^[0-9]+(\\.[0-9]{1,7})?$",
             "example": "10"
+          },
+          "buyAmount": {
+            "type": "string",
+            "description": "Instead of amount: exactly how much of buy to receive, up to 7 decimals, as for an invoice. The pools sell for what it costs them (their fill run backwards); the order book fills only when it costs less",
+            "pattern": "^[0-9]+(\\.[0-9]{1,7})?$",
+            "example": "16000"
           },
           "venue": {
             "type": "string",
@@ -9572,14 +9577,16 @@
               "stellar_dex"
             ],
             "default": "best",
-            "description": "Where the swap may fill. best takes the Stellar order book when it gives more than the FX Pools, or when they can't fill, and never below the pools' price; fx_pool and stellar_dex allow only that venue"
+            "description": "Where the swap may fill. best takes the Stellar order book when it gives more than the FX Pools (or, buying exactly, costs less), or when they can't fill, and never on worse terms than the pools; fx_pool and stellar_dex allow only that venue"
           }
-        }
+        },
+        "description": "Give amount (what to sell) or buyAmount (exactly what to buy), not both"
       },
       "SwapQuote": {
         "type": "object",
         "required": [
           "network",
+          "exact",
           "venue",
           "contract",
           "sell",
@@ -9601,6 +9608,14 @@
             "enum": [
               "testnet"
             ]
+          },
+          "exact": {
+            "type": "string",
+            "enum": [
+              "sell",
+              "buy"
+            ],
+            "description": "Which side the request fixed: sell (amount) or buy (buyAmount)"
           },
           "venue": {
             "type": "string",
@@ -9741,15 +9756,20 @@
               "fxPool",
               "stellarDex"
             ],
-            "description": "What each venue gives for the same amount. The pools' figure, the oracle's rate less their spread, is the floor: the order book fills only at or above it",
+            "description": "What each venue gives for the amount sold, or, buying exactly, what each charges for the amount bought. The pools' figure, the oracle's rate less their spread, is the limit: the order book fills only on terms at least as good",
             "properties": {
               "fxPool": {
                 "type": "object",
                 "required": [
+                  "asset",
                   "amount",
                   "available"
                 ],
                 "properties": {
+                  "asset": {
+                    "type": "string",
+                    "description": "The coin the figure is in: what's bought, or buying exactly, what's sold"
+                  },
                   "amount": {
                     "type": "string",
                     "description": "7 decimals",
@@ -9770,10 +9790,15 @@
                   "null"
                 ],
                 "required": [
+                  "asset",
                   "amount",
                   "available"
                 ],
                 "properties": {
+                  "asset": {
+                    "type": "string",
+                    "description": "The coin the figure is in: what's bought, or buying exactly, what's sold"
+                  },
                   "amount": {
                     "type": [
                       "string",
@@ -9860,11 +9885,29 @@
                     "pattern": "^-?[0-9]+\\.[0-9]{7}$"
                   }
                 },
-                "description": "The least the transaction accepts: the quote less maxSlippagePercent, and on the order book never below the pools' price (the path payment's destMin)"
+                "description": "The least the transaction accepts: the quote less maxSlippagePercent, and on the order book never below the pools' price (the path payment's destMin). Buying exactly, the whole amount bought"
+              },
+              "maxSent": {
+                "type": "object",
+                "required": [
+                  "asset",
+                  "amount"
+                ],
+                "properties": {
+                  "asset": {
+                    "type": "string"
+                  },
+                  "amount": {
+                    "type": "string",
+                    "description": "7 decimals",
+                    "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                  }
+                },
+                "description": "Buying exactly: the most the transaction may spend. On the order book the quote plus maxSlippagePercent, never more than the pools charge (the path payment's sendMax); on the pools, the quoted amount"
               },
               "xdr": {
                 "type": "string",
-                "description": "Unsigned transaction envelope, base64: the pool's or the router's swap, or on the order book a path payment"
+                "description": "Unsigned transaction envelope, base64: the pool's or the router's swap, or on the order book a path payment (strict-receive when buying exactly)"
               },
               "networkPassphrase": {
                 "type": "string"

@@ -60,6 +60,35 @@ export async function stellarDexRoutes(
   }));
 }
 
+interface StrictReceiveRecord {
+  source_amount: string;
+  path: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string }>;
+}
+
+/** A way to buy an exact amount on the order book: what it costs in the coin sold, and the path. */
+export interface Cost {
+  amountIn: bigint;
+  path: PathAsset[];
+}
+
+/** What buying exactly `amountOut` of `to` costs in `from` on Stellar's exchange, by Horizon's strict-receive path finder. Read-only. */
+export async function stellarDexCosts(net: NetworkConfig, from: Stablecoin, to: Stablecoin, amountOut: bigint): Promise<Cost[]> {
+  const body = await horizonGet<{ _embedded: { records: StrictReceiveRecord[] } }>(net, '/paths/strict-receive', {
+    source_assets: `${from.code}:${from.issuer}`,
+    destination_asset_type: assetType(to.code),
+    destination_asset_code: to.code,
+    destination_asset_issuer: to.issuer,
+    destination_amount: fromStroops(amountOut),
+  });
+  return (body?._embedded.records ?? []).map((record) => ({
+    amountIn: parseStroops(record.source_amount),
+    path: record.path.map((p) => ({
+      code: p.asset_type === 'native' ? 'XLM' : (p.asset_code ?? ''),
+      issuer: p.asset_type === 'native' ? null : (p.asset_issuer ?? null),
+    })),
+  }));
+}
+
 interface HorizonBalance {
   asset_type: string;
   asset_code?: string;

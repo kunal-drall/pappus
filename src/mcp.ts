@@ -1059,20 +1059,22 @@ const TOOLS: ToolDef[] = [
     name: 'quote_swap',
     title: 'Price a swap',
     description:
-      'The best fill right now for selling an amount of one coin for another: USDC for a local-currency coin or the reverse, or one local ' +
-      'currency for another in one transaction. The FX Pools price it at the oracle\'s rate less a spread (each pool on its leg); the ' +
-      'Stellar order book fills instead when it gives more, or when the pools can\'t, but never below the pools\' price. venue says which ' +
-      'fills and compared what each gives. Fails as the swap would (INSUFFICIENT_LIQUIDITY, TRADING_LIMIT, BREAKER_OPEN, PRICE_STALE). ' +
+      'The best fill right now for selling an amount of one coin for another (amount), or for buying exactly an amount of it (buyAmount, ' +
+      'as for an invoice): USDC for a local-currency coin or the reverse, or one local currency for another in one transaction. The FX ' +
+      'Pools price it at the oracle\'s rate less a spread (each pool on its leg); the Stellar order book fills instead when it gives more ' +
+      '(or, buying exactly, costs less), or when the pools can\'t, but never on worse terms than the pools. venue says which fills and ' +
+      'compared what each gives or charges. Fails as the swap would (INSUFFICIENT_LIQUIDITY, TRADING_LIMIT, BREAKER_OPEN, PRICE_STALE). ' +
       'Testnet, with test coins (ARS, BRL, MXN). Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
         sell: { type: 'string', description: 'What to sell: "USDC" or a pool currency such as "ARS".' },
         buy: { type: 'string', description: 'What to buy: "USDC" or another pool currency such as "BRL".' },
-        amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'How much of sell, as a decimal string.' },
+        amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'How much of sell, as a decimal string. Give this or buyAmount.' },
+        buyAmount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'Instead of amount: exactly how much of buy, e.g. an invoice.' },
         venue: { type: 'string', enum: ['best', 'fx_pool', 'stellar_dex'], description: 'Where it may fill. Default "best".' },
       },
-      required: ['sell', 'buy', 'amount'],
+      required: ['sell', 'buy'],
       additionalProperties: false,
     },
     outputSchema: object(
@@ -1093,14 +1095,17 @@ const TOOLS: ToolDef[] = [
     perHour: 1200,
     run: async (a) => {
       const q = toJson(await quoteSwap({ ...a, network: 'testnet' })) as SwapQuoteView;
+      const buying = q.exact === 'buy';
       const how =
         q.venue === 'stellar_dex'
-          ? ` on the Stellar order book, more than the pools' ${trim(q.compared.fxPool.amount)} at the oracle rate ${trim(q.rate)} ${q.rateUnit}, which is its floor`
+          ? ` on the Stellar order book, ${buying ? 'less' : 'more'} than the pools' ${trim(q.compared.fxPool.amount)} ${q.compared.fxPool.asset} at the oracle rate ${trim(q.rate)} ${q.rateUnit}, which is its ${buying ? 'ceiling' : 'floor'}`
           : (q.via ? `, through ${trim(q.via.amount)} USDC between the two pools` : ' from the FX Pool') +
             `: the oracle rate ${trim(q.rate)} ${q.rateUnit} less ${q.via ? 'a spread on each leg, ' : 'a '}${q.spreadPercent}% in all (${trim(q.fee.amount)} ${q.fee.asset})`;
       return {
         summary:
-          `Selling ${trim(q.sell.amount)} ${q.sell.asset} gives ${trim(q.buy.amount)} ${q.buy.asset} now${how}. ` +
+          (buying
+            ? `Buying exactly ${trim(q.buy.amount)} ${q.buy.asset} costs ${trim(q.sell.amount)} ${q.sell.asset} now${how}. `
+            : `Selling ${trim(q.sell.amount)} ${q.sell.asset} gives ${trim(q.buy.amount)} ${q.buy.asset} now${how}. `) +
           'Testnet. To swap, or to pay someone in this currency, build_swap with the account (and to); it signs in its own wallet.',
         data: q,
       };
@@ -1113,20 +1118,22 @@ const TOOLS: ToolDef[] = [
       'Build the unsigned testnet transaction for the best fill (see quote_swap), for the account to sign in its own wallet (nothing moves ' +
       'until it signs). It carries the least the account accepts, the quote less maxSlippagePercent and never below the pools\' price, so ' +
       'a rate that moves further is refused. With to, what is bought goes to that account instead: pay a supplier in its own currency ' +
-      'from another (it needs a trustline for it, or this fails with DESTINATION_NO_TRUSTLINE). An account that can\'t hold the coin it ' +
-      'buys for itself gets TRUSTLINE_REQUIRED with an unsigned trustline in details.xdr to sign first.',
+      'from another (it needs a trustline for it, or this fails with DESTINATION_NO_TRUSTLINE). With buyAmount instead of amount it ' +
+      'delivers exactly that much, as for an invoice, and spends at most maxSent: never more than the pools charge. An account that ' +
+      'can\'t hold the coin it buys for itself gets TRUSTLINE_REQUIRED with an unsigned trustline in details.xdr to sign first.',
     inputSchema: {
       type: 'object',
       properties: {
         sell: { type: 'string', description: '"USDC" or a pool currency such as "ARS".' },
         buy: { type: 'string', description: '"USDC" or another pool currency such as "BRL".' },
-        amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'How much of sell.' },
+        amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'How much of sell. Give this or buyAmount.' },
+        buyAmount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'Instead of amount: exactly how much of buy to deliver, e.g. an invoice.' },
         account: accountProp('The Stellar account (G...) that sells and signs, and receives unless to is given.'),
         to: accountProp('Optional: the Stellar account (G...) to pay what is bought, such as a supplier paid in its own currency.'),
         venue: { type: 'string', enum: ['best', 'fx_pool', 'stellar_dex'], description: 'Where it may fill. Default "best".' },
         maxSlippagePercent: { type: 'string', pattern: '^[0-9](\\.[0-9]{1,2})?$', description: 'How far below the quote it may fill, 0 to 3. Default "0.5".' },
       },
-      required: ['sell', 'buy', 'amount', 'account'],
+      required: ['sell', 'buy', 'account'],
       additionalProperties: false,
     },
     outputSchema: object(
@@ -1140,6 +1147,7 @@ const TOOLS: ToolDef[] = [
         xdr: string;
         networkPassphrase: string;
         minReceived: { asset: string; amount: string };
+        maxSent?: { asset: string; amount: string };
         to?: string;
       };
       const data = {
@@ -1153,7 +1161,10 @@ const TOOLS: ToolDef[] = [
             ? `Unsigned payment ready on testnet: ${trim(built.sell.amount)} ${built.sell.asset} from ${short(String(a.account))} pays ${short(built.to)} ` +
               `${trim(built.buy.amount)} ${built.buy.asset} `
             : `Unsigned swap ready on testnet: ${trim(built.sell.amount)} ${built.sell.asset} for ${trim(built.buy.amount)} ${built.buy.asset} `) +
-          `(at least ${trim(built.minReceived.amount)}, on ${built.venue === 'stellar_dex' ? 'the Stellar order book' : 'the FX Pools'}). ` +
+          (built.maxSent
+            ? `(${built.venue === 'stellar_dex' ? 'exactly' : 'at least'} ${trim(built.minReceived.amount)}, spending at most ${trim(built.maxSent.amount)} ${built.maxSent.asset}, `
+            : `(at least ${trim(built.minReceived.amount)}, `) +
+          `on ${built.venue === 'stellar_dex' ? 'the Stellar order book' : 'the FX Pools'}). ` +
           `Nothing has moved: the owner of ${short(String(a.account))} must sign it.`,
         data,
       };
@@ -1268,6 +1279,8 @@ interface SwapQuoteView {
   network: string;
   sell: { asset: string; amount: string };
   buy: { asset: string; amount: string };
+  /** Which side was fixed: the amount sold, or exactly the amount bought. */
+  exact: 'sell' | 'buy';
   /** Where it fills: the FX Pools, or the Stellar order book when it gives more. */
   venue: 'fx_pool' | 'stellar_dex';
   rate: string;
@@ -1278,7 +1291,7 @@ interface SwapQuoteView {
   effectiveRate: string;
   /** The dollars between the two pools, when one local currency is swapped for another. */
   via?: { asset: string; amount: string };
-  compared: { fxPool: { amount: string; available: boolean }; stellarDex: { amount: string | null; available: boolean } | null };
+  compared: { fxPool: { asset: string; amount: string; available: boolean }; stellarDex: { asset: string; amount: string | null; available: boolean } | null };
 }
 
 interface HedgeQuoteView {

@@ -52,6 +52,20 @@ class SwapsTest(unittest.TestCase):
             self.assertEqual(caught.exception.code, "INVALID_AMOUNT")
         self.assertEqual(api.calls, [])
 
+    def test_an_exact_buy_sends_buy_amount_and_one_side_only(self) -> None:
+        with MockApi(OK) as api:
+            client = api.client()
+            client.swaps.create(account="GACCOUNT", sell="BRL", buy="ARS", buy_amount="50000", to="GSUPPLIER")
+            for both in ({"amount": "1", "buy_amount": "1"}, {}):
+                with self.assertRaises(PappusError) as caught:
+                    client.swaps.quote(sell="USDC", buy="ARS", **both)  # type: ignore[arg-type]
+                self.assertEqual(caught.exception.code, "INVALID_AMOUNT")
+        self.assertEqual(len(api.calls), 1)
+        self.assertEqual(
+            api.calls[0].json(),
+            {"network": "testnet", "account": "GACCOUNT", "sell": "BRL", "buy": "ARS", "buyAmount": "50000", "to": "GSUPPLIER"},
+        )
+
     def test_a_trustline_refusal_carries_the_transaction_to_sign(self) -> None:
         refusal = {
             "error": {

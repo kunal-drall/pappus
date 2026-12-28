@@ -84,6 +84,36 @@ export function buildGuardedPathPayment(net: NetworkConfig, p: GuardedPathPaymen
   return builder.build();
 }
 
+export interface GuardedStrictReceive {
+  source: string;
+  sequence: string;
+  destination: string;
+  from: Stablecoin;
+  to: Stablecoin;
+  /** Exactly what the destination receives. */
+  amountOut: bigint;
+  /** The most the payment may spend. The network rejects it (op_over_source_max) rather than spend more. */
+  sendMax: bigint;
+  path: PathAsset[];
+}
+
+/** A path payment that delivers an exact amount and spends no more than `sendMax`: the floor turned around. */
+export function buildGuardedStrictReceive(net: NetworkConfig, p: GuardedStrictReceive): Transaction {
+  return new TransactionBuilder(new Account(p.source, p.sequence), { fee: MAX_FEE_STROOPS, networkPassphrase: net.passphrase })
+    .addOperation(
+      Operation.pathPaymentStrictReceive({
+        sendAsset: new Asset(p.from.code, p.from.issuer),
+        sendMax: fromStroops(p.sendMax),
+        destination: p.destination,
+        destAsset: new Asset(p.to.code, p.to.issuer),
+        destAmount: fromStroops(p.amountOut),
+        path: p.path.map(toAsset),
+      }),
+    )
+    .setTimeout(TX_TIMEOUT_SEC)
+    .build();
+}
+
 function requireAccountId(value: unknown, field: string, allowMuxed: boolean): string {
   const id = typeof value === 'string' ? value.trim() : '';
   const valid = StrKey.isValidEd25519PublicKey(id) || (allowMuxed && StrKey.isValidMed25519PublicKey(id));

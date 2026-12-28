@@ -1530,11 +1530,13 @@ export interface SwapQuoteParams extends NetworkParams {
   /** "USDC" or a pool's currency code; buy is another. Two pool currencies swap through USDC. */
   sell: string;
   buy: string;
-  /** Of the asset sold, as a decimal string. */
-  amount: string;
+  /** Of the asset sold, as a decimal string. Give this or buyAmount. */
+  amount?: string;
+  /** Instead of amount: exactly how much of the asset bought, as for an invoice. */
+  buyAmount?: string;
   /**
    * Where it may fill. "best" (the default) takes the Stellar order book when it gives more than the
-   * FX Pools, or when they can't fill, and never below the pools' price.
+   * FX Pools (or, buying exactly, costs less), or when they can't fill, and never on worse terms.
    */
   venue?: 'best' | SwapVenue;
 }
@@ -1542,8 +1544,10 @@ export interface SwapQuoteParams extends NetworkParams {
 /** The FX Pools (through the router between currencies), or the Stellar order book. */
 export type SwapVenue = 'fx_pool' | 'stellar_dex';
 
-/** What one venue gives for the same amount. */
+/** What one venue gives for the amount sold, or, buying exactly, charges for the amount bought. */
 export interface SwapVenueFigure {
+  /** The coin `amount` is in: what's bought, or buying exactly, what's sold. */
+  asset: string;
   amount: string | null;
   available: boolean;
   /** Why it can't fill, when it can't. */
@@ -1564,6 +1568,8 @@ export interface SwapLeg {
 
 export interface SwapQuote {
   network: 'testnet';
+  /** The side the request fixed: "sell" (amount) or "buy" (buyAmount). */
+  exact: 'sell' | 'buy';
   /** Where it fills. */
   venue: SwapVenue;
   /** The contract the transaction calls: the pool, or the FX Router between currencies or to pay another account. Null on the order book. */
@@ -1609,8 +1615,10 @@ export interface SwapCreateParams extends SwapQuoteParams {
 export interface SwapTransaction extends SwapQuote {
   account: string;
   to?: string;
-  /** The least the transaction accepts when it lands; on the order book never below the pools' price. */
+  /** The least the transaction accepts when it lands; on the order book never below the pools' price. Buying exactly, all of it. */
   minReceived: { asset: string; amount: string };
+  /** Buying exactly: the most it may spend, never more than the pools charge. */
+  maxSent?: { asset: string; amount: string };
   xdr: string;
   networkPassphrase: string;
   submit: string;

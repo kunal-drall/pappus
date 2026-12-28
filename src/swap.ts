@@ -12,10 +12,15 @@
 // itself refuses a worse fill. With no fresh, steady oracle rate, nothing swaps.
 // Pappus builds the unsigned transaction; the account signs it in its own wallet.
 //
+// An exact buy (buyAmount instead of amount) prices the other way: what the pools
+// charge for exactly that much, from the contract's own fill run backwards, against
+// what the order book charges (a strict-receive path payment). The pools' cost is
+// then the most the order book may spend, so an invoice is paid in full or not at all.
+//
 //   GET  /v1/swaps/markets      each pool: the oracle rate, what a dollar buys and costs,
 //                               reserves, what the trading limits still allow, and status
-//   POST /v1/swaps/quote        { sell, buy, amount, venue? } -> the best fill right now,
-//                               and what each venue gives
+//   POST /v1/swaps/quote        { sell, buy, amount | buyAmount, venue? } -> the best fill
+//                               right now, and what each venue gives or charges
 //   POST /v1/swaps              { ...quote, account, to?, maxSlippagePercent? } -> unsigned XDR
 //
 // The pool stops itself when the oracle's rate is stale or jumps between records (circuit
@@ -30,14 +35,15 @@ import { fromStroops, toStroops } from './amount.ts';
 import { SIMULATED_CORRIDORS, SWAP_ONLY_COINS, isNetworkName, network, type NetworkConfig, type Stablecoin } from './config.ts';
 import { PappusError } from './errors.ts';
 import { tokenContract } from './account.ts';
-import { balanceOf, loadAccount, stellarDexRoutes, type AccountInfo, type PathAsset } from './horizon.ts';
-import { buildGuardedPathPayment } from './payments.ts';
+import { balanceOf, loadAccount, stellarDexCosts, stellarDexRoutes, type AccountInfo, type PathAsset } from './horizon.ts';
+import { buildGuardedPathPayment, buildGuardedStrictReceive } from './payments.ts';
 import { SimulationError, prepareContractCall, simulateRead } from './soroban.ts';
 
 /** Rates are units of the currency per US dollar, with 14 decimals. */
 export const RATE_DECIMALS = 14;
 const ONE = 10n ** BigInt(RATE_DECIMALS);
 const BPS = 10_000n;
+const UNIT = 10_000_000n;
 const WINDOW_SEC = 300;
 const DAY_SEC = 86_400;
 const RESOLUTION_SEC = 300;
@@ -60,6 +66,7 @@ export const chain = {
   prepare: prepareContractCall,
   account: loadAccount,
   dex: stellarDexRoutes,
+  dexCost: stellarDexCosts,
   now: () => Math.floor(Date.now() / 1000),
 };
 
@@ -84,6 +91,21 @@ export function fill(usdIn: boolean, amountIn: bigint, rate: bigint, spreadBps: 
   const gross = usdIn ? (amountIn * rate) / ONE : (amountIn * ONE) / rate;
   const fee = (gross * BigInt(spreadBps) + BPS - 1n) / BPS;
   return { out: gross - fee, fee };
+}
+
+/**
+ * The least `amountIn` whose fill gives at least `out`: what buying exactly `out` costs at `rate`
+ * with `spreadBps` kept. The fill run backwards, so the pool's own rounding decides it. Null when
+ * no amount can.
+ */
+export function fillIn(usdIn: boolean, out: bigint, rate: bigint, spreadBps: number): bigint | null {
+  if (out <= 0n || rate <= 0n || spreadBps < 0 || spreadBps >= 10_000) return null;
+  const spread = BigInt(spreadBps);
+  // The least gross the spread leaves `out` of: at least out / (1 - spread), then up past the fee's rounding.
+  let gross = (out * BPS + (BPS - spread) - 1n) / (BPS - spread);
+  while (gross - (gross * spread + BPS - 1n) / BPS < out) gross += 1n;
+  // The least amount in whose gross, rounded down as the pool rounds it, reaches that.
+  return usdIn ? (gross * ONE + rate - 1n) / rate : (gross * rate + ONE - 1n) / ONE;
 }
 
 /** A rate (14 decimals) as a decimal string with trailing zeros trimmed. */
@@ -362,15 +384,23 @@ export async function swapMarkets(query: { network?: unknown }) {
 interface Terms {
   net: NetworkConfig;
   pair: Pair;
+  /** What's sold; or, buying exactly, what's bought. */
   amount: bigint;
+  exact: 'sell' | 'buy';
   venue: Venue | 'best';
 }
 
 function parseTerms(input: Record<string, unknown>): Terms {
   const net = swapNetwork(input.network);
   const pair = parsePair(net, input.sell, input.buy);
-  const amount = toStroops(typeof input.amount === 'number' ? String(input.amount) : (input.amount as string), 'amount');
-  return { net, pair, amount, venue: parseVenue(input.venue) };
+  const given = (v: unknown) => v !== undefined && v !== null && v !== '';
+  const text = (v: unknown) => (typeof v === 'number' ? String(v) : (v as string));
+  if (given(input.amount) && given(input.buyAmount)) {
+    throw new PappusError('INVALID_AMOUNT', 'give amount (what you sell) or buyAmount (exactly what’s bought), not both');
+  }
+  const exact = given(input.buyAmount) ? 'buy' : 'sell';
+  const amount = exact === 'buy' ? toStroops(text(input.buyAmount), 'buyAmount') : toStroops(text(input.amount), 'amount');
+  return { net, pair, amount, exact, venue: parseVenue(input.venue) };
 }
 
 interface RawQuote {
@@ -398,14 +428,53 @@ async function legQuotes(net: NetworkConfig, pair: Pair, amount: bigint): Promis
   return route.legs;
 }
 
-/** The order book's best strict-send fill for the whole pair, or null when it has none (or Horizon doesn't answer). */
-async function orderBook(net: NetworkConfig, pair: Pair, amount: bigint): Promise<{ amountOut: bigint; path: PathAsset[] } | null> {
+/** A venue's figure: what the amount sold gives, or, buying exactly, what the amount bought costs. */
+const better = (exact: 'sell' | 'buy', a: bigint, b: bigint) => (exact === 'buy' ? a < b : a > b);
+
+/**
+ * The order book's best fill for the whole pair: the most a sale gives (strict-send), or the least an
+ * exact buy costs (strict-receive). Null when it has no path, or Horizon doesn't answer.
+ */
+async function orderBook(net: NetworkConfig, pair: Pair, t: Terms): Promise<{ figure: bigint; path: PathAsset[] } | null> {
+  const from = poolCoin(net, pair.sell)!;
+  const to = poolCoin(net, pair.buy)!;
   try {
-    const routes = await chain.dex(net, poolCoin(net, pair.sell)!, poolCoin(net, pair.buy)!, amount);
-    return routes.reduce<{ amountOut: bigint; path: PathAsset[] } | null>((best, r) => (!best || r.amountOut > best.amountOut ? r : best), null);
+    const options =
+      t.exact === 'buy'
+        ? (await chain.dexCost(net, from, to, t.amount)).map((c) => ({ figure: c.amountIn, path: c.path }))
+        : (await chain.dex(net, from, to, t.amount)).map((r) => ({ figure: r.amountOut, path: r.path }));
+    return options.reduce<{ figure: bigint; path: PathAsset[] } | null>((best, o) => (!best || better(t.exact, o.figure, best.figure) ? o : best), null);
   } catch {
     return null;
   }
+}
+
+/** What the pools charge in the coin sold for at least `target` of the coin bought: each leg's fill run backwards, last leg first. */
+function routeCost(pair: Pair, target: bigint, prices: Array<{ rate: bigint | null; spreadBps: number }>): bigint | null {
+  let need: bigint | null = target;
+  for (let i = pair.legs.length - 1; i >= 0 && need !== null; i--) {
+    const { rate, spreadBps } = prices[i];
+    need = rate === null ? null : fillIn(pair.legs[i].usdIn, need, rate, spreadBps);
+  }
+  return need;
+}
+
+/** The pools' price for an exact buy, confirmed by the contracts' own quote for the amount it sells. */
+async function exactBuy(net: NetworkConfig, pair: Pair, target: bigint, states: PoolState[]): Promise<{ poolIn: bigint; quotes: RawQuote[] }> {
+  let poolIn = routeCost(pair, target, states);
+  if (poolIn === null) {
+    // No rate to run backwards: the contract's own quote says why (stale, no price), else say it plainly.
+    await legQuotes(net, pair, UNIT);
+    throw new PappusError('NO_REFERENCE', 'the oracle has no rate for this currency', 503);
+  }
+  let quotes = await legQuotes(net, pair, poolIn);
+  if (quotes[quotes.length - 1].amount_out < target) {
+    // The contract priced from a newer record (or the weekend spread began): run its own figures backwards.
+    poolIn = routeCost(pair, target, quotes.map((q) => ({ rate: q.rate, spreadBps: Number(q.spread_bps) })))!;
+    quotes = await legQuotes(net, pair, poolIn);
+    if (quotes[quotes.length - 1].amount_out < target) throw new PappusError('RATE_MOVED', 'the rate moved while pricing; get a new quote', 409);
+  }
+  return { poolIn, quotes };
 }
 
 /** Throws why the pools can't fill this now: paused, short of what's bought, or past a trading limit. */
@@ -440,55 +509,65 @@ function checkPools(pair: Pair, amount: bigint, quotes: RawQuote[], states: Pool
 }
 
 async function quoteTerms(t: Terms) {
-  const { net, pair, amount, venue } = t;
+  const { net, pair, venue, exact } = t;
+  const buying = exact === 'buy';
   // The pools' quote is the oracle's rate less each pool's spread: the price every venue must meet. It
   // fails when the oracle has no fresh, steady rate, and then nothing swaps.
-  const [quotes, states, book] = await Promise.all([
-    legQuotes(net, pair, amount),
-    Promise.all(pair.legs.map((l) => poolState(net, l.currency, l.contract))),
-    venue === 'fx_pool' ? null : orderBook(net, pair, amount),
+  const states$ = Promise.all(pair.legs.map((l) => poolState(net, l.currency, l.contract)));
+  const [priced, states, book] = await Promise.all([
+    buying ? states$.then((s) => exactBuy(net, pair, t.amount, s)) : legQuotes(net, pair, t.amount).then((quotes) => ({ poolIn: t.amount, quotes })),
+    states$,
+    venue === 'fx_pool' ? null : orderBook(net, pair, t),
   ]);
+  const { poolIn, quotes } = priced;
   const routed = pair.legs.length > 1;
   const last = quotes[quotes.length - 1];
   const poolOut = last.amount_out;
   let refusal: PappusError | null = null;
   try {
-    checkPools(pair, amount, quotes, states, chain.now());
+    checkPools(pair, poolIn, quotes, states, chain.now());
   } catch (error) {
     if (!(error instanceof PappusError)) throw error;
     refusal = error;
   }
 
-  // The order book fills when it gives more than the pools, or when they can't fill; never for less.
-  const bookFills = book !== null && book.amountOut >= poolOut;
-  const onBook = venue === 'stellar_dex' || (venue === 'best' && bookFills && (refusal !== null || book.amountOut > poolOut));
+  // The order book fills when it gives more (or, buying exactly, costs less) than the pools, or when they
+  // can't fill; never on worse terms.
+  const poolFigure = buying ? poolIn : poolOut;
+  const figureAsset = buying ? pair.sell : pair.buy;
+  const bookFills = book !== null && !better(exact, poolFigure, book.figure);
+  const onBook = venue === 'stellar_dex' || (venue === 'best' && bookFills && (refusal !== null || better(exact, book.figure, poolFigure)));
+  const bookTerms = (figure: bigint) =>
+    buying ? `the order book charges ${fromStroops(figure)} ${pair.sell}` : `the order book gives ${fromStroops(figure)} ${pair.buy}`;
   if (onBook && !bookFills) {
     throw book === null
       ? new PappusError('NO_ROUTE', `the Stellar order book has no path from ${pair.sell} to ${pair.buy} for this amount right now`, 422)
       : new PappusError(
           'NO_SAFE_ROUTE',
-          `the order book gives ${fromStroops(book.amountOut)} ${pair.buy}, less than the ${fromStroops(poolOut)} the pools give at the oracle’s rate`,
+          buying
+            ? `${bookTerms(book.figure)}, more than the ${fromStroops(poolFigure)} the pools charge at the oracle’s rate`
+            : `${bookTerms(book.figure)}, less than the ${fromStroops(poolFigure)} the pools give at the oracle’s rate`,
           422,
-          { orderBook: fromStroops(book.amountOut), floor: fromStroops(poolOut) },
+          { orderBook: fromStroops(book.figure), [buying ? 'ceiling' : 'floor']: fromStroops(poolFigure) },
         );
   }
   if (!onBook && refusal) {
     if (venue === 'fx_pool' || book === null) throw refusal;
     const details = (refusal.details ?? {}) as Record<string, unknown>;
-    throw new PappusError(refusal.code, `${refusal.message}; the order book gives only ${fromStroops(book.amountOut)} ${pair.buy}, below the pools’ price`, refusal.status, {
+    throw new PappusError(refusal.code, `${refusal.message}; ${bookTerms(book.figure)}, ${buying ? 'above' : 'below'} the pools’ price`, refusal.status, {
       ...details,
-      orderBook: fromStroops(book.amountOut),
+      orderBook: fromStroops(book.figure),
     });
   }
-  const amountOut = onBook ? book!.amountOut : poolOut;
-
+  const amountIn = buying && onBook ? book!.figure : poolIn;
+  const amountOut = buying ? (onBook ? t.amount : poolOut) : onBook ? book!.figure : poolOut;
 
   const legView = (leg: Leg, q: RawQuote, i: number) => {
     const sold = leg.usdIn ? 'USDC' : leg.currency;
     const bought = leg.usdIn ? leg.currency : 'USDC';
     return {
       pool: leg.contract,
-      sell: { asset: sold, amount: fromStroops(i === 0 ? amount : quotes[i - 1].amount_out) },
+      sell: { asset: sold, amount: fromStroops(i === 0 ? poolIn : quotes[i - 1].amount_out) },
       buy: { asset: bought, amount: fromStroops(q.amount_out) },
       rate: formatRate(q.rate),
       rateAt: iso(q.rate_at),
@@ -500,12 +579,14 @@ async function quoteTerms(t: Terms) {
   const [first] = quotes;
   const single = pair.legs[0];
   const rate = routed ? (last.rate * ONE) / first.rate : first.rate;
-  const atOracle = routed ? (amount * last.rate) / first.rate : single.usdIn ? (amount * first.rate) / ONE : (amount * ONE) / first.rate;
-  const effective = routed || single.usdIn ? (amountOut * ONE) / amount : (amount * ONE) / amountOut;
+  const atOracle = routed ? (amountIn * last.rate) / first.rate : single.usdIn ? (amountIn * first.rate) / ONE : (amountIn * ONE) / first.rate;
+  const effective = routed || single.usdIn ? (amountOut * ONE) / amountIn : (amountIn * ONE) / amountOut;
   const view = {
     network: net.name,
-    sell: { asset: pair.sell, amount: fromStroops(amount) },
+    sell: { asset: pair.sell, amount: fromStroops(amountIn) },
     buy: { asset: pair.buy, amount: fromStroops(amountOut) },
+    // Which side the request fixed: the amount sold, or exactly the amount bought.
+    exact,
     venue: (onBook ? 'stellar_dex' : 'fx_pool') as Venue,
     // The pool contract, or the router between two currencies; null on the order book.
     contract: onBook ? null : routed ? net.swapRouter! : single.contract,
@@ -522,20 +603,26 @@ async function quoteTerms(t: Terms) {
     ...(routed && !onBook ? { via: { asset: 'USDC', amount: fromStroops(first.amount_out) } } : {}),
     route: onBook ? [] : pair.legs.map((leg, i) => legView(leg, quotes[i], i)),
     ...(onBook ? { path: book!.path.map((p) => p.code) } : {}),
-    // What each venue gives for the same amount: the pools' figure is the floor for both.
+    // What each venue gives for the amount sold (or, buying exactly, charges for the amount bought): the
+    // pools' figure is the limit for both.
     compared: {
-      fxPool: { amount: fromStroops(poolOut), available: refusal === null, ...(refusal ? { reason: refusal.message } : {}) },
+      fxPool: { asset: figureAsset, amount: fromStroops(poolFigure), available: refusal === null, ...(refusal ? { reason: refusal.message } : {}) },
       stellarDex:
         venue === 'fx_pool'
           ? null
           : book === null
-            ? { amount: null, available: false, reason: 'no order book path for this amount' }
-            : { amount: fromStroops(book.amountOut), available: bookFills, ...(bookFills ? {} : { reason: 'below the pools’ price at the oracle’s rate' }) },
+            ? { asset: figureAsset, amount: null, available: false, reason: 'no order book path for this amount' }
+            : {
+                asset: figureAsset,
+                amount: fromStroops(book.figure),
+                available: bookFills,
+                ...(bookFills ? {} : { reason: buying ? 'costs more than the pools at the oracle’s rate' : 'below the pools’ price at the oracle’s rate' }),
+              },
     },
     weekend: states[0].weekend,
     simulated: pair.legs.some((l) => !!l.coin.simulated),
   };
-  return { amountOut, poolOut, path: onBook ? book!.path : null, view };
+  return { amountIn, amountOut, poolIn, poolOut, path: onBook ? book!.path : null, view };
 }
 
 export async function quoteSwap(input: Record<string, unknown>) {
@@ -557,7 +644,7 @@ export async function buildSwap(input: Record<string, unknown>) {
   // Whoever receives what's bought: the account itself, or someone it pays in their currency.
   const to = input.to === undefined || input.to === null || input.to === '' ? account : parseAccount(input.to, 'to');
   const slippageBps = parseSlippage(input.maxSlippagePercent);
-  const { net, pair, amount } = t;
+  const { net, pair } = t;
   if (to !== account && !net.swapRouter) throw new PappusError('SWAP_UNAVAILABLE', 'paying another account needs the FX Router, which isn’t deployed here yet', 503);
   const q = await quoteTerms(t);
 
@@ -566,8 +653,8 @@ export async function buildSwap(input: Record<string, unknown>) {
   const sellCoin = poolCoin(net, pair.sell)!;
   const buyCoin = poolCoin(net, pair.buy)!;
   const held = balanceOf(info, sellCoin);
-  if (held === null || held < amount) {
-    throw new PappusError('INSUFFICIENT_BALANCE', `${account.slice(0, 6)}… holds ${fromStroops(held ?? 0n)} ${pair.sell} and the swap sells ${fromStroops(amount)}`, 422);
+  if (held === null || held < q.amountIn) {
+    throw new PappusError('INSUFFICIENT_BALANCE', `${account.slice(0, 6)}… holds ${fromStroops(held ?? 0n)} ${pair.sell} and the swap sells ${fromStroops(q.amountIn)}`, 422);
   }
   if (to === account && balanceOf(info, buyCoin) === null) {
     throw new PappusError(
@@ -590,8 +677,25 @@ export async function buildSwap(input: Record<string, unknown>) {
 
   const slipped = (q.amountOut * (BPS - BigInt(slippageBps))) / BPS;
   let minOut = slipped;
+  // Buying exactly: the most it may spend. On the order book, the quote plus slippage but never more than
+  // the pools charge; on the pools, the quoted amount itself, with the whole amount bought as the minimum.
+  let maxSent: bigint | null = null;
   let unsigned: string;
-  if (q.path) {
+  if (q.path && t.exact === 'buy') {
+    const upTo = (q.amountIn * (BPS + BigInt(slippageBps))) / BPS;
+    maxSent = upTo < q.poolIn ? upTo : q.poolIn;
+    minOut = q.amountOut;
+    unsigned = buildGuardedStrictReceive(net, {
+      source: account,
+      sequence: info.sequence,
+      destination: to,
+      from: sellCoin,
+      to: buyCoin,
+      amountOut: q.amountOut,
+      sendMax: maxSent,
+      path: q.path,
+    }).toXDR();
+  } else if (q.path) {
     // On the order book the pools' price is the floor: the network fails the payment rather than deliver less.
     minOut = slipped > q.poolOut ? slipped : q.poolOut;
     unsigned = buildGuardedPathPayment(net, {
@@ -600,12 +704,17 @@ export async function buildSwap(input: Record<string, unknown>) {
       destination: to,
       from: sellCoin,
       to: buyCoin,
-      amountIn: amount,
+      amountIn: q.amountIn,
       destMin: minOut,
       path: q.path,
     }).toXDR();
   } else {
-    const amounts = [nativeToScVal(amount, { type: 'i128' }), nativeToScVal(minOut, { type: 'i128' })];
+    if (t.exact === 'buy') {
+      // The pools sell for exactly the quoted amount; a worse rate before signing fails rather than pay short.
+      maxSent = q.amountIn;
+      minOut = t.amount;
+    }
+    const amounts = [nativeToScVal(q.amountIn, { type: 'i128' }), nativeToScVal(minOut, { type: 'i128' })];
     try {
       const tx =
         pair.legs.length === 1 && to === account
@@ -624,6 +733,7 @@ export async function buildSwap(input: Record<string, unknown>) {
     account,
     ...(to !== account ? { to } : {}),
     minReceived: { asset: pair.buy, amount: fromStroops(minOut) },
+    ...(maxSent !== null ? { maxSent: { asset: pair.sell, amount: fromStroops(maxSent) } } : {}),
     xdr: unsigned,
     networkPassphrase: net.passphrase,
     submit: 'Sign the transaction in the wallet, then POST it to /v1/transactions',

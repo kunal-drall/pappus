@@ -889,7 +889,8 @@ class Swaps(_Resource):
         *,
         sell: str,
         buy: str,
-        amount: AmountLike,
+        amount: Optional[AmountLike] = None,
+        buy_amount: Optional[AmountLike] = None,
         venue: Optional[str] = None,
         network: Optional[Network] = None,
         idempotency_key: Optional[str] = None,
@@ -899,13 +900,15 @@ class Swaps(_Resource):
     ) -> PappusObject:
         """``POST /v1/swaps/quote``: the best fill for ``amount`` of ``sell`` right now.
 
-        ``sell`` and ``buy`` are any two of ``"USDC"`` and the pools' currencies.
+        ``sell`` and ``buy`` are any two of ``"USDC"`` and the pools' currencies. Give
+        ``buy_amount`` instead of ``amount`` to buy exactly that much of ``buy`` (an
+        invoice): the reply's ``sell`` is what it costs.
         ``venue`` is ``"best"`` (the default), ``"fx_pool"`` or ``"stellar_dex"``; the
         reply's ``venue`` says which fills and ``compared`` what each gives. Raises
         ``INSUFFICIENT_LIQUIDITY`` or ``TRADING_LIMIT`` (409), ``BREAKER_OPEN`` or
         ``PRICE_STALE`` (503).
         """
-        body: Dict[str, Any] = {"network": self._network(network), "sell": sell, "buy": buy, "amount": checked_amount(amount)}
+        body: Dict[str, Any] = {"network": self._network(network), "sell": sell, "buy": buy, **_swap_amount(amount, buy_amount)}
         if venue is not None:
             body["venue"] = venue
         return self._post("/v1/swaps/quote", body, idempotency_key, timeout, max_retries, headers)
@@ -916,7 +919,8 @@ class Swaps(_Resource):
         account: str,
         sell: str,
         buy: str,
-        amount: AmountLike,
+        amount: Optional[AmountLike] = None,
+        buy_amount: Optional[AmountLike] = None,
         to: Optional[str] = None,
         venue: Optional[str] = None,
         max_slippage_percent: Optional[PercentLike] = None,
@@ -930,6 +934,8 @@ class Swaps(_Resource):
 
         ``to`` pays what's bought to another account, such as a supplier paid in its
         own currency; it needs a trustline for it (``DESTINATION_NO_TRUSTLINE`` otherwise).
+        With ``buy_amount`` it delivers exactly that much and spends at most the reply's
+        ``maxSent``, never more than the pools charge.
         ``max_slippage_percent`` (0 to 3, default 0.5) is how much less than quoted the
         swap may give; the transaction refuses less, and on the order book never accepts
         less than the pools' price. An account that can't hold what it buys gets
@@ -941,7 +947,7 @@ class Swaps(_Resource):
             "account": account,
             "sell": sell,
             "buy": buy,
-            "amount": checked_amount(amount),
+            **_swap_amount(amount, buy_amount),
         }
         if to is not None:
             body["to"] = to
@@ -950,6 +956,13 @@ class Swaps(_Resource):
         if max_slippage_percent is not None:
             body["maxSlippagePercent"] = _percent(max_slippage_percent, "max_slippage_percent")
         return self._post("/v1/swaps", body, idempotency_key, timeout, max_retries, headers)
+
+
+def _swap_amount(amount: Optional[AmountLike], buy_amount: Optional[AmountLike]) -> Dict[str, str]:
+    """A swap fixes one side: the amount sold, or exactly the amount bought."""
+    if (amount is None) == (buy_amount is None):
+        raise PappusError("INVALID_AMOUNT", "give amount (what you sell) or buy_amount (exactly what's bought), not both")
+    return {"amount": checked_amount(amount)} if amount is not None else {"buyAmount": checked_amount(buy_amount, "buy_amount")}
 
 
 class Status(_Resource):

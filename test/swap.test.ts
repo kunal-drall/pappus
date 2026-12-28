@@ -18,7 +18,7 @@ const ROUTER = 'CBLFWJCSQT3EI7PGNKEMP7F4ISOSA6WJAO3EUEHMSCN3SPHSI5XNQ35N';
 process.env.PAPPUS_TESTNET_SWAP_POOLS = `ARS=${POOL},BRL=${BRL_POOL}`;
 process.env.PAPPUS_TESTNET_SWAP_ROUTER = ROUTER;
 
-const { chain, fill, isWeekend, poolStatus, rateOf, formatRate } = await import('../src/swap.ts');
+const { chain, fill, fillIn, isWeekend, poolStatus, rateOf, formatRate } = await import('../src/swap.ts');
 const { network } = await import('../src/config.ts');
 const { startServer } = await import('../src/server.ts');
 const { SimulationError } = await import('../src/soroban.ts');
@@ -72,6 +72,23 @@ test('the breakers decide as the contract does', () => {
   assert.equal(formatRate(1_600n * ONE + ONE / 4n), '1600.25');
 });
 
+test('buying exactly runs the fill backwards: the least amount that gives at least as much', () => {
+  // The contract's own vector, backwards: 159,520 pesos cost exactly 100 dollars.
+  assert.equal(fillIn(true, 159_520n * UNIT, 1_600n * ONE, 30), 100n * UNIT);
+  const brl = (ONE * 550n) / 100n;
+  for (const [usdIn, rate] of [[true, 1_600n * ONE], [false, 1_600n * ONE], [true, brl], [false, brl], [true, 1_629_927_700_018_494n * 10n ** 4n]] as const) {
+    for (const spread of [0, 30, 100]) {
+      for (const want of [1n, 7n, 1_234_567n, 15_952n * UNIT, 99_999_999_999n]) {
+        const amountIn = fillIn(usdIn, want, rate, spread)!;
+        assert.ok(fill(usdIn, amountIn, rate, spread).out >= want, `enough for ${want}`);
+        assert.ok(amountIn === 1n || fill(usdIn, amountIn - 1n, rate, spread).out < want, `no less would do for ${want}`);
+      }
+    }
+  }
+  assert.equal(fillIn(true, 0n, 1_600n * ONE, 30), null);
+  assert.equal(fillIn(true, UNIT, 1_600n * ONE, 10_000), null);
+});
+
 // --- Routes ---------------------------------------------------------------------------
 
 const trader = Keypair.random().publicKey();
@@ -91,6 +108,8 @@ let accounts: Record<string, Loose> = {};
 /** What the Stellar order book gives, by the amount sold; empty is no path. Horizon is down when it throws. */
 let book: (from: string, to: string, amount: bigint) => Array<{ venue: string; amountOut: bigint; path: Array<{ code: string; issuer: string | null }> }> = () => [];
 let bookAsked = 0;
+/** What the order book charges, in the coin sold, for exactly an amount bought; empty is no path. */
+let cost: (from: string, to: string, amountOut: bigint) => Array<{ amountIn: bigint; path: Array<{ code: string; issuer: string | null }> }> = () => [];
 
 const post = async (path: string, body: unknown) => {
   const res = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -147,6 +166,7 @@ before(async () => {
     bookAsked++;
     return book(from.code, to.code, amount);
   }) as unknown as typeof chain.dex;
+  chain.dexCost = (async (_net: unknown, from: { code: string }, to: { code: string }, amountOut: bigint) => cost(from.code, to.code, amountOut)) as unknown as typeof chain.dexCost;
   chain.prepare = (async (_net: unknown, source: string, contract: string, method: string, args: xdr.ScVal[]) => {
     if (prepareFails) throw new SimulationError(prepareFails);
     prepared.push({ source, contract, method, args: args.map((a) => scValToNative(a)) });
@@ -175,6 +195,7 @@ beforeEach(() => {
   accounts = {};
   book = () => [];
   bookAsked = 0;
+  cost = () => [];
 });
 
 test('markets show the rate, what a dollar buys and costs, reserves, limits and breakers', async () => {
@@ -371,8 +392,8 @@ test('the order book fills when it beats the pool, and never for less than the p
   // The oracle's 16,000 less the 15,990 the book gives.
   assert.deepEqual(better.body.fee, { asset: 'ARS', amount: '10.0000000' });
   assert.deepEqual(better.body.compared, {
-    fxPool: { amount: '15952.0000000', available: true },
-    stellarDex: { amount: '15990.0000000', available: true },
+    fxPool: { asset: 'ARS', amount: '15952.0000000', available: true },
+    stellarDex: { asset: 'ARS', amount: '15990.0000000', available: true },
   });
 
   // The path payment's floor is the pool's price, even inside the slippage allowed.
@@ -395,7 +416,7 @@ test('the order book fills when it beats the pool, and never for less than the p
   const worse = await post('/v1/swaps/quote', { network: 'testnet', sell: 'USDC', buy: 'ARS', amount: '10' });
   assert.equal(worse.body.venue, 'fx_pool');
   assert.equal(worse.body.contract, POOL);
-  assert.deepEqual(worse.body.compared.stellarDex, { amount: '15900.0000000', available: false, reason: 'below the pools’ price at the oracle’s rate' });
+  assert.deepEqual(worse.body.compared.stellarDex, { asset: 'ARS', amount: '15900.0000000', available: false, reason: 'below the pools’ price at the oracle’s rate' });
   const forced = await post('/v1/swaps/quote', { network: 'testnet', sell: 'USDC', buy: 'ARS', amount: '10', venue: 'stellar_dex' });
   assert.equal(forced.status, 422);
   assert.equal(forced.body.error.code, 'NO_SAFE_ROUTE');
@@ -439,7 +460,7 @@ test('when the pool can\'t fill, the book still can above the pool\'s price; wit
   };
   const down = await post('/v1/swaps/quote', { network: 'testnet', sell: 'USDC', buy: 'ARS', amount: '6' });
   assert.equal(down.body.venue, 'fx_pool');
-  assert.deepEqual(down.body.compared.stellarDex, { amount: null, available: false, reason: 'no order book path for this amount' });
+  assert.deepEqual(down.body.compared.stellarDex, { asset: 'ARS', amount: null, available: false, reason: 'no order book path for this amount' });
   const none = await post('/v1/swaps/quote', { network: 'testnet', sell: 'USDC', buy: 'ARS', amount: '6', venue: 'stellar_dex' });
   assert.equal(none.body.error.code, 'NO_ROUTE');
 
@@ -494,4 +515,66 @@ test('a swap can pay someone else in their currency, through the router', async 
   const invalid = await post('/v1/swaps', { ...terms, to: 'GABC' });
   assert.equal(invalid.body.error.code, 'INVALID_ACCOUNT');
   assert.match(invalid.body.error.message, /^to must be/);
+});
+
+test('buying an exact amount: the pools sell for what it costs, and the order book may not charge more', async () => {
+  // 15,952 pesos cost exactly 10 dollars at the pool.
+  const exact = { network: 'testnet', sell: 'USDC', buy: 'ARS', buyAmount: '15952' };
+  const quoted = await post('/v1/swaps/quote', exact);
+  assert.equal(quoted.status, 200, JSON.stringify(quoted.body));
+  assert.equal(quoted.body.exact, 'buy');
+  assert.equal(quoted.body.venue, 'fx_pool');
+  assert.deepEqual(quoted.body.sell, { asset: 'USDC', amount: '10.0000000' });
+  assert.deepEqual(quoted.body.buy, { asset: 'ARS', amount: '15952.0000000' });
+  assert.deepEqual(quoted.body.compared.fxPool, { asset: 'USDC', amount: '10.0000000', available: true });
+
+  // The pool sells the quoted amount and must deliver all of it: no slippage below an invoice.
+  const built = await post('/v1/swaps', { ...exact, account: trader, maxSlippagePercent: '1' });
+  assert.equal(built.status, 200, JSON.stringify(built.body));
+  assert.deepEqual(prepared.at(-1)?.args, [trader, tokenContract(net, 'USDC'), 10n * UNIT, 15_952n * UNIT]);
+  assert.equal(built.body.minReceived.amount, '15952.0000000');
+  assert.deepEqual(built.body.maxSent, { asset: 'USDC', amount: '10.0000000' });
+
+  // Cheaper on the book: an exact strict-receive payment, capped at the pools' cost.
+  cost = (from, to, amountOut) => (from === 'USDC' && to === 'ARS' && amountOut === 15_952n * UNIT ? [{ amountIn: 99_800_000n, path: [] }] : []);
+  const cheaper = await post('/v1/swaps/quote', exact);
+  assert.equal(cheaper.body.venue, 'stellar_dex');
+  assert.equal(cheaper.body.sell.amount, '9.9800000');
+  assert.equal(cheaper.body.buy.amount, '15952.0000000');
+  assert.deepEqual(cheaper.body.compared.stellarDex, { asset: 'USDC', amount: '9.9800000', available: true });
+  const strict = (x: string) => TransactionBuilder.fromXDR(x, net.passphrase).operations[0] as Operation.PathPaymentStrictReceive;
+  const loose = await post('/v1/swaps', { ...exact, account: trader, maxSlippagePercent: '1' });
+  assert.equal(strict(loose.body.xdr).type, 'pathPaymentStrictReceive');
+  assert.equal(strict(loose.body.xdr).destAmount, '15952.0000000');
+  assert.equal(strict(loose.body.xdr).sendMax, '10.0000000', 'never more than the pools charge');
+  const tight = await post('/v1/swaps', { ...exact, account: trader, maxSlippagePercent: '0.1' });
+  assert.equal(strict(tight.body.xdr).sendMax, '9.9899800');
+  assert.deepEqual(tight.body.maxSent, { asset: 'USDC', amount: '9.9899800' });
+
+  // Dearer on the book: the pools fill, and forcing the book is refused against their cost.
+  cost = () => [{ amountIn: 101_000_000n, path: [] }];
+  const dearer = await post('/v1/swaps/quote', exact);
+  assert.equal(dearer.body.venue, 'fx_pool');
+  assert.equal(dearer.body.compared.stellarDex.reason, 'costs more than the pools at the oracle’s rate');
+  const forced = await post('/v1/swaps/quote', { ...exact, venue: 'stellar_dex' });
+  assert.equal(forced.body.error.code, 'NO_SAFE_ROUTE');
+  assert.equal(forced.body.error.details.ceiling, '10.0000000');
+
+  const both = await post('/v1/swaps/quote', { ...exact, amount: '10' });
+  assert.equal(both.body.error.code, 'INVALID_AMOUNT');
+});
+
+test('an exact invoice in another currency, paid through both pools to the supplier', async () => {
+  const supplier = Keypair.random().publicKey();
+  accounts[supplier] = { sequence: '7', balances: [{ asset_type: 'credit_alphanum4', asset_code: 'ARS', asset_issuer: ars?.issuer, balance: '0' }] };
+  account.balances.push({ asset_type: 'credit_alphanum4', asset_code: 'BRL', asset_issuer: net.swapCoins.BRL.issuer, balance: '100.0000000' });
+  const built = await post('/v1/swaps', { network: 'testnet', sell: 'BRL', buy: 'ARS', buyAmount: '5000', account: trader, to: supplier });
+  assert.equal(built.status, 200, JSON.stringify(built.body));
+  // The dollars the peso pool needs, then the reais the real pool needs for them.
+  const dollars = fillIn(true, 5_000n * UNIT, 1_600n * ONE, 30)!;
+  const reais = fillIn(false, dollars, BRL_RATE, 30)!;
+  assert.equal(built.body.sell.amount, stroops(reais));
+  assert.ok(BigInt(built.body.buy.amount.replace('.', '')) >= 5_000n * UNIT);
+  assert.deepEqual(prepared.at(-1)?.args, [trader, BRL_TOKEN, [BRL_POOL, POOL], reais, 5_000n * UNIT, supplier]);
+  assert.equal(built.body.minReceived.amount, '5000.0000000');
 });
