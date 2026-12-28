@@ -1,11 +1,12 @@
 #![no_std]
 //! # FX Router
 //!
-//! Swaps one local-currency coin for another in one transaction, through two FX Pools
-//! that trade the same dollar stablecoin: it sells the first coin to its pool for
-//! dollars, then the dollars to the second pool for the second coin. A business in
-//! São Paulo that owes a supplier in Buenos Aires sells reais and the supplier's pesos
-//! arrive, at the two oracle rates less each pool's spread, with one signature.
+//! Runs a swap through one or two FX Pools in one transaction and delivers what it
+//! bought to any account. Two pools that trade the same dollar stablecoin join two
+//! currencies: a business in São Paulo sells reais to the real's pool for dollars, the
+//! dollars go to the peso's pool, and its supplier in Buenos Aires receives pesos, at the
+//! two oracle rates less each pool's spread, with one signature. One pool pays someone
+//! in a currency the payer doesn't hold: dollars in, pesos out, to the supplier.
 //!
 //! **Each pool runs its own leg** exactly as it runs a direct swap: its rate, spread,
 //! circuit breakers, trading limits and inventory all apply. The router adds the
@@ -24,11 +25,14 @@
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contractclient, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token, vec, Address, Env,
-    IntoVal, Symbol,
+    IntoVal, Symbol, Vec,
 };
 
 #[cfg(test)]
 mod test;
+
+/// The most pools a route runs through: two join any two currencies.
+pub const MAX_HOPS: u32 = 2;
 
 const DAY_LEDGERS: u32 = 17_280;
 const INSTANCE_TTL_THRESHOLD: u32 = DAY_LEDGERS * 30;
@@ -67,11 +71,9 @@ pub trait Pool {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RouteQuote {
-    /// Selling the first coin to its pool: `amount_out` is the dollars in the middle.
-    pub first: Quote,
-    /// Selling those dollars to the second pool.
-    pub second: Quote,
-    /// What the trader receives.
+    /// Each pool's quote, in route order: each leg sells what the one before bought.
+    pub legs: Vec<Quote>,
+    /// What the route delivers.
     pub amount_out: i128,
 }
 
@@ -83,9 +85,10 @@ pub struct RouteQuote {
 pub enum Error {
     /// The amount is not positive, or the floor is negative.
     InvalidAmount = 101,
-    /// The two pools trade different dollar stablecoins.
-    DollarMismatch = 102,
-    /// Both pools trade the same coin.
+    /// No pools, more than `MAX_HOPS`, or a pool that doesn't trade the coin the route
+    /// holds at that point (two pools must share their dollar stablecoin).
+    InvalidRoute = 102,
+    /// The route ends in the coin it starts with.
     SameCurrency = 103,
     /// The route would give less than `min_out`.
     SlippageExceeded = 104,
@@ -96,11 +99,11 @@ pub enum Error {
 pub struct Routed {
     #[topic]
     pub trader: Address,
+    /// Who received what the route bought: the trader, or whoever it paid.
+    pub to: Address,
     pub sold: Address,
     pub bought: Address,
     pub amount_in: i128,
-    /// The dollars that passed between the two pools.
-    pub dollars: i128,
     pub amount_out: i128,
 }
 
@@ -113,55 +116,56 @@ pub struct FxRouter;
 
 #[contractimpl]
 impl FxRouter {
-    /// What selling `amount_in` of `pool_in`'s currency for `pool_out`'s gives now. Fails
-    /// as `swap` would, except for each pool's trading limits, inventory and pause,
-    /// which only its swap checks.
-    pub fn quote(env: Env, pool_in: Address, pool_out: Address, amount_in: i128) -> RouteQuote {
+    /// What selling `amount_in` of `sell` through `pools`, in order, gives now. Fails as
+    /// `swap` would, except for each pool's trading limits, inventory and pause, which
+    /// only its swap checks.
+    pub fn quote(env: Env, sell: Address, pools: Vec<Address>, amount_in: i128) -> RouteQuote {
         if amount_in <= 0 {
             panic_with_error!(&env, Error::InvalidAmount);
         }
-        let route = route(&env, &pool_in, &pool_out);
-        let first = PoolClient::new(&env, &pool_in).quote(&route.sell, &amount_in);
-        let second = PoolClient::new(&env, &pool_out).quote(&route.usd, &first.amount_out);
-        RouteQuote { amount_out: second.amount_out, first, second }
+        let coins = plan(&env, &sell, &pools);
+        let mut legs = Vec::new(&env);
+        let mut amount = amount_in;
+        for (i, pool) in pools.iter().enumerate() {
+            let q = PoolClient::new(&env, &pool).quote(&coins.get_unchecked(i as u32), &amount);
+            amount = q.amount_out;
+            legs.push_back(q);
+        }
+        RouteQuote { legs, amount_out: amount }
     }
 
-    /// Sells `amount_in` of `pool_in`'s currency for `pool_out`'s, through their shared
-    /// dollar stablecoin, and returns what the trader received. Fails if that is less
-    /// than `min_out`, or if either pool refuses its leg.
-    pub fn swap(env: Env, trader: Address, pool_in: Address, pool_out: Address, amount_in: i128, min_out: i128) -> i128 {
+    /// Sells `amount_in` of `sell` through `pools`, in order, and delivers what the last
+    /// one gives to `to` (the trader itself, or anyone it pays). Returns that amount.
+    /// Fails if it is less than `min_out`, or if any pool refuses its leg.
+    pub fn swap(env: Env, trader: Address, sell: Address, pools: Vec<Address>, amount_in: i128, min_out: i128, to: Address) -> i128 {
         trader.require_auth();
         if amount_in <= 0 || min_out < 0 {
             panic_with_error!(&env, Error::InvalidAmount);
         }
-        let route = route(&env, &pool_in, &pool_out);
+        let coins = plan(&env, &sell, &pools);
         let router = env.current_contract_address();
-        let sold = token::Client::new(&env, &route.sell);
-        let usd = token::Client::new(&env, &route.usd);
-        let bought = token::Client::new(&env, &route.buy);
+        token::Client::new(&env, &sell).transfer(&trader, &router, &amount_in);
 
-        sold.transfer(&trader, &router, &amount_in);
-
-        // Leg one: the coin for dollars. Each leg's floor is one stroop; the route's is below.
-        let usd_before = usd.balance(&router);
-        allow_transfer(&env, &route.sell, &router, &pool_in, amount_in);
-        PoolClient::new(&env, &pool_in).swap(&router, &route.sell, &amount_in, &1);
-        let dollars = usd.balance(&router) - usd_before;
-
-        // Leg two: the dollars for the other coin.
-        let buy_before = bought.balance(&router);
-        allow_transfer(&env, &route.usd, &router, &pool_out, dollars);
-        PoolClient::new(&env, &pool_out).swap(&router, &route.usd, &dollars, &1);
-        let amount_out = bought.balance(&router) - buy_before;
-        if amount_out < min_out {
+        // Each leg sells what the one before bought. A leg's own floor is one stroop; the route's is below.
+        let mut amount = amount_in;
+        for (i, pool) in pools.iter().enumerate() {
+            let given = coins.get_unchecked(i as u32);
+            let got = token::Client::new(&env, &coins.get_unchecked(i as u32 + 1));
+            let before = got.balance(&router);
+            allow_transfer(&env, &given, &router, &pool, amount);
+            PoolClient::new(&env, &pool).swap(&router, &given, &amount, &1);
+            amount = got.balance(&router) - before;
+        }
+        if amount < min_out {
             panic_with_error!(&env, Error::SlippageExceeded);
         }
 
-        bought.transfer(&router, &trader, &amount_out);
-        Routed { trader, sold: route.sell, bought: route.buy, amount_in, dollars, amount_out }.publish(&env);
+        let bought = coins.last_unchecked();
+        token::Client::new(&env, &bought).transfer(&router, &to, &amount);
+        Routed { trader, to, sold: sell, bought, amount_in, amount_out: amount }.publish(&env);
         let to = INSTANCE_TTL_EXTEND_TO.min(env.storage().max_ttl());
         env.storage().instance().extend_ttl(INSTANCE_TTL_THRESHOLD.min(to), to);
-        amount_out
+        amount
     }
 }
 
@@ -169,23 +173,29 @@ impl FxRouter {
 // Helpers.
 // ---------------------------------------------------------------------------
 
-struct Route {
-    usd: Address,
-    sell: Address,
-    buy: Address,
-}
-
-/// The coins a route moves, once the two pools are known to share their dollar.
-fn route(env: &Env, pool_in: &Address, pool_out: &Address) -> Route {
-    let (usd, sell, _) = PoolClient::new(env, pool_in).pair();
-    let (usd_out, buy, _) = PoolClient::new(env, pool_out).pair();
-    if usd != usd_out {
-        panic_with_error!(env, Error::DollarMismatch);
+/// The coin the route holds before each leg and after the last: `sell`, then whatever
+/// each pool gives for it. Fails unless every pool trades the coin it is handed.
+fn plan(env: &Env, sell: &Address, pools: &Vec<Address>) -> Vec<Address> {
+    if pools.is_empty() || pools.len() > MAX_HOPS {
+        panic_with_error!(env, Error::InvalidRoute);
     }
-    if sell == buy {
+    let mut coins = vec![env, sell.clone()];
+    let mut holding = sell.clone();
+    for pool in pools.iter() {
+        let (usd, local, _) = PoolClient::new(env, &pool).pair();
+        holding = if holding == usd {
+            local
+        } else if holding == local {
+            usd
+        } else {
+            panic_with_error!(env, Error::InvalidRoute)
+        };
+        coins.push_back(holding.clone());
+    }
+    if holding == *sell {
         panic_with_error!(env, Error::SameCurrency);
     }
-    Route { usd, sell, buy }
+    coins
 }
 
 /// Signs, as the router, for the one transfer the next pool makes from it.

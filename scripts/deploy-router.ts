@@ -1,8 +1,9 @@
-// Deploy the FX Router (swaps between two local currencies through their FX Pools) on
+// Deploy the FX Router (a swap through one or two FX Pools, delivered to any account) on
 // testnet, and check it quotes every route between the recorded pools.
 //
 //   stellar contract build --package fx-router          (in contracts/)
-//   npm run deploy:router
+//   npm run deploy:router                               deploy, unless one is recorded
+//   npm run deploy:router -- --new                      deploy a new version; the old one is kept under router_previous
 //
 // The router has no owner, settings or constructor: the relayer key (PAPPUS_RELAYER_SECRET)
 // only pays to upload and create it. Records it in deployments/testnet.json under "router".
@@ -26,6 +27,7 @@ const deployment = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unkn
   wasm?: Record<string, string>;
   pools?: Record<string, { contract: string }>;
   router?: Record<string, unknown> & { contract?: string };
+  router_previous?: Array<Record<string, unknown>>;
 };
 
 async function run(op: xdr.Operation, label: string) {
@@ -60,20 +62,24 @@ async function deploy(): Promise<string> {
 
 /** Quotes one unit of each pool's currency into every other's. */
 async function check(router: string) {
-  const pools = Object.entries(deployment.pools ?? {});
+  const pools = Object.entries(deployment.pools ?? {}) as Array<[string, { contract: string; local?: string }]>;
   for (const [from, a] of pools) {
     for (const [to, b] of pools) {
       if (from === to) continue;
       const q = (await simulateRead(net, router, 'quote', [
-        new Address(a.contract).toScVal(),
-        new Address(b.contract).toScVal(),
+        new Address(a.local!).toScVal(),
+        xdr.ScVal.scvVec([new Address(a.contract).toScVal(), new Address(b.contract).toScVal()]),
         nativeToScVal(10_000_000n, { type: 'i128' }),
-      ])) as { first: { amount_out: bigint }; amount_out: bigint };
-      console.log(`1 ${from} -> ${fromStroops(q.first.amount_out)} USDC -> ${fromStroops(q.amount_out)} ${to}`);
+      ])) as { legs: Array<{ amount_out: bigint }>; amount_out: bigint };
+      console.log(`1 ${from} -> ${fromStroops(q.legs[0].amount_out)} USDC -> ${fromStroops(q.amount_out)} ${to}`);
     }
   }
 }
 
+if (process.argv.includes('--new') && deployment.router?.contract) {
+  deployment.router_previous = [...(deployment.router_previous ?? []), { ...deployment.router, retiredAt: new Date().toISOString() }];
+  delete deployment.router;
+}
 const router = deployment.router?.contract ?? (await deploy());
 writeFileSync(file, `${JSON.stringify(deployment, null, 2)}\n`);
 await check(router);

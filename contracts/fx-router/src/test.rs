@@ -7,7 +7,7 @@ use soroban_sdk::{
     testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
     xdr::ScErrorType,
-    Address, Env, InvokeError, IntoVal, Symbol,
+    vec, Address, Env, InvokeError, IntoVal, Symbol, Vec,
 };
 
 /// Wednesday 2027-01-13 08:00 UTC: a weekday, and a multiple of the oracle's 300 s.
@@ -153,6 +153,14 @@ fn balances(s: &Setup) -> std::vec::Vec<i128> {
     all
 }
 
+fn both(s: &Setup) -> Vec<Address> {
+    vec![&s.env, s.reais.address.clone(), s.pesos.address.clone()]
+}
+
+fn back(s: &Setup) -> Vec<Address> {
+    vec![&s.env, s.pesos.address.clone(), s.reais.address.clone()]
+}
+
 #[test]
 fn reais_buy_pesos_through_dollars_in_one_call() {
     let s = setup();
@@ -165,12 +173,13 @@ fn reais_buy_pesos_through_dollars_in_one_call() {
     assert_eq!(dollars, 18_1272726);
     assert_eq!(pesos, 28_916_6252515);
 
-    let q = s.router.quote(&s.reais.address, &s.pesos.address, &amount);
-    assert_eq!((q.first.amount_out, q.first.fee, q.second.amount_out, q.second.fee), (dollars, fee_in, pesos, fee_out));
+    let q = s.router.quote(&s.brl.address, &both(&s), &amount);
+    let (first, second) = (q.legs.get_unchecked(0), q.legs.get_unchecked(1));
+    assert_eq!((first.amount_out, first.fee, second.amount_out, second.fee), (dollars, fee_in, pesos, fee_out));
     assert_eq!(q.amount_out, pesos);
-    assert_eq!((q.first.rate, q.second.rate, q.second.rate_at), (brl_rate, 1_600 * ONE, NOW));
+    assert_eq!((first.rate, second.rate, second.rate_at), (brl_rate, 1_600 * ONE, NOW));
 
-    let out = s.router.swap(&s.trader, &s.reais.address, &s.pesos.address, &amount, &q.amount_out);
+    let out = s.router.swap(&s.trader, &s.brl.address, &both(&s), &amount, &q.amount_out, &s.trader);
     assert_eq!(out, pesos);
     assert_eq!(s.brl.balance(&s.trader), 49_900 * UNIT);
     assert_eq!(s.ars.balance(&s.trader), pesos);
@@ -189,11 +198,31 @@ fn reais_buy_pesos_through_dollars_in_one_call() {
 }
 
 #[test]
+fn a_route_pays_someone_else_in_their_currency() {
+    let s = setup();
+    let supplier = Address::generate(&s.env);
+    // Reais in from the trader, pesos out to its supplier.
+    let q = s.router.quote(&s.brl.address, &both(&s), &(100 * UNIT));
+    assert_eq!(s.router.swap(&s.trader, &s.brl.address, &both(&s), &(100 * UNIT), &q.amount_out, &supplier), q.amount_out);
+    assert_eq!(s.ars.balance(&supplier), q.amount_out);
+    assert_eq!(s.ars.balance(&s.trader), 0);
+    // One pool is enough to pay in a currency the payer doesn't hold: dollars in, pesos out.
+    StellarAssetClient::new(&s.env, &s.usd.address).mint(&s.trader, &(10 * UNIT));
+    let one = vec![&s.env, s.pesos.address.clone()];
+    let q = s.router.quote(&s.usd.address, &one, &(10 * UNIT));
+    assert_eq!(q.amount_out, fill(true, 10 * UNIT, 1_600 * ONE, 30).unwrap().0);
+    let had = s.ars.balance(&supplier);
+    s.router.swap(&s.trader, &s.usd.address, &one, &(10 * UNIT), &q.amount_out, &supplier);
+    assert_eq!(s.ars.balance(&supplier), had + q.amount_out);
+    assert_eq!(s.usd.balance(&s.trader), 0);
+}
+
+#[test]
 fn the_trader_signs_only_the_route_and_what_it_sells() {
     let s = setup();
     let amount = 10 * UNIT;
-    let floor = s.router.quote(&s.reais.address, &s.pesos.address, &amount).amount_out;
-    let route = (s.trader.clone(), s.reais.address.clone(), s.pesos.address.clone(), amount, floor);
+    let floor = s.router.quote(&s.brl.address, &both(&s), &amount).amount_out;
+    let route = (s.trader.clone(), s.brl.address.clone(), both(&s), amount, floor, s.trader.clone());
     let sells = MockAuthInvoke {
         contract: &s.brl.address,
         fn_name: "transfer",
@@ -205,22 +234,22 @@ fn the_trader_signs_only_the_route_and_what_it_sells() {
         address: &s.trader,
         invoke: &MockAuthInvoke { contract: &s.router.address, fn_name: "swap", args: route.clone().into_val(&s.env), sub_invokes: &[] },
     }]);
-    assert!(s.router.try_swap(&route.0, &route.1, &route.2, &route.3, &route.4).is_err());
+    assert!(s.router.try_swap(&route.0, &route.1, &route.2, &route.3, &route.4, &route.5).is_err());
     // With it, the route runs: the router signs for its own transfers to each pool.
     s.env.mock_auths(&[MockAuth {
         address: &s.trader,
         invoke: &MockAuthInvoke { contract: &s.router.address, fn_name: "swap", args: route.clone().into_val(&s.env), sub_invokes: &[sells] },
     }]);
-    assert_eq!(s.router.swap(&route.0, &route.1, &route.2, &route.3, &route.4), floor);
+    assert_eq!(s.router.swap(&route.0, &route.1, &route.2, &route.3, &route.4, &route.5), floor);
 }
 
 #[test]
 fn a_route_short_of_the_floor_is_refused_and_nothing_moves() {
     let s = setup();
-    let q = s.router.quote(&s.reais.address, &s.pesos.address, &(100 * UNIT));
+    let q = s.router.quote(&s.brl.address, &both(&s), &(100 * UNIT));
     let before = balances(&s);
     assert_eq!(
-        code(s.router.try_swap(&s.trader, &s.reais.address, &s.pesos.address, &(100 * UNIT), &(q.amount_out + 1))),
+        code(s.router.try_swap(&s.trader, &s.brl.address, &both(&s), &(100 * UNIT), &(q.amount_out + 1), &s.trader)),
         Error::SlippageExceeded as u32
     );
     assert_eq!(balances(&s), before);
@@ -229,15 +258,15 @@ fn a_route_short_of_the_floor_is_refused_and_nothing_moves() {
 #[test]
 fn a_rate_that_moves_after_the_quote_is_caught_by_the_floor() {
     let s = setup();
-    let q = s.router.quote(&s.reais.address, &s.pesos.address, &(100 * UNIT));
+    let q = s.router.quote(&s.brl.address, &both(&s), &(100 * UNIT));
     // The peso strengthens 1% before the trader's swap lands; each leg alone would still fill.
     s.env.ledger().set_timestamp(NOW + 300);
     s.oracle.set_last(&ars(), &price_for(158_400), &(NOW + 300));
     s.oracle.set_last(&brl(), &price_for(550), &(NOW + 300));
-    assert_eq!(code(s.router.try_swap(&s.trader, &s.reais.address, &s.pesos.address, &(100 * UNIT), &q.amount_out)), Error::SlippageExceeded as u32);
-    let moved = s.router.quote(&s.reais.address, &s.pesos.address, &(100 * UNIT)).amount_out;
+    assert_eq!(code(s.router.try_swap(&s.trader, &s.brl.address, &both(&s), &(100 * UNIT), &q.amount_out, &s.trader)), Error::SlippageExceeded as u32);
+    let moved = s.router.quote(&s.brl.address, &both(&s), &(100 * UNIT)).amount_out;
     assert!(moved < q.amount_out);
-    assert_eq!(s.router.swap(&s.trader, &s.reais.address, &s.pesos.address, &(100 * UNIT), &moved), moved);
+    assert_eq!(s.router.swap(&s.trader, &s.brl.address, &both(&s), &(100 * UNIT), &moved, &s.trader), moved);
 }
 
 #[test]
@@ -246,31 +275,36 @@ fn a_leg_its_pool_refuses_fails_the_whole_route_with_the_pools_error() {
     let before = balances(&s);
     // The peso pool is paused (FX Pool error 3).
     s.pesos.set_config(&Config { active: false, ..config() });
-    let refused = code(s.router.try_swap(&s.trader, &s.reais.address, &s.pesos.address, &(100 * UNIT), &0));
-    assert_eq!(refused, 3);
+    assert_eq!(code(s.router.try_swap(&s.trader, &s.brl.address, &both(&s), &(100 * UNIT), &0, &s.trader)), 3);
     s.pesos.set_config(&config());
     // 30,000 reais is about 5,450 dollars out of the real pool: past its 5-minute limit (error 9).
-    let refused = code(s.router.try_swap(&s.trader, &s.reais.address, &s.pesos.address, &(30_000 * UNIT), &0));
-    assert_eq!(refused, 9);
+    assert_eq!(code(s.router.try_swap(&s.trader, &s.brl.address, &both(&s), &(30_000 * UNIT), &0, &s.trader)), 9);
     // A stale rate on either side stops it (error 5).
     s.env.ledger().set_timestamp(NOW + 400);
     s.oracle.set_last(&ars(), &price_for(160_000), &(NOW + 300));
-    let refused = code(s.router.try_quote(&s.reais.address, &s.pesos.address, &(100 * UNIT)));
-    assert_eq!(refused, 5);
+    assert_eq!(code(s.router.try_quote(&s.brl.address, &both(&s), &(100 * UNIT))), 5);
     assert_eq!(balances(&s), before);
 }
 
 #[test]
-fn a_route_needs_two_different_coins_priced_in_the_same_dollar() {
+fn a_route_must_hand_each_pool_a_coin_it_trades() {
     let s = setup();
+    let amount = 100 * UNIT;
     let other_usd = s.env.register_stellar_asset_contract_v2(Address::generate(&s.env)).address();
     let elsewhere = s.env.register(FxPool, (Address::generate(&s.env), other_usd, s.ars.address.clone(), ars(), s.oracle.address.clone(), config()));
-    let amount = 100 * UNIT;
-    assert_eq!(code(s.router.try_quote(&s.reais.address, &elsewhere, &amount)), Error::DollarMismatch as u32);
-    assert_eq!(code(s.router.try_swap(&s.trader, &s.reais.address, &elsewhere, &amount, &0)), Error::DollarMismatch as u32);
-    assert_eq!(code(s.router.try_swap(&s.trader, &s.reais.address, &s.reais.address, &amount, &0)), Error::SameCurrency as u32);
-    assert_eq!(code(s.router.try_quote(&s.reais.address, &s.pesos.address, &0)), Error::InvalidAmount as u32);
-    assert_eq!(code(s.router.try_swap(&s.trader, &s.reais.address, &s.pesos.address, &amount, &-1)), Error::InvalidAmount as u32);
+    let invalid = Error::InvalidRoute as u32;
+    // Pools priced in different dollars don't join.
+    assert_eq!(code(s.router.try_quote(&s.brl.address, &vec![&s.env, s.reais.address.clone(), elsewhere], &amount)), invalid);
+    // The first pool must trade what's sold; a route has one or two pools.
+    assert_eq!(code(s.router.try_quote(&s.ars.address, &both(&s), &amount)), invalid);
+    assert_eq!(code(s.router.try_quote(&s.brl.address, &Vec::new(&s.env), &amount)), invalid);
+    let three = vec![&s.env, s.reais.address.clone(), s.pesos.address.clone(), s.pesos.address.clone()];
+    assert_eq!(code(s.router.try_swap(&s.trader, &s.brl.address, &three, &amount, &0, &s.trader)), invalid);
+    // Reais to dollars and back to reais goes nowhere.
+    let round = vec![&s.env, s.reais.address.clone(), s.reais.address.clone()];
+    assert_eq!(code(s.router.try_swap(&s.trader, &s.brl.address, &round, &amount, &0, &s.trader)), Error::SameCurrency as u32);
+    assert_eq!(code(s.router.try_quote(&s.brl.address, &both(&s), &0)), Error::InvalidAmount as u32);
+    assert_eq!(code(s.router.try_swap(&s.trader, &s.brl.address, &both(&s), &amount, &-1, &s.trader)), Error::InvalidAmount as u32);
 }
 
 #[test]
@@ -278,8 +312,8 @@ fn tokens_sent_to_the_router_stay_where_they_are() {
     let s = setup();
     StellarAssetClient::new(&s.env, &s.ars.address).mint(&s.router.address, &(50 * UNIT));
     StellarAssetClient::new(&s.env, &s.usd.address).mint(&s.router.address, &(5 * UNIT));
-    let q = s.router.quote(&s.reais.address, &s.pesos.address, &(100 * UNIT));
-    assert_eq!(s.router.swap(&s.trader, &s.reais.address, &s.pesos.address, &(100 * UNIT), &0), q.amount_out);
+    let q = s.router.quote(&s.brl.address, &both(&s), &(100 * UNIT));
+    assert_eq!(s.router.swap(&s.trader, &s.brl.address, &both(&s), &(100 * UNIT), &0, &s.trader), q.amount_out);
     assert_eq!(s.ars.balance(&s.trader), q.amount_out);
     assert_eq!((s.ars.balance(&s.router.address), s.usd.balance(&s.router.address)), (50 * UNIT, 5 * UNIT));
 }
@@ -287,8 +321,8 @@ fn tokens_sent_to_the_router_stay_where_they_are() {
 #[test]
 fn the_route_runs_both_ways() {
     let s = setup();
-    let pesos = s.router.swap(&s.trader, &s.reais.address, &s.pesos.address, &(100 * UNIT), &0);
-    let reais = s.router.swap(&s.trader, &s.pesos.address, &s.reais.address, &pesos, &0);
+    let pesos = s.router.swap(&s.trader, &s.brl.address, &both(&s), &(100 * UNIT), &0, &s.trader);
+    let reais = s.router.swap(&s.trader, &s.ars.address, &back(&s), &pesos, &0, &s.trader);
     // Four spreads of 0.3% later, about 98.8 reais come back.
     assert!(reais > 98_7 * UNIT / 10 && reais < 98_9 * UNIT / 10, "{reais}");
     assert_eq!(s.brl.balance(&s.trader), 49_900 * UNIT + reais);

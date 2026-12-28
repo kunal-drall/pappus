@@ -1,9 +1,9 @@
 [package]
 name = "fx-router"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
-description = "Swaps one local-currency coin for another in one transaction, through two FX Pools that share a dollar stablecoin."
+description = "Runs a swap through one or two FX Pools in one transaction and delivers it to any account: one currency for another, or a payment in a currency the payer does not hold."
 license = "Apache-2.0"
 
 [lib]
