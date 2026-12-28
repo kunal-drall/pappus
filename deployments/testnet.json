@@ -145,6 +145,11 @@
           "usd": "e213b620895a74574f2973cdf6369fc483b8bd122a2f8e267ed7b90ebebfa114",
           "ARS": "100000",
           "local": "2b28b553252f2b8948a0da62eebfcba54e5ceeaf769e1b447a1d135aaa61278d"
+        },
+        {
+          "usd": "0",
+          "ARS": "1000000",
+          "local": "e0e0876719b6874f0e01e5d16b008255b24cb066137755d0a9b1066f4fb20850"
         }
       ]
     }

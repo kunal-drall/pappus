@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { Address, Asset, Keypair, Operation, TransactionBuilder, nativeToScVal, xdr, type Transaction } from '@stellar/stellar-sdk';
 import { network } from '../src/config.ts';
 import { tokenContract } from '../src/account.ts';
-import { toStroops } from '../src/amount.ts';
+import { toStroops, toUnits } from '../src/amount.ts';
 import { simKeys } from '../src/simulation.ts';
 import { rpcServer, signAndSubmit, simulateRead } from '../src/soroban.ts';
 
@@ -137,26 +137,29 @@ async function deploy(): Promise<string> {
   return contract;
 }
 
+/** A stock amount: zero skips that side. */
+const units = (value: string, field: string) => toUnits(value, 7, field, true);
+
 async function stock(contract: string, usd: string, local: string) {
   const txs: Record<string, string> = {};
-  if (toStroops(usd) > 0n) {
+  if (units(usd, 'usd') > 0n) {
     const res = await run(
       Operation.invokeContractFunction({
         contract: usdToken,
         function: 'transfer',
-        args: [new Address(operator.publicKey()).toScVal(), new Address(contract).toScVal(), nativeToScVal(toStroops(usd), { type: 'i128' })],
+        args: [new Address(operator.publicKey()).toScVal(), new Address(contract).toScVal(), nativeToScVal(units(usd, 'usd'), { type: 'i128' })],
       }),
       `stock ${usd} USDC`,
     );
     txs.usd = res.hash;
   }
-  if (toStroops(local) > 0n) {
+  if (units(local, currency) > 0n) {
     // The test issuer mints straight to the pool: a contract holds a classic asset without a trustline.
     const res = await run(
       Operation.invokeContractFunction({
         contract: localToken,
         function: 'mint',
-        args: [new Address(contract).toScVal(), nativeToScVal(toStroops(local), { type: 'i128' })],
+        args: [new Address(contract).toScVal(), nativeToScVal(units(local, currency), { type: 'i128' })],
       }),
       `stock ${local} ${currency}`,
       issuer,
