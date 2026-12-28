@@ -134,9 +134,16 @@ export async function getQuote(input: QuoteInput, options: { safeSize?: boolean 
   const { net, from, to, amountIn, toleranceBps, feeBps } = parseQuoteInput(input);
   const { fee, netIn } = splitFee(amountIn, feeBps);
   if (netIn <= 0n) throw new PappusError('INVALID_AMOUNT', 'amount is too small after the fee');
+  // An order book Horizon can't read is a market with no route: the verdict says so, and a
+  // testnet payment can still go through the pools at the floor.
+  let bookError: string | null = null;
   const [reference, routes] = await Promise.all([
     getReference(net, from, to),
-    stellarDexRoutes(net, from, to, netIn),
+    stellarDexRoutes(net, from, to, netIn).catch((error: unknown) => {
+      if (!(error instanceof PappusError) || error.code !== 'HORIZON_ERROR') throw error;
+      bookError = error.message;
+      return [];
+    }),
   ]);
   try {
     checkTolerance(toleranceBps, reference.policy);
@@ -153,7 +160,9 @@ export async function getQuote(input: QuoteInput, options: { safeSize?: boolean 
     reason = `No trustworthy reference price: ${reference.error?.message ?? 'unknown error'}`;
   } else if (scored.routes.length === 0) {
     verdict = 'no_route';
-    reason = `No ${from.code} -> ${to.code} liquidity found on ${net.name}`;
+    reason = bookError
+      ? `The ${net.name} order book couldn't be read just now (${bookError}); no route was found`
+      : `No ${from.code} -> ${to.code} liquidity found on ${net.name}`;
   } else if (!scored.best) {
     const top = scored.routes[0];
     verdict = 'no_safe_route';

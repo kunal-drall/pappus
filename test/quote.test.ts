@@ -5,7 +5,7 @@ import { fromStroops, toStroops } from '../src/amount.ts';
 import { network } from '../src/config.ts';
 import { PappusError } from '../src/errors.ts';
 import { RATE_SCALE } from '../src/guard.ts';
-import { buildGuardedPathPayment } from '../src/payments.ts';
+import { buildGuardedPathPayment, fallbackFloor, fallbackSlippage } from '../src/payments.ts';
 import { evaluateRoutes, parseQuoteInput, splitFee } from '../src/quote.ts';
 
 const reference = { rate: 93_370_763_007_392n, feedsUsed: 2, spreadBps: 18, oldestTimestamp: 0, marketRate: null, officialRate: null, basisBps: null, jumpBps: null };
@@ -101,4 +101,29 @@ test('guarded payment puts the floor in destMin, with the fee in the same transa
   assert.equal(swap.path.length, 1);
   assert.ok(swap.path[0].isNative());
   assert.equal((parsed as { sequence: string }).sequence, '101');
+});
+
+test('a payment the guard refuses goes through the pools only with a floor, on testnet, to a G account', () => {
+  const G = Keypair.random().publicKey();
+  const refused = (code: string, minOut: string | null = '8000') => new PappusError(code, 'refused', 422, { minOut });
+  assert.equal(fallbackFloor({ network: 'testnet' }, G, refused('NO_SAFE_ROUTE')), toStroops('8000'));
+  assert.equal(fallbackFloor({ network: 'testnet' }, G, refused('NO_ROUTE')), toStroops('8000'));
+  assert.equal(fallbackFloor({ network: 'testnet' }, G, refused('NO_REFERENCE')), null, 'no reference, nothing to hold the pools to');
+  assert.equal(fallbackFloor({ network: 'testnet' }, G, refused('NO_ROUTE', null)), null);
+  assert.equal(fallbackFloor({ network: 'mainnet' }, G, refused('NO_ROUTE')), null, 'the pools are on testnet');
+  assert.equal(fallbackFloor({}, G, refused('NO_ROUTE')), null, 'payments default to mainnet');
+  const muxed = 'M' + 'A'.repeat(68);
+  assert.equal(fallbackFloor({ network: 'testnet' }, muxed, refused('NO_ROUTE')), null);
+  assert.equal(fallbackFloor({ network: 'testnet' }, G, new Error('boom')), null);
+});
+
+test('the pools pay at least the floor: their minimum leaves up to 0.5% room and never goes under it', () => {
+  assert.equal(fallbackSlippage(toStroops('8123'), toStroops('8000')), '0.50');
+  assert.equal(fallbackSlippage(toStroops('8010'), toStroops('8000')), '0.12');
+  assert.equal(fallbackSlippage(toStroops('8000'), toStroops('8000')), '0.00');
+  assert.equal(fallbackSlippage(toStroops('7999'), toStroops('8000')), null);
+  for (const [out, floor] of [['8123', '8000'], ['8010', '8000'], ['10', '9.99']]) {
+    const bps = BigInt(Math.round(Number(fallbackSlippage(toStroops(out), toStroops(floor))) * 100));
+    assert.ok((toStroops(out) * (10_000n - bps)) / 10_000n >= toStroops(floor), `${out} over ${floor}`);
+  }
 });

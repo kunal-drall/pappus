@@ -245,17 +245,17 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 - A workspace has one member; inviting teammates isn't built yet.
 - The simulator's coins, markets and bank payouts are simulated. Only its transactions, floor and reference rate are real.
 - Swaps run on testnet only, against test coins (ARS, BRL, MXN); the pools are small (tens of USDC each) and their limits are set to match. The testnet order book that competes with the ARS pool is the simulator's market maker.
+- A guarded payment the order book can't make at the floor goes through the FX Pools on testnet, at the floor or better. On mainnet it is still refused, since there are no pools there yet; payments with a memo or an integrator fee also stay on the order book, because a contract call can't carry them.
 - A swap is one venue or the other. Splitting one order between the order book and the pools needs a Soroban venue, because a transaction makes one contract call and no classic operations beside it (see the roadmap).
 - Rate locks run on testnet only. The pool's carry and spread are illustrative, and Reflector's testnet FX feed has four currencies; mainnet adds PEN, COP, NGN, KES and more.
 
 ## Roadmap, and how each part gets built
 
-The short version is on the landing page (`/#roadmap`).
+The short version is on the landing page (`/#next-title`).
 
 **Before mainnet (Q1 2027)**
 - **External audit** of the guard, pool, router, hedge and account contracts. Each contract's maths is mirrored in TypeScript and tested against the contract's own vectors (`test/guard.test.ts`, `test/swap.test.ts`, `test/hedge.test.ts`), so the audit can check one spec against two implementations.
 - **Pools stocked by licensed anchors, not by a Pappus coin.** The anchor that issues a currency (Anclap for ARS and PEN, Link for NGNC) is its pool's operator: it deposits both sides and keeps the spread. When a side runs low it mints or redeems through its own SEP-24 rails, which Pappus already drives for cash-outs. The pool contract already separates the operator's inventory moves from swaps, and its oracle and coins are fixed at deployment.
-- **Payments that fall back to the pools.** Today a payment the guard refuses (`NO_SAFE_ROUTE`, a thin book) fails. With a pool for the currency, the quote will price the same payment through the pools, which already fill at the oracle's rate whatever the book, and build the router's `swap(..., to: recipient)` instead. Swaps already pick between the two; payments get the same choice.
 - **Mainnet cash-outs** with Anclap and Link: the SEP-10 and SEP-24 flow runs end to end against Stellar's test anchor today. SEP-6 follows for anchors without an interactive page.
 - **Rate locks with real money**, through a licensed partner that holds the pool: a forward is a regulated derivative.
 

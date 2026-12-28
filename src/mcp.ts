@@ -1216,9 +1216,10 @@ async function buildPaymentTool(a: Args) {
       'Ask the user to sign this transaction in their own Stellar wallet: open sep7Uri in a SEP-7 wallet, or import the xdr. ' +
       `The wallet submits it. Then call get_transaction with network "${payment.network}" and hash "${payment.hash}" to confirm it settled.`,
   });
+  const via = 'fallback' in payment && payment.fallback ? ' through the FX Pools, because the order book could not pay the guard floor' : '';
   const summary =
-    `Unsigned payment ready on ${payment.network}: ${trim(amount)} ${from} from ${short(String(a.source))} to ${short(destination)}. ` +
-    `They receive at least ${trim(payment.destMin)} ${to} (the guard floor; the best route pays about ${trim(payment.expectedOut)} ${to} now). ` +
+    `Unsigned payment ready on ${payment.network}${via}: ${trim(amount)} ${from} from ${short(String(a.source))} to ${short(destination)}. ` +
+    `They receive at least ${trim(payment.destMin)} ${to} (the guard floor or above; the best route pays about ${trim(payment.expectedOut)} ${to} now). ` +
     `It expires at ${payment.expiresAt}. Nothing has moved: the user must review and sign it in their own wallet (SEP-7 link or XDR below); ` +
     'if the market falls below the floor before it settles, the network rejects it and nothing is exchanged.';
   return { summary, data };

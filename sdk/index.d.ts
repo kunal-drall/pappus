@@ -421,6 +421,12 @@ export interface Payment {
   quoteId: string | null;
   /** The quote taken for this payment; null when it was built from quoteId. */
   quote: Quote | null;
+  /** On testnet, when the order book can't pay the floor: the payment goes through the FX Pools. */
+  venue?: 'fx_pool';
+  /** With venue fx_pool: the FX Router the transaction calls. */
+  contract?: string;
+  /** With venue fx_pool: why the order book was passed over. destMin is still the guard's floor or above. */
+  fallback?: { reason: 'NO_ROUTE' | 'NO_SAFE_ROUTE'; message: string };
   next: string;
 }
 

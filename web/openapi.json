@@ -4222,7 +4222,7 @@
       },
       "Payment": {
         "type": "object",
-        "description": "An unsigned guarded path payment, ready for the source account to sign.",
+        "description": "An unsigned guarded payment, ready for the source account to sign: a path payment on the order book, or on testnet, when the order book can't pay the floor, the FX Router's swap through the FX Pools (see fallback).",
         "required": [
           "network",
           "networkPassphrase",
@@ -4265,8 +4265,11 @@
             "format": "date-time"
           },
           "quoteId": {
-            "type": "string",
-            "description": "Id of the quote the floor comes from."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id of the quote the floor comes from; null for a payment through the pools."
           },
           "quote": {
             "description": "The fresh quote the payment was built from; null when quoteId was passed.",
@@ -4282,6 +4285,37 @@
           "next": {
             "type": "string",
             "description": "What to do next."
+          },
+          "venue": {
+            "type": "string",
+            "enum": [
+              "fx_pool"
+            ],
+            "description": "Present when the payment goes through the FX Pools instead of the order book."
+          },
+          "contract": {
+            "type": "string",
+            "description": "With venue fx_pool: the FX Router the transaction calls."
+          },
+          "fallback": {
+            "type": "object",
+            "description": "With venue fx_pool: why the order book was passed over. The guard's floor is still the least the router may deliver (destMin).",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "NO_ROUTE",
+                  "NO_SAFE_ROUTE"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "message"
+            ]
           }
         }
       },

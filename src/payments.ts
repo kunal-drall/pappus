@@ -12,7 +12,7 @@ import {
 import type { NetworkConfig, Stablecoin } from './config.ts';
 import { isNetworkName, network } from './config.ts';
 import { PappusError } from './errors.ts';
-import { fromStroops } from './amount.ts';
+import { fromStroops, toStroops } from './amount.ts';
 import { balanceOf, loadAccount, stellarDexRoutes, type PathAsset } from './horizon.ts';
 import { getQuote, quoteJson, splitFee, type QuoteInput } from './quote.ts';
 import { readQuote, type LockedQuote } from './tokens.ts';
@@ -135,7 +135,15 @@ export async function buildPayment(input: PaymentInput) {
     throw new PappusError('INVALID_MEMO', 'memo must be at most 28 bytes');
   }
 
-  const quote = await resolveQuote(input, locked);
+  let quote: ResolvedQuote;
+  try {
+    quote = await resolveQuote(input, locked);
+  } catch (error) {
+    // The order book can't pay the floor: pay through the pools instead, where there are any.
+    const viaPools = locked || memo !== undefined || wantsFee ? null : await poolFallback(input, source, destination, error);
+    if (viaPools) return viaPools;
+    throw error;
+  }
   const { net, from, to } = quote;
   const sender = await loadAccount(net, source);
   if (!sender) throw new PappusError('SOURCE_NOT_FOUND', `${source} does not exist on ${net.name}`, 404);
@@ -189,6 +197,70 @@ export async function buildPayment(input: PaymentInput) {
     quote: quote.json,
     next: 'Sign the xdr with the source account, then POST it to /v1/transactions.',
   };
+}
+
+/** The guard's verdicts that the pools can answer: the order book has no route, or none at the floor. */
+const POOL_FALLBACK = new Set(['NO_ROUTE', 'NO_SAFE_ROUTE']);
+
+/**
+ * The guard's floor, if this refused payment may go through the pools instead: a no-route or
+ * below-the-floor verdict with a reference (so there is a floor), on testnet, to a G account.
+ */
+export function fallbackFloor(input: { network?: unknown }, destination: string, error: unknown): bigint | null {
+  if (!(error instanceof PappusError) || !POOL_FALLBACK.has(error.code)) return null;
+  if ((input.network ?? 'mainnet') !== 'testnet' || !StrKey.isValidEd25519PublicKey(destination)) return null;
+  const minOut = (error.details as { minOut?: unknown } | undefined)?.minOut;
+  return typeof minOut === 'string' ? toStroops(minOut) : null;
+}
+
+/** The slippage, in percent with two decimals, that keeps the router's minimum at or above the floor: up to 0.5%. Null if the pools pay under it. */
+export function fallbackSlippage(out: bigint, floor: bigint): string | null {
+  if (out <= 0n || out < floor) return null;
+  const roomBps = Number(((out - floor) * 10_000n) / out);
+  return (Math.min(50, roomBps) / 100).toFixed(2);
+}
+
+/**
+ * When the guard refuses a payment because the order book can't pay its floor, the same
+ * payment through the FX Pools, which fill at the oracle's rate less their spread whatever
+ * the book. The guard's floor still holds: the pools must quote at or above it, and it is
+ * the least the router may deliver. Testnet, where the pools are; no memo or integrator
+ * fee, which a contract call can't carry. Null when the pools can't take it either.
+ */
+async function poolFallback(input: PaymentInput, source: string, destination: string, error: unknown) {
+  const floor = fallbackFloor(input, destination, error);
+  if (floor === null || !(error instanceof PappusError)) return null;
+  const { buildSwap, quoteSwap } = await import('./swap.ts');
+  const terms = { network: 'testnet', sell: input.from, buy: input.to, amount: input.amount, venue: 'fx_pool' };
+  try {
+    const pools = await quoteSwap(terms);
+    const out = toStroops(pools.buy.amount);
+    const slippage = fallbackSlippage(out, floor);
+    if (slippage === null) return null;
+    const built = await buildSwap({ ...terms, account: source, to: destination === source ? undefined : destination, maxSlippagePercent: slippage });
+    const net = network('testnet');
+    const tx = TransactionBuilder.fromXDR(built.xdr, net.passphrase) as Transaction;
+    return {
+      network: net.name,
+      networkPassphrase: net.passphrase,
+      xdr: built.xdr,
+      hash: Buffer.from(tx.hash()).toString('hex'),
+      venue: 'fx_pool' as const,
+      contract: built.contract,
+      destMin: built.minReceived.amount,
+      expectedOut: built.buy.amount,
+      expiresAt: new Date(Number(tx.timeBounds?.maxTime ?? 0) * 1000).toISOString(),
+      quoteId: null,
+      quote: error.details ?? null,
+      fallback: {
+        reason: error.code,
+        message: `${error.message}. The FX Pools pay ${fromStroops(out)} ${built.buy.asset} at the oracle's rate, so this pays through them; the floor still holds.`,
+      },
+      next: 'Sign the xdr with the source account, then POST it to /v1/transactions.',
+    };
+  } catch {
+    return null;
+  }
 }
 
 interface ResolvedQuote {
