@@ -27,7 +27,7 @@ The site is designed for **pappus.dev**, and the Node server serves it with the 
 3. **Mint and burn reserve-issued pesos.**
    - In **Convert**, sell 5 USDC for pMXN, then sell it back.
    - [`/v1/reserves?network=testnet`](https://pappus.dev/v1/reserves?network=testnet) shows the supply and backing move.
-4. **Lock a rate.** **Rate locks** fixes next month's BRL or MXN rate against a capped margin.
+4. **Lock a rate.** **Rate locks** fixes next month's BRL or MXN rate against a capped margin. The default, $50 with a 10% margin, puts up 5 USDC, so it fits in the 10 that **Get test money** gives.
 5. **See the guard refuse on mainnet.** Run:
 
    ```sh

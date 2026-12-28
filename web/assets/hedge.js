@@ -110,7 +110,7 @@ function terms() {
 function problem(error) {
   if (!error) return '';
   const hints = {
-    INSUFFICIENT_BALANCE: 'Your account needs test USDC for the margin. <a href="#home">Get test money</a> on Home, or at <a href="https://faucet.circle.com" target="_blank" rel="noopener">faucet.circle.com</a> (Stellar testnet).',
+    INSUFFICIENT_BALANCE: 'Lower the amount or the margin to fit what you hold, or get more test USDC: <a href="#home">Get test money</a> on Home (once an hour), or <a href="https://faucet.circle.com" target="_blank" rel="noopener">faucet.circle.com</a> (Stellar testnet).',
     SOURCE_NOT_FOUND: 'This account isn’t on testnet yet. <a href="#home">Get test money</a> on Home opens it.',
     POOL_EXHAUSTED: 'The pool can’t reserve that much right now. Try a smaller amount or margin.',
     RATE_MOVED: 'The oracle moved the rate past your limit. The quote has been refreshed: try again.',
