@@ -211,6 +211,24 @@ test('markets show the rate, what a dollar buys and costs, reserves, limits and 
   assert.equal(pool.breakers.maxJumpPercent, '3');
 });
 
+test('a dropped RPC read is tried again, so one hiccup neither fails the markets nor hides a rate', async () => {
+  const real = chain.read;
+  const dropped = new Set(['config', 'lastprice']);
+  chain.read = (async (...args: Parameters<typeof chain.read>) => {
+    const method = args[2];
+    if (dropped.delete(method)) throw new Error('fetch failed');
+    return real(...args);
+  }) as typeof chain.read;
+  try {
+    const { status, body } = await get('/v1/swaps/markets?network=testnet');
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.equal(body.pools.find((p: Loose) => p.currency === 'ARS').status, 'open');
+    assert.equal(dropped.size, 0, 'both dropped reads were tried again');
+  } finally {
+    chain.read = real;
+  }
+});
+
 test('a stale oracle shows as paused, and mainnet is refused', async () => {
   last = { price: priceFor(1_600n), timestamp: BigInt(NOW - 700) };
   const { body } = await get('/v1/swaps/markets?network=testnet');

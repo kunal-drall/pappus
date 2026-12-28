@@ -78,15 +78,16 @@ async function perUsd(net: NetworkConfig, fiat: string): Promise<bigint | null> 
   const key = `${net.name}:${fiat}`;
   const hit = rateCache.get(key);
   if (hit && walletChain.now() - hit.at < RATE_TTL_MS) return hit.perUsd;
-  let value: bigint | null = null;
+  const asset = [xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Other'), xdr.ScVal.scvSymbol(fiat)])];
+  const lastPrice = () => walletChain.read(net, net.oracles.fx, 'lastprice', asset) as Promise<{ price: bigint } | null>;
+  let last: { price: bigint } | null;
   try {
-    const last = (await walletChain.read(net, net.oracles.fx, 'lastprice', [xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Other'), xdr.ScVal.scvSymbol(fiat)])])) as {
-      price: bigint;
-    } | null;
-    value = last ? rateOf(last.price) : null;
+    // A dropped read is tried once more; one that fails twice leaves the coin unpriced this time, uncached.
+    last = await lastPrice().catch(lastPrice);
   } catch {
-    value = null;
+    return hit?.perUsd ?? null;
   }
+  const value = last ? rateOf(last.price) : null;
   rateCache.set(key, { at: walletChain.now(), perUsd: value });
   return value;
 }

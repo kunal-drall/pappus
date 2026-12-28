@@ -228,9 +228,27 @@ function contractError(error: unknown): unknown {
   return error;
 }
 
-async function read(net: NetworkConfig, contract: string, method: string, args: xdr.ScVal[] = []): Promise<unknown> {
+/**
+ * A contract read, tried twice when the RPC node drops it: one dropped read among the dozen a
+ * market view makes shouldn't fail the view, or mark a pool as having no price. A contract
+ * that refuses (a simulation error) is an answer, not a dropped read, and isn't retried.
+ */
+async function readOnce(net: NetworkConfig, contract: string, method: string, args: xdr.ScVal[] = []): Promise<unknown> {
   try {
     return await chain.read(net, contract, method, args);
+  } catch (error) {
+    if (error instanceof SimulationError) throw error;
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    return chain.read(net, contract, method, args);
+  }
+}
+
+/** How long to wait before reading again after a dropped read. */
+const RETRY_MS = 250;
+
+async function read(net: NetworkConfig, contract: string, method: string, args: xdr.ScVal[] = []): Promise<unknown> {
+  try {
+    return await readOnce(net, contract, method, args);
   } catch (error) {
     throw contractError(error);
   }
@@ -286,12 +304,12 @@ async function poolState(net: NetworkConfig, currency: string, contract: string)
   const [config, reserves, last] = await Promise.all([
     read(net, contract, 'config') as Promise<RawConfig>,
     read(net, contract, 'reserves') as Promise<RawReserves>,
-    chain.read(net, net.oracles.fx, 'lastprice', [asset]).catch(() => null) as Promise<{ price: bigint; timestamp: bigint } | null>,
+    readOnce(net, net.oracles.fx, 'lastprice', [asset]).catch(() => null) as Promise<{ price: bigint; timestamp: bigint } | null>,
   ]);
   const rate = last ? rateOf(last.price) : null;
   const rateAt = last ? Number(last.timestamp) : null;
   const before = last
-    ? ((await chain.read(net, net.oracles.fx, 'price', [asset, nativeToScVal(last.timestamp - BigInt(RESOLUTION_SEC), { type: 'u64' })]).catch(() => null)) as {
+    ? ((await readOnce(net, net.oracles.fx, 'price', [asset, nativeToScVal(last.timestamp - BigInt(RESOLUTION_SEC), { type: 'u64' })]).catch(() => null)) as {
         price: bigint;
       } | null)
     : null;

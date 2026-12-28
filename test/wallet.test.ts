@@ -76,6 +76,24 @@ test('balances are valued in dollars at the oracle rate, most valuable first', a
   assert.equal(reads, before);
 });
 
+test('a dropped oracle read is tried again, and a failure is not remembered', async () => {
+  const real = walletChain.read;
+  let drops = 3; // both tries on the first look, and the first try on the second
+  walletChain.read = (async (...args: Parameters<typeof walletChain.read>) => {
+    if (drops-- > 0) throw new Error('fetch failed');
+    return real(...args);
+  }) as typeof walletChain.read;
+  try {
+    account.balances = account.balances.filter((b: Loose) => b.asset_code === 'ARS' && b.asset_issuer === ars?.issuer);
+    let w = (await walletOverview(me, {})) as Loose;
+    assert.equal(w.balances[0].usd, null, 'two dropped reads leave it unpriced this time');
+    w = (await walletOverview(me, {})) as Loose;
+    assert.equal(w.balances[0].usd, '100.0000000', 'and the next look prices it');
+  } finally {
+    walletChain.read = real;
+  }
+});
+
 test('an account that does not exist yet is empty, not an error', async () => {
   account = null;
   const w = (await walletOverview(me, {})) as Loose;
