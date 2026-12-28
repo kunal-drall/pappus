@@ -96,6 +96,10 @@
     {
       "name": "Swaps",
       "description": "Swap USDC and local-currency coins at Reflector's FX rate plus a known spread, from an FX Pool contract with trading limits and circuit breakers. Testnet, with test coins: ARS, BRL and MXN."
+    },
+    {
+      "name": "Wallets",
+      "description": "A Stellar account at a glance, for apps built on Pappus"
     }
   ],
   "paths": {
@@ -3352,6 +3356,71 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable",
             "description": "SWAP_UNAVAILABLE, NO_REFERENCE, PRICE_STALE or BREAKER_OPEN."
+          }
+        }
+      }
+    },
+    "/v1/wallets/{account}": {
+      "get": {
+        "operationId": "getWallet",
+        "tags": [
+          "Wallets"
+        ],
+        "summary": "Look at a wallet",
+        "description": "What a Stellar account holds, each coin valued in US dollars at the oracle's rate (the rate the pools swap at and the guard floors payments at), and its recent activity in plain terms: converted, paid someone, received, locked a rate. Read-only.",
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^G[A-Z2-7]{55}$"
+            }
+          },
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "testnet",
+                "mainnet"
+              ],
+              "default": "testnet"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The wallet.",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "INVALID_ACCOUNT, INVALID_NETWORK."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway",
+            "description": "HORIZON_ERROR."
           }
         }
       }
@@ -10004,6 +10073,229 @@
                 "pattern": "^-?[0-9]+\\.[0-9]{7}$"
               }
             }
+          }
+        }
+      },
+      "WalletOverview": {
+        "type": "object",
+        "required": [
+          "network",
+          "account",
+          "exists",
+          "totalUsd",
+          "balances",
+          "activity",
+          "explorer"
+        ],
+        "properties": {
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "mainnet"
+            ]
+          },
+          "account": {
+            "type": "string",
+            "description": "The G... account"
+          },
+          "exists": {
+            "type": "boolean",
+            "description": "False until the account is funded; then balances and activity are empty"
+          },
+          "totalUsd": {
+            "type": "string",
+            "description": "The priced balances together, in US dollars at the oracle's rates, to two places",
+            "pattern": "^[0-9]+\\.[0-9]{2}$"
+          },
+          "balances": {
+            "type": "array",
+            "description": "Most valuable first; unpriced balances (lumens, unknown coins) last",
+            "items": {
+              "type": "object",
+              "required": [
+                "asset",
+                "issuer",
+                "name",
+                "amount",
+                "usd",
+                "perUsd",
+                "simulated",
+                "known"
+              ],
+              "properties": {
+                "asset": {
+                  "type": "string"
+                },
+                "issuer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Null for lumens"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                },
+                "usd": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Worth in US dollars at the oracle's rate; null when Pappus has no rate for it"
+                },
+                "perUsd": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Units per US dollar, for local currencies"
+                },
+                "simulated": {
+                  "type": "boolean",
+                  "description": "A test coin from the Pappus test issuer"
+                },
+                "known": {
+                  "type": "boolean",
+                  "description": "A coin Pappus prices and trades (or lumens)"
+                }
+              }
+            }
+          },
+          "activity": {
+            "type": "array",
+            "description": "Up to 25 recent operations that moved money or added a coin, newest first",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "hash",
+                "at",
+                "kind",
+                "sent",
+                "received",
+                "delivered",
+                "counterparty",
+                "venue",
+                "successful"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "hash": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "convert",
+                    "pay",
+                    "receive",
+                    "send",
+                    "rate_lock",
+                    "trustline",
+                    "funded",
+                    "contract"
+                  ]
+                },
+                "sent": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "asset",
+                    "amount"
+                  ],
+                  "properties": {
+                    "asset": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "string",
+                      "description": "7 decimals",
+                      "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                    }
+                  },
+                  "description": "What left the account"
+                },
+                "received": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "asset",
+                    "amount"
+                  ],
+                  "properties": {
+                    "asset": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "string",
+                      "description": "7 decimals",
+                      "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                    }
+                  },
+                  "description": "What arrived in it"
+                },
+                "delivered": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "asset",
+                    "amount"
+                  ],
+                  "properties": {
+                    "asset": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "string",
+                      "description": "7 decimals",
+                      "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+                    }
+                  },
+                  "description": "What the other side received when the account paid in another currency; for a trustline, the coin added"
+                },
+                "counterparty": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "venue": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "stellar_dex",
+                    "fx_pool",
+                    null
+                  ]
+                },
+                "successful": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "explorer": {
+            "type": "string",
+            "format": "uri"
           }
         }
       }
