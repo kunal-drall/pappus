@@ -107,15 +107,16 @@ async function onHost(host: string, path: string): Promise<{ status: number; loc
   });
 }
 
-test('the rate-lock app has its own host once it is set; the site’s pages stay on the canonical one', async () => {
+test('the FX desk (swaps and rate locks) has its own host once it is set; the site’s pages stay on the canonical one', async () => {
   process.env.PAPPUS_CANONICAL_HOST = 'pappus.dev';
   assert.equal((await onHost('pappus.dev', '/app')).status, 200, 'without an app host, /app serves the app');
   process.env.PAPPUS_APP_HOST = 'app.pappus.dev';
   try {
     const app = await onHost('app.pappus.dev', '/');
     assert.equal(app.status, 200);
-    assert.match(app.body, /<title>Rate locks · Pappus<\/title>/);
+    assert.match(app.body, /<title>Swaps and rate locks · Pappus<\/title>/);
     assert.equal((await onHost('app.pappus.dev', '/assets/hedge.js')).status, 200);
+    assert.equal((await onHost('app.pappus.dev', '/assets/swap.js')).status, 200);
     assert.equal((await onHost('app.pappus.dev', '/health')).status, 200, 'the API answers on the app host');
 
     const docs = await onHost('app.pappus.dev', '/docs?x=1');
@@ -124,7 +125,7 @@ test('the rate-lock app has its own host once it is set; the site’s pages stay
 
     const site = await onHost('pappus.dev', '/');
     assert.equal(site.status, 200);
-    assert.doesNotMatch(site.body, /Rate locks · Pappus/);
+    assert.doesNotMatch(site.body, /Swaps and rate locks · Pappus/);
     const moved = await onHost('pappus.dev', '/app');
     assert.equal(moved.status, 301);
     assert.equal(moved.location, 'https://app.pappus.dev/');

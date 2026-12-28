@@ -1,4 +1,4 @@
-// Rate locks (/app, or app.pappus.dev): price a hedge with the FX Hedge contract, draw what it
+// Rate locks (/app#lock, or app.pappus.dev): price a hedge with the FX Hedge contract, draw what it
 // settles at any rate on the day, and open and settle it from the business's wallet.
 // Money and rates stay decimal strings or BigInt; plain numbers only place the chart.
 
@@ -354,6 +354,8 @@ function bind() {
 function connect(wallet, account) {
   Object.assign(state, { wallet, account, actionError: null });
   sessionStorage.setItem('pappus-hedge-account', JSON.stringify({ wallet, account }));
+  // The swap desk on the same page (swap.js) uses the same account.
+  window.dispatchEvent(new CustomEvent('pappus:account', { detail: { wallet, account, from: 'lock' } }));
   renderAccount();
   renderAct();
   loadLocks();
@@ -379,6 +381,7 @@ async function act(what, el) {
   if (what === 'disconnect') {
     Object.assign(state, { wallet: null, account: '', built: null, locks: null, phase: 'idle' });
     sessionStorage.removeItem('pappus-hedge-account');
+    window.dispatchEvent(new CustomEvent('pappus:account', { detail: { wallet: null, account: '', from: 'lock' } }));
     renderAccount();
     renderAct();
     return renderLocks();
@@ -614,6 +617,16 @@ $('scrub').addEventListener('input', (e) => {
 $('chart-svg').addEventListener('pointermove', scrubFromPointer);
 $('chart-svg').addEventListener('pointerdown', scrubFromPointer);
 new ResizeObserver(() => draw()).observe($('chart-svg'));
+
+window.addEventListener('pappus:account', (e) => {
+  if (e.detail?.from === 'lock') return;
+  const { wallet = null, account = '' } = e.detail ?? {};
+  Object.assign(state, { wallet, account, actionError: null, built: null, locks: account ? state.locks : null });
+  renderAccount();
+  renderAct();
+  if (account) loadLocks();
+  else renderLocks();
+});
 
 const saved = JSON.parse(sessionStorage.getItem('pappus-hedge-account') ?? 'null');
 if (saved?.account) Object.assign(state, saved);

@@ -73,7 +73,7 @@
 
 /* --- Intro -------------------------------------------------------------------------- */
 
-#lock:focus {
+#main:focus {
   outline: none;
 }
 .intro {
@@ -554,6 +554,184 @@
   border-top: 1px solid var(--rule);
   font-size: var(--t-small);
   color: var(--ink-2);
+}
+
+/* --- Modes: swap now, or lock a rate for later ---------------------------------------- */
+
+.modes-bar {
+  padding-top: clamp(1.25rem, 3vh, 2rem);
+}
+.modes {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+}
+.mode {
+  min-height: 40px;
+  padding: 0.45rem 1.1rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  font: 500 var(--t-small) / 1.2 var(--sans);
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+.mode:hover {
+  color: var(--ink);
+}
+.mode[aria-selected='true'] {
+  background: var(--ink);
+  color: var(--sheet);
+}
+.mode:focus-visible {
+  outline: 2px solid var(--foil);
+  outline-offset: 2px;
+}
+.modes-bar ~ [role='tabpanel'] .intro {
+  padding-top: clamp(1.25rem, 4vh, 2.5rem);
+}
+
+/* --- The swap desk ------------------------------------------------------------------ */
+
+.swap-form {
+  display: grid;
+  gap: 1.25rem;
+}
+.leg > label,
+.leg-label {
+  display: block;
+  margin: 0 0 0.6rem;
+  font-size: var(--t-small);
+  font-weight: 600;
+}
+.leg.get {
+  padding: 1.1rem 1.25rem 1.2rem;
+  border-radius: var(--radius);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+.get-amount {
+  max-width: none;
+  margin: 0;
+  font: 500 clamp(1.9rem, 1.4rem + 1.5vw, 2.5rem) / 1.1 var(--sans);
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.get-amount .unit {
+  color: var(--ink-2);
+  font-size: var(--t-ui);
+  letter-spacing: 0;
+}
+.flip {
+  justify-self: start;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -0.4rem 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--sheet);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.25s;
+}
+.flip:hover {
+  border-color: var(--ink);
+}
+.flip:active {
+  transform: rotate(180deg);
+}
+.flip:focus-visible {
+  outline: 2px solid var(--foil);
+  outline-offset: 2px;
+}
+.flip svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.quote-facts .sub {
+  margin-top: 0.1rem;
+  color: var(--on-ink-2);
+  font-size: var(--t-micro);
+  font-weight: 400;
+}
+.pool {
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--night-line);
+}
+.pool:empty {
+  display: none;
+}
+.pool-status {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  margin: 0;
+  font-size: var(--t-small);
+}
+.pool-status .dot {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--settle);
+  box-shadow: 0 0 0 3px rgb(0 135 115 / 0.25);
+}
+.pool-status.held .dot {
+  background: var(--amber);
+  box-shadow: 0 0 0 3px rgb(217 122 0 / 0.25);
+}
+.gauge p {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: none;
+  margin: 0 0 0.35rem;
+  color: var(--on-ink-2);
+  font-size: var(--t-micro);
+}
+.gauge p span:last-child {
+  color: var(--on-ink);
+}
+.gauge .bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--night-line);
+  overflow: hidden;
+}
+.gauge .bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--foil-night);
+  transition: width 0.4s;
+}
+.pool .hint {
+  margin: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flip,
+  .gauge .bar span {
+    transition: none;
+  }
+  .flip:active {
+    transform: none;
+  }
 }
 
 @media (max-width: 900px) {
