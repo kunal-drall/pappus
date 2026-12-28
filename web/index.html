@@ -154,12 +154,13 @@
           <div class="way-copy">
             <h3 id="protocol-title">The protocol</h3>
             <p class="for">For anyone building FX on Stellar</p>
-            <p>The pools, the router, the guard, the rate locks and the smart account are Soroban contracts with public interfaces. Anyone can call them; the Pappus app and API are two of their clients.</p>
+            <p>The pools, the reserve, the router, the guard, the rate locks and the smart account are Soroban contracts with public interfaces. Anyone can call them; the Pappus app and API are two of their clients.</p>
             <a class="go" href="https://github.com/kunal-drall/pappus/tree/main/contracts" rel="noopener">Read the contracts</a>
           </div>
           <figure class="way-show contracts" aria-label="Pappus contracts on Stellar testnet">
             <ul id="contracts">
               <li><b>FX Pools</b><span>Swap USDC and a local currency at the oracle's rate, with spreads, trading limits and circuit breakers.</span></li>
+              <li><b>FX Reserve</b><span>Issues pMXN against dollars: mints it for USDC and burns it on redemption, never below a 120% floor. Its issuer is locked, so nothing else can mint it.</span></li>
               <li><b>FX Router</b><span>Runs one or two pools in one transaction, and pays the result to any account.</span></li>
               <li><b>FX Guard</b><span>Turns the oracle's rate into the minimum a payment must deliver.</span></li>
               <li><b>FX Hedge</b><span>Rate locks: margin in, settlement at the oracle's fixing, paid to the owner only.</span></li>
@@ -200,10 +201,10 @@
       <div class="page next-grid">
         <h2 id="next-title">What comes next</h2>
         <dl class="next-list">
-          <div><dt>Mainnet corridors</dt><dd>Pesos, soles and naira paid out by Anclap and Link, with the pools funded by each anchor's own coin rather than a Pappus test asset.</dd></div>
-          <div><dt>Account recovery</dt><dd>A guardian key that can replace a lost owner key after a delay, and owner keys kept behind a passkey.</dd></div>
-          <div><dt>Deliverable rate locks</dt><dd>Locks that deliver the currency on the day, offered through a licensed partner where a cash-settled forward counts as a derivative.</dd></div>
-          <div><dt>More chains</dt><dd>USDC arrives from any CCTP chain today. Next, the same guard on chains with FX feeds from Chainlink and Pyth, starting with Base.</dd></div>
+          <div><dt>Pappus coins on mainnet</dt><dd>Reserve-issued pesos and reais, launched with a licensed issuing partner in each country, after an audit, with part of the reserve in tokenized Treasury funds.</dd></div>
+          <div><dt>One FX book</dt><dd>The reserve owes pesos; a business that locks a dollar rate leaves the lock pool long pesos. Pappus nets the two and hedges only what's left.</dd></div>
+          <div><dt>Mainnet corridors</dt><dd>Pesos, soles and naira paid out by Anclap and Link, with anchor coins and Pappus coins swapping at the same oracle rate.</dd></div>
+          <div><dt>More chains</dt><dd>USDC arrives from any CCTP chain today. Next, Pappus coins on Base and Solana by burn-and-mint, with one supply ledger kept by the reserve on Stellar.</dd></div>
         </dl>
       </div>
     </section>

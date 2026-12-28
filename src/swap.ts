@@ -47,7 +47,10 @@ const UNIT = 10_000_000n;
 const WINDOW_SEC = 300;
 const DAY_SEC = 86_400;
 const RESOLUTION_SEC = 300;
-const CURRENCY_NAMES: Record<string, string> = Object.fromEntries([...SIMULATED_CORRIDORS, ...SWAP_ONLY_COINS].map((c) => [c.code, c.currency]));
+const CURRENCY_NAMES: Record<string, string> = {
+  ...Object.fromEntries([...SIMULATED_CORRIDORS, ...SWAP_ONLY_COINS].map((c) => [c.code, c.currency])),
+  pMXN: 'Mexican peso, reserve-issued',
+};
 
 /** A coin a pool trades: a payment coin, or a test coin only the pools trade. */
 function poolCoin(net: NetworkConfig, code: string): Stablecoin | undefined {
@@ -149,10 +152,14 @@ interface Pair {
 }
 
 function parsePair(net: NetworkConfig, sellValue: unknown, buyValue: unknown): Pair {
-  const code = (v: unknown) => (typeof v === 'string' ? v.trim().toUpperCase() : '');
+  const pools = Object.keys(net.swapPools);
+  // Codes are matched without regard to case, then spelled as the network spells them (pMXN).
+  const code = (v: unknown) => {
+    const given = typeof v === 'string' ? v.trim().toUpperCase() : '';
+    return pools.find((p) => p.toUpperCase() === given) ?? given;
+  };
   const sell = code(sellValue);
   const buy = code(buyValue);
-  const pools = Object.keys(net.swapPools);
   if (sell && sell === buy) throw new PappusError('SAME_ASSET', 'sell and buy must be different assets');
   const leg = (currency: string, usdIn: boolean): Leg => {
     const coin = poolCoin(net, currency);
@@ -206,6 +213,9 @@ const CONTRACT_ERRORS: Record<number, [string, string, number]> = {
   11: ['SWAP_UNAVAILABLE', 'the pool is misconfigured; try again later', 503],
   12: ['SWAP_UNAVAILABLE', 'the pool is misconfigured; try again later', 503],
   13: ['SWAP_UNAVAILABLE', 'the pool is misconfigured; try again later', 503],
+  // An FX Reserve's own two; its 1 to 13 mean what a pool's do.
+  14: ['RESERVE_AT_FLOOR', 'the reserve can’t mint that much: its backing would fall under its floor. Try a smaller amount, or sell the coin instead', 409],
+  15: ['SWAP_UNAVAILABLE', 'the reserve can’t mint yet: it isn’t the coin’s admin', 503],
   // The FX Router's own errors; a pool's pass through it unchanged.
   101: ['INVALID_AMOUNT', 'the amount must be more than zero', 400],
   102: ['SWAP_UNAVAILABLE', 'the pools on this route don’t join: one doesn’t trade the coin the route holds there; try again later', 503],
@@ -300,7 +310,8 @@ export function poolStatus(config: RawConfig, now: number, rate: bigint | null, 
 }
 
 async function poolState(net: NetworkConfig, currency: string, contract: string): Promise<PoolState> {
-  const asset = xdr.ScVal.scvVec([sym('Other'), sym(currency)]);
+  // A reserve's coin (pMXN) is priced by its currency's code on the oracle (MXN).
+  const asset = xdr.ScVal.scvVec([sym('Other'), sym(poolCoin(net, currency)?.fiat ?? currency)]);
   const [config, reserves, last] = await Promise.all([
     read(net, contract, 'config') as Promise<RawConfig>,
     read(net, contract, 'reserves') as Promise<RawReserves>,
@@ -360,6 +371,8 @@ function poolView(net: NetworkConfig, currency: string, contract: string, s: Poo
   return {
     currency,
     name: CURRENCY_NAMES[currency] ?? currency,
+    // A reserve mints what it sells: its local "reserves" are what it could still mint.
+    kind: coin?.reserve ? 'reserve' : 'pool',
     contract,
     asset: { code: currency, issuer: coin?.issuer ?? null, contract: coin ? coinContract(net, currency) : null, simulated: !!coin?.simulated },
     status: s.status,

@@ -31,6 +31,7 @@ import { cashoutChallenge, cashoutTransaction, createCashout, getCashout, listAn
 import { createLink, getLink, linkPayment, listLinks, updateLink } from './links.ts';
 import { buildClaim, buildHedge, buildSettle, getHedge, hedgeMarkets, listHedges, quoteHedge } from './hedge.ts';
 import { buildSwap, quoteSwap, swapMarkets } from './swap.ts';
+import { getReserves } from './reserve.ts';
 import { walletOverview } from './wallet.ts';
 import {
   getPayment,
@@ -157,6 +158,7 @@ route('GET', '/v1', async () => ({
     'POST /v1/hedges/:id/settle': '{ account } -> unsigned XDR settling a matured rate lock at the oracle fixing (anyone may settle)',
     'POST /v1/hedges/claim': '{ account } -> unsigned XDR sending what a settlement could not deliver (say, while the account had no USDC trustline)',
     'GET /v1/swaps/markets?network=testnet': 'swap pools: the oracle rate, what a dollar buys and costs, reserves, trading limits and breaker status (testnet)',
+    'GET /v1/reserves?network=testnet': 'FX Reserves: coins minted against dollars, their backing and ratio, whether the issuer is locked, and the currency exposure netted against rate locks (testnet)',
     'POST /v1/swaps/quote': '{ sell, buy, amount | buyAmount, venue? } -> the best fill now: the pools at the oracle rate less their spread, or the order book above that',
     'POST /v1/swaps': '{ ...quote, account, to?, maxSlippagePercent? } -> unsigned XDR for the account to sign; with to, pays another account in its currency',
     'GET /v1/wallets/:account?network=testnet': 'a Stellar account at a glance: balances valued in dollars at the oracle rate, and recent activity in plain terms',
@@ -353,6 +355,11 @@ route('GET', '/v1/wallets/:account', async (_body, params, query) => walletOverv
   publishable: true,
 });
 route('GET', '/v1/swaps/markets', async (_body, _params, query) => swapMarkets({ network: query.get('network') ?? 'testnet' }), {
+  network: 'query',
+  publishable: true,
+  testnetOnly: true,
+});
+route('GET', '/v1/reserves', async (_body, _params, query) => getReserves({ network: query.get('network') ?? 'testnet' }), {
   network: 'query',
   publishable: true,
   testnetOnly: true,

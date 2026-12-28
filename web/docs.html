@@ -68,6 +68,7 @@
         <li><a href="#ref-sim">Simulator</a></li>
         <li><a href="#ref-hedges">Rate locks</a></li>
         <li><a href="#ref-swaps">Swaps</a></li>
+        <li><a href="#ref-reserves">Reserves</a></li>
         <li><a href="#ref-wallets">Wallets</a></li>
         <li><a href="#ref-errors">Error codes</a></li>
         <li><a href="#limits">Limits of this release</a></li>
@@ -722,6 +723,16 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
         <p>The quote's fields plus <code>account</code> (a G address holding what it sells), optional <code>to</code> (a G address to pay what's bought; it must hold a trustline for it) and optional <code>maxSlippagePercent</code> (0 to 3). Returns the quote, <code>to</code> when given, <code>minReceived</code> written into the transaction, buying exactly <code>maxSent</code> (the most it may spend), and an unsigned <code>xdr</code> for the account to sign: the pool's or the router's <code>swap</code>, or on the order book a path payment (strict-receive when buying exactly). 300 per client per hour.</p>
       </section>
 
+      <section id="ref-reserves" class="ref">
+        <h2>Reserves <span class="status testnet">Testnet</span></h2>
+        <p>An FX Reserve issues a coin that tracks a local currency, backed by dollars. Anyone sells it USDC and receives newly minted coin at the oracle's rate less the spread; anyone sells the coin back and receives USDC the same way, and the coin is burned. On testnet the reserve issues <code>pMXN</code>, a Mexican peso. Its issuer handed the coin to the reserve and then set its own key's weight to zero, so no key can mint it: only the reserve can, and only for dollars paid in.</p>
+        <p>A mint must leave the dollars held at or above the floor (120% of the coin outstanding, valued at the oracle's rate), so the reserve needs the operator's buffer before it issues anything. The operator may withdraw only what sits above that floor. Redemptions never wait on the floor: they pay in full while the backing covers the coin, and below that every redemption pays the same share, so no holder gains by leaving first.</p>
+        <p>The reserve has the FX Pool's interface, breakers and limits, so it trades like one: <code>pMXN</code> is a currency in <a href="#ref-swaps">swaps</a>, and the FX Router joins it to any pool. Reais to a supplier who receives newly minted <code>pMXN</code> is one transaction. Mints that would break the floor fail with <code>RESERVE_AT_FLOOR</code>.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/reserves</h3>
+        <p>Proof of reserve, read from the chain rather than Pappus's records. For each reserve: <code>code</code>, <code>currency</code>, <code>contract</code> and <code>coin</code>; <code>backing</code> with the <code>usd</code> held, coin <code>supply</code>, <code>liabilities</code> (that coin in dollars at the oracle's latest <code>rate</code>), <code>ratioPercent</code>, <code>floorPercent</code> and <code>canMint</code>, what could still be minted before the floor or a trading limit stops it; <code>issuer</code>, with <code>locked</code> true only when the issuing account's master key weight is 0 and it has no other signer; and <code>exposure</code>.</p>
+        <p><code>exposure</code> puts the reserve next to the <a href="#guide-hedge">rate locks</a> in the same currency. The reserve owes pesos and holds dollars, so it loses when the peso strengthens; so does a lock that will pay a business dollars' worth in that move (<code>sell_usd</code>). A lock for a business that will pay dollars later (<code>buy_usd</code>) gains in it. <code>short</code>, <code>long</code>, <code>net</code> and <code>offsetPercent</code> show how far the two books cover each other; each lock counts at its full amount until its cap binds.</p>
+      </section>
+
       <section id="ref-wallets" class="ref">
         <h2>Wallets</h2>
         <h3 class="endpoint"><span class="method">GET</span> /v1/wallets/{account}</h3>
@@ -738,6 +749,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
             <tr><td><code>NO_SAFE_ROUTE</code>, <code>NO_ROUTE</code>, <code>NO_REFERENCE</code></td><td>From <code>POST /v1/payments</code>: the quote was refused, so no payment was built. The message says why. From a swap with <code>venue: "stellar_dex"</code>: the order book gives less than the pools' price (<code>details.floor</code>), or buying exactly, charges more than the pools (<code>details.ceiling</code>), or has no path at all (422).</td></tr>
             <tr><td><code>INVALID_VENUE</code></td><td>A swap's <code>venue</code> isn't <code>best</code>, <code>fx_pool</code> or <code>stellar_dex</code>.</td></tr>
             <tr><td><code>NOT_ENOUGH_FRESH_FEEDS</code>, <code>SPREAD_TOO_WIDE</code>, <code>BASIS_TOO_WIDE</code>, <code>MARKET_MOVING</code></td><td>In <code>reference.error</code> of a quote with verdict <code>no_reference</code>: too few fresh prices, the market prices disagree, the market is too far from the official rate, or its latest price jumped from its hourly median. See <a href="#guard">how the guard sets a floor</a>.</td></tr>
+            <tr><td><code>RESERVE_AT_FLOOR</code></td><td>An FX Reserve can't mint that much: its backing would fall under its floor. Try a smaller amount; selling the coin back always works (409).</td></tr>
             <tr><td><code>UNSUPPORTED_ASSET</code>, <code>UNSUPPORTED_PAIR</code>, <code>SAME_ASSET</code></td><td>The coins or pair aren't offered; the message lists what is.</td></tr>
             <tr><td><code>INVALID_ACCOUNT</code>, <code>SOURCE_NOT_FOUND</code>, <code>DESTINATION_NOT_FOUND</code></td><td>An address is malformed or doesn't exist on that network.</td></tr>
             <tr><td><code>NOT_FOUND</code></td><td>No such endpoint, transaction, account or agent (404).</td></tr>

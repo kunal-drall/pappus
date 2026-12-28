@@ -923,7 +923,7 @@ const TOOLS: ToolDef[] = [
     description:
       'Build the unsigned testnet transaction that opens a rate lock, for the business to sign in its own wallet (as with build_payment, ' +
       'nothing moves until it signs). Same terms as quote_rate_lock plus the business\'s account, which must hold the margin in test USDC ' +
-      '(INSUFFICIENT_BALANCE says how much; faucet.circle.com gives test USDC). The call carries a limit of the locked rate plus ' +
+      '(INSUFFICIENT_BALANCE says how much; POST /v1/faucet or faucet.circle.com gives test USDC). The call carries a limit of the locked rate plus ' +
       'maxSlippagePercent, so if the oracle moves before signing the contract refuses with RATE_MOVED instead of locking a worse rate.',
     inputSchema: {
       type: 'object',

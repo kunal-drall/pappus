@@ -100,6 +100,10 @@
     {
       "name": "Wallets",
       "description": "A Stellar account at a glance, for apps built on Pappus"
+    },
+    {
+      "name": "Reserves",
+      "description": "FX Reserves issue a local-currency coin against dollars (testnet: pMXN). The coin's issuer is locked, so the reserve is its only minter; each one trades like an FX Pool and routes through the FX Router."
     }
   ],
   "paths": {
@@ -3435,6 +3439,57 @@
           }
         }
       }
+    },
+    "/v1/reserves": {
+      "get": {
+        "operationId": "listReserves",
+        "tags": [
+          "Reserves"
+        ],
+        "summary": "Proof of reserve",
+        "description": "Each FX Reserve, read from the chain: dollars held, coin outstanding, their ratio at the oracle's latest rate and the floor a mint can't go below; whether the coin's issuer is locked (master key weight 0 and no other signer), read from the ledger; and the currency exposure the reserve carries, netted against open rate locks in the same currency.",
+        "parameters": [
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "testnet"
+              ],
+              "default": "testnet"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The reserves.",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "INVALID_NETWORK or TESTNET_ONLY."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6756,7 +6811,8 @@
           "HEDGE_CLOSED",
           "HEDGE_NOT_MATURED",
           "FIXING_PENDING",
-          "HEDGE_UNAVAILABLE"
+          "HEDGE_UNAVAILABLE",
+          "RESERVE_AT_FLOOR"
         ],
         "examples": [
           "UNSUPPORTED_PAIR"
@@ -10437,6 +10493,181 @@
           "disable": {
             "type": "boolean",
             "description": "true stops agent swaps"
+          }
+        }
+      },
+      "Reserve": {
+        "type": "object",
+        "required": [
+          "code",
+          "contract",
+          "backing",
+          "exposure"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The coin's code, e.g. pMXN.",
+            "examples": [
+              "pMXN"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The currency it tracks, as the oracle names it.",
+            "examples": [
+              "MXN"
+            ]
+          },
+          "contract": {
+            "type": "string",
+            "description": "The FX Reserve contract (C...)."
+          },
+          "coin": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "issuer": {
+                "type": "string"
+              }
+            }
+          },
+          "backing": {
+            "type": "object",
+            "properties": {
+              "usd": {
+                "$ref": "#/components/schemas/Decimal",
+                "description": "USDC the reserve holds."
+              },
+              "supply": {
+                "$ref": "#/components/schemas/Decimal",
+                "description": "Coin outstanding: minted less redeemed."
+              },
+              "liabilities": {
+                "$ref": "#/components/schemas/Decimal",
+                "description": "That coin in dollars at the oracle's latest rate, rounded up."
+              },
+              "ratioPercent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "usd over liabilities, as a percentage; null while nothing is outstanding."
+              },
+              "floorPercent": {
+                "type": "string",
+                "description": "The least backing a mint or withdrawal may leave."
+              },
+              "rate": {
+                "type": "string",
+                "description": "Units of the currency per dollar."
+              },
+              "rateAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "canMint": {
+                "$ref": "#/components/schemas/Decimal",
+                "description": "Coin that could still be minted before the floor or a trading limit stops it."
+              }
+            }
+          },
+          "issuer": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "account": {
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean",
+                "description": "True when the issuing account's master key weight is 0 and it has no other signer: no key can mint the coin, only the reserve."
+              },
+              "masterWeight": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "otherSigners": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          },
+          "exposure": {
+            "type": "object",
+            "description": "Dollars of exposure to the currency strengthening. The reserve owes the currency, and sell_usd rate locks pay out in that move: both short. buy_usd rate locks gain in it: long.",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "reserveOwes": {
+                "$ref": "#/components/schemas/Decimal"
+              },
+              "locks": {
+                "type": "object",
+                "properties": {
+                  "buyUsd": {
+                    "$ref": "#/components/schemas/Decimal"
+                  },
+                  "sellUsd": {
+                    "$ref": "#/components/schemas/Decimal"
+                  }
+                }
+              },
+              "short": {
+                "$ref": "#/components/schemas/Decimal"
+              },
+              "long": {
+                "$ref": "#/components/schemas/Decimal"
+              },
+              "net": {
+                "$ref": "#/components/schemas/Decimal",
+                "description": "short less long: positive while the books are still short the currency."
+              },
+              "offsetPercent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "How much of the short the long covers, up to 100."
+              }
+            }
+          },
+          "explorer": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "ReserveList": {
+        "type": "object",
+        "required": [
+          "network",
+          "reserves"
+        ],
+        "properties": {
+          "network": {
+            "$ref": "#/components/schemas/Network"
+          },
+          "reserves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reserve"
+            }
           }
         }
       }

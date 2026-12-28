@@ -17,6 +17,8 @@ export interface Stablecoin {
   simulated?: boolean;
   /** Read the fiat rate from this network's FX oracle (simulated coins use real mainnet rates). */
   fxNetwork?: NetworkName;
+  /** The FX Reserve that issues it against dollars, for a reserve-backed coin. */
+  reserve?: string;
   /** Its Stellar asset contract, if Reflector's Stellar DEX oracle prices it (in the DEX oracle's base, USDC). */
   dex?: string;
   /** Guard limits for pairs with this coin; defaults come from the policy. */
@@ -84,6 +86,8 @@ export interface NetworkConfig {
   swapPools: Record<string, string>;
   /** Deployed FX Router (swaps between two local currencies through their pools), if any. */
   swapRouter: string | null;
+  /** Deployed FX Reserves (coins minted against dollars), by the coin's code. They trade like pools. */
+  reserves: Record<string, string>;
   stablecoins: Record<string, Stablecoin>;
   /** Coins the FX pools trade that aren't in `stablecoins`: no quotes, links or relayed transfers. */
   swapCoins: Record<string, Stablecoin>;
@@ -119,6 +123,7 @@ interface Deployment {
   simulation?: { issuer?: string };
   hedge?: { contract?: string };
   pools?: Record<string, { contract?: string }>;
+  reserves?: Record<string, { contract?: string; symbol?: string; coin?: { code?: string; issuer?: string } }>;
   router?: { contract?: string };
 }
 
@@ -126,7 +131,23 @@ interface Deployment {
 function swapPools(name: NetworkName): Record<string, string> {
   const listed = env(`PAPPUS_${name.toUpperCase()}_SWAP_POOLS`);
   if (listed) return Object.fromEntries(listed.split(',').map((pair) => pair.trim().split('=') as [string, string]).filter(([code, id]) => code && id));
-  return Object.fromEntries(Object.entries(deployment(name).pools ?? {}).flatMap(([code, p]) => (p.contract ? [[code, p.contract]] : [])));
+  const pools = Object.entries(deployment(name).pools ?? {}).flatMap(([code, p]) => (p.contract ? [[code, p.contract]] : []));
+  // A reserve has the pool's interface, so it trades, quotes and routes as one.
+  return Object.fromEntries([...pools, ...Object.entries(reserves(name))]);
+}
+
+/** FX Reserve contracts by the code of the coin each issues, as scripts/deploy-reserve.ts recorded them. */
+function reserves(name: NetworkName): Record<string, string> {
+  return Object.fromEntries(Object.entries(deployment(name).reserves ?? {}).flatMap(([code, r]) => (r.contract ? [[code, r.contract]] : [])));
+}
+
+/** The coins the reserves issue: test coins whose only minter is their reserve. */
+function reserveCoins(name: NetworkName): Record<string, Stablecoin> {
+  return Object.fromEntries(
+    Object.entries(deployment(name).reserves ?? {}).flatMap(([code, r]) =>
+      r.contract && r.coin?.issuer && r.symbol ? [[code, { code, issuer: r.coin.issuer, fiat: r.symbol, market: null, simulated: true, reserve: r.contract }]] : [],
+    ),
+  );
 }
 
 /** Test assets for the simulator, once scripts/sim-setup.ts has issued them. */
@@ -173,6 +194,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     previousAccountWasm: (deployment('testnet').pq_account_previous ?? []).flatMap((p) => (p.wasm ? [p.wasm] : [])),
     hedgeContract: env('PAPPUS_TESTNET_HEDGE') ?? deployment('testnet').hedge?.contract ?? null,
     swapPools: swapPools('testnet'),
+    reserves: reserves('testnet'),
     swapRouter: env('PAPPUS_TESTNET_SWAP_ROUTER') ?? deployment('testnet').router?.contract ?? null,
     stablecoins: {
       USDC: {
@@ -189,7 +211,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
       },
       ...simulatedCoins(),
     },
-    swapCoins: swapOnlyCoins(),
+    swapCoins: { ...swapOnlyCoins(), ...reserveCoins('testnet') },
     cctp: {
       domain: 27,
       forwarder: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -215,6 +237,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     hedgeContract: null,
     // Swaps against simulated coins are testnet-only; mainnet pools need real anchor inventory.
     swapPools: {},
+    reserves: {},
     swapRouter: null,
     swapCoins: {},
     stablecoins: {

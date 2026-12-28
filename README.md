@@ -6,7 +6,9 @@ One network, three ways in:
 
 - **The app** ([app.pappus.dev](https://app.pappus.dev)) for finance teams: Home (balances valued at the oracle's rate, live rates, recent activity), Convert, Pay, Rate locks and Activity. The user's wallet keeps the keys and signs every move.
 - **The API** ([pappus.dev/docs](https://pappus.dev/docs)) for platforms, wallets and AI agents: REST, JavaScript and Python SDKs, an MCP server, OpenAPI, a `<pappus-pay>` widget and a developer console.
-- **The protocol** (`contracts/`): FX Pools, the FX Router, the FX Guard, FX Hedge and the Pappus Account, Soroban contracts anyone can call.
+- **The protocol** (`contracts/`): FX Pools, the FX Reserve, the FX Router, the FX Guard, FX Hedge and the Pappus Account, Soroban contracts anyone can call.
+
+**Try it:** [app.pappus.dev](https://app.pappus.dev) on Stellar testnet (connect a testnet wallet, tap **Get test money**), or run it yourself with `npm install && npm start` ([How to run](#how-to-run)). [What's real and what's simulated](#whats-real-and-whats-simulated) is spelled out below.
 
 The site is designed for **pappus.dev**, and the Node server serves it with the API: a landing page, the app, a developer console, docs, and status, security and privacy pages.
 
@@ -19,7 +21,8 @@ Oracle-priced FX pools are where Mento started, and Pappus has them too. What Pa
 - **Pay in their currency.** The FX Router delivers to any account: one signature turns a payer's reais or dollars into a supplier's pesos. Neither side holds the dollars in between.
 - **Rate locks.** Cash-settled FX forwards (`contracts/fx-hedge`) fix today's rate for a payment up to 90 days out, settled at the oracle's fixing, with the margin as the most either side can lose. As far as Mento's own pages describe it, it offers spot swaps, not hedging.
 - **Accounts for AI agents.** Post-quantum (ML-DSA-44) smart accounts whose agent keys spend within on-chain limits, and an MCP server whose tools quote and build all of the above.
-- **Issuer-neutral, no token.** Mento issues its own stablecoins: USDm and EURm against a reserve, and most other currencies as CDP-backed synthetics, all governed by the MENTO token. Pappus issues no currency and has no token. A mainnet pool holds the coins licensed anchors already issue and redeem (Anclap's ARS, Link's NGNC), and cash-out reaches a bank through the same anchor.
+- **Coins a contract issues, netted against the rate locks.** Mento issues its own stablecoins: USDm and EURm against a reserve, most other currencies as CDP-backed synthetics. Pappus's FX Reserve issues pMXN against USDC on testnet. The coin's issuer key is locked, so the contract is the only minter, and it never mints below a 120% backing floor. Redemptions pay pro rata below full backing, so no holder gains by leaving first. The reserve owes pesos, while a business's rate lock to pay dollars leaves the lock pool long pesos; `GET /v1/reserves` shows how far the two books offset. The plan for coins, the reserve and other chains is in [docs/coins-and-reserve.md](docs/coins-and-reserve.md).
+- **No token.** Mento is governed by the MENTO token. Pappus has none, and none is planned for now: parameters are bounded in code. On mainnet, pools hold the coins licensed anchors already issue and redeem (Anclap's ARS, Link's NGNC), and cash-out reaches a bank through the same anchor.
 
 ## The market
 
@@ -43,6 +46,12 @@ Figures as of December 2026, with sources:
 - **Agents that convert (v4):** once the owner names the FX Router and its pools (`set_swaps`), an agent can also swap the account's coins through them. What it sells counts against its limit for that coin, once (the router's pull of the coin is matched to the swap, not counted again), and what it buys goes to the account or to one of its payees. So an agent can pay a supplier exactly 10 BRL out of a USDC balance, and nothing more than its owner allowed. It can't name a pool the owner didn't, so it can't route funds through a contract of its own.
 - **Approval links:** an agent asks for its own key with `POST /v1/grants` and sends the owner the link. The owner reviews it at `/approve`, can tighten the limits, and signs in the browser; the agent polls `GET /v1/grants/:id`.
 - **Fees:** the relayer pays network fees but has no authority over funds.
+
+**An FX Reserve and its coin (testnet).** `contracts/fx-reserve` issues pMXN, a Mexican peso redeemable for its value in USDC at Reflector's rate.
+- **Mint and redeem.** Sell it USDC and it mints pMXN at the oracle's rate less the spread; sell pMXN back and it burns it and pays USDC.
+- **Floor.** A mint must leave the reserve holding at least 120% of what the coin outstanding is worth. The operator can withdraw only the excess.
+- **Safety.** It has the FX Pool's breakers, limits and interface, so the FX Router routes through it like any pool: reais to a supplier who receives newly minted pesos is one transaction.
+- **Proof.** `GET /v1/reserves` reads the backing, whether the issuer is locked and the currency exposure from the chain.
 
 **CCTP V2 deposits.** Pappus builds the approve and `depositForBurnWithHook` calls on Ethereum, Base or Arc. It then completes the mint on Stellar, including straight into a Pappus Account.
 
@@ -104,24 +113,40 @@ Figures as of December 2026, with sources:
 | Rate locks (FX Hedge contract, `/app#lock`) | Testnet |
 | JavaScript SDK, web component, MCP server, OpenAPI spec, receipts | Live |
 
-## Run it
+## How to run
 
-Requires Node 22.18 or newer (TypeScript runs directly, with no build step).
+The live demo is [app.pappus.dev](https://app.pappus.dev) (testnet) and [pappus.dev](https://pappus.dev). To run it yourself, you need Node 22.18 or newer; TypeScript runs directly, with no build step.
 
 ```sh
 npm install
-npm test          # guard maths, CCTP encoding, quotes, simulator maths, rate limits, HTTP, static serving
+npm start         # the one command: http://localhost:8787 (site), /app (the app), /docs, /v1 (API)
+npm test          # 249 tests, no network: guard maths, pool and reserve maths, quotes, the relayer's allowlist, HTTP
 npm run typecheck
-npm start         # http://localhost:8787: landing, /dashboard, /docs, /v1
 ```
 
-The landing page, quotes, corridors and payment building work right away against mainnet and testnet. Accounts, the faucet and CCTP relaying also need a testnet relayer key, as described in the next section.
+With no `.env`, the site, the app's rates, quotes, swap quotes, corridors and payment building all work against the contracts already deployed on testnet and against mainnet. Anything the relayer pays for also needs a testnet relayer key: test money, Pappus Accounts, CCTP relaying and the simulator. `npm run deploy` creates one in `.env` (next section).
+
+Environment variables. All are optional for local use, and none are secrets in the repo:
+
+| Variable | What it does |
+| --- | --- |
+| `PORT` | Port to listen on. Default 8787. |
+| `PAPPUS_RELAYER_SECRET` | Testnet account that pays fees for accounts, the faucet and the simulator, and operates the testnet pools, reserve and rate-lock pool. Also the default root for derived secrets. Kept in `.env`, which git ignores. |
+| `PAPPUS_DATA_DIR`, `PAPPUS_DB_PATH` | Where the SQLite database lives. Default `data/pappus.db`; on Railway, a volume at `/data`. |
+| `PAPPUS_DATA_KEY` | Key that seals webhook secrets at rest. Defaults to one derived from the relayer secret. |
+| `PAPPUS_PUBLIC_URL` | Origin used in receipt and approval links. Default `https://pappus.dev`. |
+| `PAPPUS_ORIGINS` | Comma-separated origins allowed to sign in to the console. Localhost is always allowed. |
+| `PAPPUS_CANONICAL_HOST` | Redirects page requests on other hosts here, so passkeys stay on one domain. |
+| `PAPPUS_APP_HOST` | Host that serves the app at `/`, for example `app.pappus.dev`. Unset, the app is at `/app`. |
+| `PAPPUS_TESTNET_HEDGE` | FX Hedge contract id, if not the one in `deployments/testnet.json`. |
+| `PAPPUS_TRUST_PROXY=1` | Trusts `X-Forwarded-For` for rate limits behind a proxy. |
+| `PAPPUS_ACCESS_LOG=0` | Turns off the JSON access log. |
 
 ### Contracts and your own testnet deployment
 
 ```sh
 cd contracts
-cargo test                    # 22 fx-guard, 22 fx-hedge, 14 fx-pool and 33 pq-account tests
+cargo test                    # 122 tests: 22 fx-guard, 22 fx-hedge, 14 fx-pool, 13 fx-reserve, 10 fx-router, 41 pq-account
 stellar contract build        # needs stellar-cli 30 or newer (Protocol 30)
 cd ..
 npm run deploy                # creates and funds a testnet relayer in .env, uploads both contracts,
@@ -145,6 +170,8 @@ npm run deploy:pool           # deploys an FX Pool for a simulated currency (--c
                               # it with 60 test USDC and 100,000 of the test coin
 npm run deploy:router         # deploys the FX Router (no owner or settings) and quotes every route
                               # between the recorded pools
+npm run deploy:reserve        # creates a coin issuer, deploys the FX Reserve as the coin's only minter,
+                              # locks the issuer, adds a 100 USDC buffer, then mints and redeems once
 npm run ttl                   # how long each contract, wasm and pair has before Soroban archives it;
                               # --extend renews whatever has under 60 days (run it every month or two)
 ```
@@ -153,7 +180,7 @@ The simulator's keys (issuer, market maker, sender, test anchor) are derived fro
 
 ### Deploy
 
-The server is one Node process with no build step and no database. On [Railway](https://railway.com):
+The server is one Node process with no build step; its database is one SQLite file. On [Railway](https://railway.com):
 
 - Start command `node src/server.ts`, healthcheck `/health`. `.node-version` pins Node 22.
 - Variables: `PAPPUS_RELAYER_SECRET` and `PAPPUS_TRUST_PROXY=1`. Set the secret from `.env` without printing it: `node -e "…" | railway variable set PAPPUS_RELAYER_SECRET --stdin`.
@@ -169,6 +196,10 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 | FX Hedge contract (rate locks) | [`CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K`](https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K) |
 | FX Pool contracts (swaps) | USDC/ARS [`CBRD7235…RAXQ`](https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ), USDC/BRL [`CCY2ENIV…5CLP`](https://stellar.expert/explorer/testnet/contract/CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP), USDC/MXN [`CATSFEWM…RFWI`](https://stellar.expert/explorer/testnet/contract/CATSFEWMSTFLMTJ636F7U5HC5DDMRNE77NPUQ57E5DMXXZ5T4TBTRFWI) |
 | FX Router contract v2 (routes of one or two pools, paid to any account) | [`CBLFWJCSQT3EI7PGNKEMP7F4ISOSA6WJAO3EUEHMSCN3SPHSI5XNQ35N`](https://stellar.expert/explorer/testnet/contract/CBLFWJCSQT3EI7PGNKEMP7F4ISOSA6WJAO3EUEHMSCN3SPHSI5XNQ35N); v1 (two pools, to the trader) [`CB4OSEFT…UEJ`](https://stellar.expert/explorer/testnet/contract/CB4OSEFTMQA2BWH5SV5APBBJWS6MRAJHTHRHYKBJ5EG5BFRHMJZYCUEJ) still runs |
+| FX Reserve contract (issues pMXN) | [`CARQ7UCNIDVVAV74RIL47W5PX6KSC2WXYQNLNTQ7YPXRKENNFCST67AY`](https://stellar.expert/explorer/testnet/contract/CARQ7UCNIDVVAV74RIL47W5PX6KSC2WXYQNLNTQ7YPXRKENNFCST67AY) |
+| pMXN issuer, locked: master key weight 0, no other signer | [`GBRA6RCZ…JEUL`](https://stellar.expert/explorer/testnet/account/GBRA6RCZJ5ULZOEFCHNJATV2RBURENOLEGLXLLPFCMRHXLETNR6KJEUL); coin contract [`CD7EUQ6O…3NCA`](https://stellar.expert/explorer/testnet/contract/CD7EUQ6ONIKWRLAENTJAUOXTNZLSPWERJEBTHESYKXEDH4MSHMSF3NCA) |
+| The issuer makes the reserve the coin's admin, then locks itself | [`set_admin` `419f2f59…3048`](https://stellar.expert/explorer/testnet/tx/419f2f59e136da5bb44d6b6949fe8a77a22f658d15da37930f3bb13fa09b3048), [lock `10bb49a4…6ccd`](https://stellar.expert/explorer/testnet/tx/10bb49a4a436f988f6f85e3c6b15131cf3153d055a42e7da1e8cd5a6978d6ccd) |
+| The reserve's 100 USDC buffer; 10 USDC minted into 198.50 pMXN; 50 pMXN redeemed and burned | [buffer `d97a7a51…fa22`](https://stellar.expert/explorer/testnet/tx/d97a7a515cc95fab930db8381b77c2e488946b497175d74c54fe6ba7a9fbfa22), [mint `b4d8dfc8…3109`](https://stellar.expert/explorer/testnet/tx/b4d8dfc8905b02dcfce5fc6b9b501ae5e0b2d5f9e5b82d1c802dc3b6748b3109), [redeem `37e99341…9c34`](https://stellar.expert/explorer/testnet/tx/37e993415df8ea3032f060ff8b04dc1ffd03941b7455a48e803505d7cc2f9c34) |
 | A swap: 10 USDC for 16,251.37 test ARS | [`8bc44a97…fbca1`](https://stellar.expert/explorer/testnet/tx/8bc44a973438bb39b660972b8f07109adfb4aceb48ff96d0a032ec7d8e8fbca1) |
 | A BRL round trip: 2 USDC for 11.26 test BRL, then back for 1.99 USDC | [buy `bcac803b…4a52`](https://stellar.expert/explorer/testnet/tx/bcac803b99d1afa5d5242645b13b265f0a2b24403e83adb520e474413f974a52), [sell `a47f62c3…1739`](https://stellar.expert/explorer/testnet/tx/a47f62c32452aca166e6852b84650481dd8ac9eb411eaff6ba243bcd37f61739) |
 | Reais to pesos through the router (v1): 20 test BRL for 5,735.92 test ARS (via 3.53 USDC), then back for 19.76 BRL, from an account with no USDC trustline | [there `81a4edcc…8869`](https://stellar.expert/explorer/testnet/tx/81a4edccbdd80ae5c2c539c7ac43451497543e85bf62572176dfcf8da8d08869), [back `3fa31f23…b7b4`](https://stellar.expert/explorer/testnet/tx/3fa31f2333a2b7fb925c2060533467259e6685f62946ec4faa85d4088cf9b7b4) |
@@ -211,6 +242,7 @@ src/faucet.ts        test money: Circle test USDC from the relayer, Pappus's own
 src/cctp.ts          CCTP V2 calls and mint completion
 src/simulation.ts    testnet simulator: test assets, scripted order books, guarded remittances
 src/hedge.ts         rate locks: the contract's maths mirrored, quotes, open/settle/claim calls, the settlement keeper
+src/reserve.ts       proof of reserve: backing, the issuer's lock read from the ledger, exposure netted against rate locks
 src/swap.ts          swaps: the pool's fill mirrored, breaker and limit state, best execution against the order book, routes paid to any account
 web/app.html         /app (or PAPPUS_APP_HOST): the FX desk, swaps and rate locks, signed with the business's wallet
 src/limits.ts        per-client rate limits and the relayer's one-at-a-time lock
@@ -226,12 +258,23 @@ sdk-python/          Python SDK, standard library only
 contracts/fx-guard   Soroban: market reference bounded by the official rate, hourly medians, jump/spread/age limits, min-out
 contracts/fx-hedge   Soroban: cash-settled FX forwards against Reflector, margins capped both ways, a reserved pool
 contracts/fx-pool    Soroban: swaps at Reflector's rate plus a spread, circuit breakers, 5-minute and daily net-flow limits
+contracts/fx-reserve Soroban: issues a coin against USDC at Reflector's rate, a backing floor, pro-rata redemption, the pool's breakers and interface
 contracts/fx-router  Soroban: a route of one or two pools in one call, paid to any account, a floor on the whole route, no owner or storage
 contracts/pq-account Soroban custom account: ML-DSA-44 owner, Ed25519 agents with period and per-payment limits, payee lists, revoke_all
 src/grants.ts        approval links: signed agent-key requests and their on-chain status
 ```
 
 **Security model for accounts.** The server never signs a transaction a client built. For each call it rebuilds the transaction from an allowlist: a token `transfer` from the account itself; the account's own `add_agent`, `remove_agent`, `revoke_all`, `rotate_owner` and `set_swaps`; or the FX Router's `swap` of the account's own funds through the FX Pools. It attaches exactly one authorization, the account's. The only nested call it accepts is the router taking exactly the amount the swap sells. Owner secret keys never reach the server. The dashboard can seal the key in the browser with a passphrase (PBKDF2, then AES-GCM).
+
+## What's real and what's simulated
+
+| | |
+|---|---|
+| **Live on mainnet** | Guarded quotes and payments (the floor written as `destMin`), corridor depth and anchor discovery, read-only wallets. No mainnet pools, reserve, rate locks or CCTP relaying; those run on testnet. |
+| **Real contracts on testnet** | FX Guard, FX Pools, FX Reserve, FX Router, FX Hedge and Pappus Accounts, called by the app, the API and the scripts; every transaction above can be opened on stellar.expert. |
+| **Test assets** | USDC is Circle's testnet USDC. ARS, BRL and MXN in the pools are test coins issued by Pappus's simulator issuer (`GB3YACMM…UV72`), and pMXN is minted by the FX Reserve, so none of them is redeemable at a bank. The oracle rates are Reflector's real testnet FX feed. |
+| **Simulated** | The simulator's markets, market maker and bank payouts; the test anchor behind testnet cash-outs (Stellar's own). The rate-lock pool's carry and spread are illustrative. |
+| **Not built yet** | Account recovery, team workspaces, mainnet cash-outs through Anclap and Link, a second oracle, using the reserve's netting in rate-lock prices. See the roadmap. |
 
 ## Limits of this release
 
@@ -248,6 +291,7 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 - Swaps run on testnet only, against test coins (ARS, BRL, MXN); the pools are small (tens of USDC each) and their limits are set to match. The testnet order book that competes with the ARS pool is the simulator's market maker.
 - A guarded payment the order book can't make at the floor goes through the FX Pools on testnet, at the floor or better. On mainnet it is still refused, since there are no pools there yet; payments with a memo or an integrator fee also stay on the order book, because a contract call can't carry them.
 - A swap is one venue or the other. Splitting one order between the order book and the pools needs a Soroban venue, because a transaction makes one contract call and no classic operations beside it (see the roadmap).
+- The FX Reserve runs on testnet only, with one coin (pMXN) and the relayer as its operator. It reports its exposure netted against rate locks but doesn't yet price locks by it. Its issuer key is derived from the relayer secret, but that key's weight is zero, so it can't sign.
 - Rate locks run on testnet only. The pool's carry and spread are illustrative, and Reflector's testnet FX feed has four currencies; mainnet adds PEN, COP, NGN, KES and more.
 
 ## Roadmap, and how each part gets built
@@ -255,12 +299,15 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 The short version is on the landing page (`/#next-title`).
 
 **Before mainnet (Q1 2027)**
-- **External audit** of the guard, pool, router, hedge and account contracts. Each contract's maths is mirrored in TypeScript and tested against the contract's own vectors (`test/guard.test.ts`, `test/swap.test.ts`, `test/hedge.test.ts`), so the audit can check one spec against two implementations.
-- **Pools stocked by licensed anchors, not by a Pappus coin.** The anchor that issues a currency (Anclap for ARS and PEN, Link for NGNC) is its pool's operator: it deposits both sides and keeps the spread. When a side runs low it mints or redeems through its own SEP-24 rails, which Pappus already drives for cash-outs. The pool contract already separates the operator's inventory moves from swaps, and its oracle and coins are fixed at deployment.
+- **External audit** of the guard, pool, reserve, router, hedge and account contracts. Each contract's maths is mirrored in TypeScript and tested against the contract's own vectors (`test/guard.test.ts`, `test/swap.test.ts`, `test/hedge.test.ts`), so the audit can check one spec against two implementations.
+- **Pools stocked by licensed anchors.** The anchor that issues a currency (Anclap for ARS and PEN, Link for NGNC) is its pool's operator: it deposits both sides and keeps the spread. When a side runs low it mints or redeems through its own SEP-24 rails, which Pappus already drives for cash-outs. The pool contract already separates the operator's inventory moves from swaps, and its oracle and coins are fixed at deployment.
 - **Mainnet cash-outs** with Anclap and Link: the SEP-10 and SEP-24 flow runs end to end against Stellar's test anchor today. SEP-6 follows for anchors without an interactive page.
 - **Rate locks with real money**, through a licensed partner that holds the pool: a forward is a regulated derivative.
 
+- **One FX book.** A second oracle for the reserve with a breaker when the two disagree, and rate locks priced by what they do to the reserve's net exposure: a lock that offsets it costs less. Then pBRL. Plan: [docs/coins-and-reserve.md](docs/coins-and-reserve.md).
+
 **Next (Q2 2027)**
+- **Pappus coins on mainnet** with a licensed issuing partner per country as issuer of record, small caps, and part of the reserve in tokenized Treasury funds.
 - **Deliverable rate locks.** Today a lock pays the difference from the oracle's rate in USDC. A deliverable lock would, at maturity, swap the business's dollars through the router with `min_out` set at the locked rate, covering any gap from the margin. The hedge contract would authorize the router's pull of its funds with `authorize_as_current_contract`, as the router already does with the pools.
 - **Agent limits in any coin.** Agents can sell only the coins the API names for limits today (USDC, EURC, XLM and the corridor coins). Limits in the pool-only test coins (BRL, MXN) need the API to map them to their contracts; the account contract already takes any token.
 - **A rebalancing keeper.** It watches each pool's `reserves()`. Past a band, it sells the heavy side through a guarded path payment (never below the oracle's floor) or redeems it through the anchor. That is a second unattended contract call for the relayer, next to `settle`, so it lands with its own allowlist entry and tests.
@@ -268,33 +315,12 @@ The short version is on the landing page (`/#next-title`).
 - **More corridors** (Peru, Colombia, Nigeria, Kenya): one pool per currency, deployed with `npm run deploy:pool`, once Reflector publishes the rate on the network. The router takes its pools as arguments, so it joins any two pools without a change.
 
 **Later**
+- **Pappus coins on other chains.** Burn on Stellar, mint on Base and then Solana over a messaging rail live on Stellar, with a cap per chain and one supply ledger kept by the reserve. Then the guard and pools on Base with Chainlink, Pyth and RedStone FX feeds.
 - **Open liquidity.** Anyone deposits both sides in the pool's current ratio for shares valued at the reserves at the oracle's rate, with the spread accruing to the shares. It waits until the anchor-operated pools have priced the inventory risk.
 - **Account recovery** with a guardian key that can rotate a lost owner key after a delay, passkey-protected owner keys, and team workspaces with roles.
 - **Post-quantum signers for regular Stellar accounts**, once the network accepts ML-DSA signatures outside contracts.
 
-**Not planned:** a governance token, or a stablecoin of Pappus's own. Contract parameters are bounded in code (spread, limits, breakers), and operators are licensed partners.
-
-## Running it
-
-```
-npm install
-npm test              # node:test, no network
-npm start             # API, console and site on PORT (default 8787)
-```
-
-Environment, all optional for local use:
-
-| Variable | What it does |
-| --- | --- |
-| `PAPPUS_RELAYER_SECRET` | Testnet account that pays fees for accounts, the faucet and the simulator. Also the default root for derived secrets. |
-| `PAPPUS_DATA_DIR`, `PAPPUS_DB_PATH` | Where the SQLite database lives. Default `data/pappus.db`; on Railway, a volume at `/data`. |
-| `PAPPUS_DATA_KEY` | Key that seals webhook secrets at rest. Defaults to one derived from the relayer secret. |
-| `PAPPUS_PUBLIC_URL` | Origin used in receipt and approval links. Default `https://pappus.dev`. |
-| `PAPPUS_ORIGINS` | Comma-separated origins allowed to sign in to the console. Localhost is always allowed. |
-| `PAPPUS_CANONICAL_HOST` | Redirects page requests on other hosts here, so passkeys stay on one domain. |
-| `PAPPUS_APP_HOST` | Host that serves the rate-lock app at `/`, for example `app.pappus.dev`. Unset, the app is at `/app`. |
-| `PAPPUS_TESTNET_HEDGE` | FX Hedge contract id, if not the one in `deployments/testnet.json`. |
-| `PAPPUS_ACCESS_LOG=0` | Turns off the JSON access log. |
+**Not planned for now:** a governance token. Contract parameters are bounded in code (spread, floor, limits, breakers), the admin moves by propose-and-accept and becomes a multisig with a timelock before mainnet, and operators and issuers are licensed partners.
 
 ## Licences
 

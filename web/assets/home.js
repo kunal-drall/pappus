@@ -123,6 +123,7 @@ async function renderMini(payer) {
 function linkContracts(d, account) {
   const ids = {
     'FX Pools': d.pools?.ARS?.contract ?? Object.values(d.pools ?? {})[0]?.contract,
+    'FX Reserve': d.reserves?.pMXN?.contract,
     'FX Router': d.router?.contract,
     'FX Guard': d.guard?.contract,
     'FX Hedge': d.hedge?.contract,
@@ -137,9 +138,29 @@ function linkContracts(d, account) {
 async function renderProof() {
   const list = $('proof-list');
   try {
-    const p = await getJson('/v1/proof');
+    const [p, live] = await Promise.all([getJson('/v1/proof'), getJson('/v1/reserves?network=testnet').catch(() => null)]);
     linkContracts(p.deployment ?? {}, p.demo?.account?.address);
     const rows = [];
+    const reserveRows = [];
+    const reserve = p.deployment?.reserves?.pMXN;
+    const backing = live?.reserves?.find((r) => r.code === 'pMXN');
+    if (reserve?.lock_tx) {
+      reserveRows.push([
+        'Locked the pMXN issuer, so only the FX Reserve can mint it',
+        backing?.issuer?.locked ? 'Read from the ledger just now: the issuing key has weight zero and no other signer.' : 'The issuer handed the coin to the reserve, then set its own key’s weight to zero.',
+        reserve.lock_tx,
+      ]);
+    }
+    if (reserve?.mint_tx && reserve.minted) {
+      const b = backing?.backing;
+      reserveRows.push([
+        `Minted ${money(reserve.minted)} pMXN for 10 USDC`,
+        b?.ratioPercent
+          ? `The reserve holds ${'$'}${money(b.usd)} against ${'$'}${money(b.liabilities)} of pMXN outstanding: ${money(b.ratioPercent)}%, over its ${money(b.floorPercent)}% floor.`
+          : 'Paid in dollars, minted at the oracle’s rate less the spread, and redeemable the same way.',
+        reserve.mint_tx,
+      ]);
+    }
     const best = p.swaps?.bestExecution;
     if (best) {
       rows.push([
@@ -163,6 +184,7 @@ async function renderProof() {
         agent.tx,
       ]);
     }
+    rows.push(...reserveRows);
     const refused = p.demo?.guardRefusal;
     if (refused) rows.push([`Refused a payment under its floor`, `The exchange offered less than ${money(refused.floor)} EURC, so Stellar failed it and nothing moved.`, refused.tx]);
     if (p.deployment?.hedge?.create_tx) rows.push(['Deployed rate locks for ARS, BRL, MXN and EUR', 'The FX Hedge contract, settled by a keeper at the oracle’s fixing.', p.deployment.hedge.create_tx]);

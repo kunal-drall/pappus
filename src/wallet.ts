@@ -239,7 +239,15 @@ export async function walletOverview(accountValue: string, query: { network?: un
   };
 }
 
-const NAMES: Record<string, string> = { ARS: 'Argentine peso', BRL: 'Brazilian real', MXN: 'Mexican peso', PEN: 'Peruvian sol', NGNC: 'Nigerian naira', COP: 'Colombian peso' };
+const NAMES: Record<string, string> = {
+  ARS: 'Argentine peso',
+  BRL: 'Brazilian real',
+  MXN: 'Mexican peso',
+  pMXN: 'Mexican peso, reserve-issued',
+  PEN: 'Peruvian sol',
+  NGNC: 'Nigerian naira',
+  COP: 'Colombian peso',
+};
 const coinName = (code: string) => NAMES[code] ?? code;
 
 function formatRate(rate: bigint): string {

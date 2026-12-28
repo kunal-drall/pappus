@@ -456,7 +456,7 @@ export async function buildHedge(input: Record<string, unknown>) {
   if (balance < raw.margin) {
     throw new PappusError(
       'INSUFFICIENT_BALANCE',
-      `the margin is ${fromStroops(raw.margin)} USDC and ${account.slice(0, 6)}… holds ${fromStroops(balance)} test USDC; get test USDC from faucet.circle.com`,
+      `the margin is ${fromStroops(raw.margin)} USDC and ${account.slice(0, 6)}… holds ${fromStroops(balance)} test USDC; get test USDC from POST /v1/faucet (Get test money in the app) or faucet.circle.com`,
       422,
     );
   }

@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Address, Keypair, StrKey, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { Address, Asset, Keypair, StrKey, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { network } from '../src/config.ts';
 import { PappusError } from '../src/errors.ts';
@@ -168,6 +168,21 @@ test('checkAllowed passes a swap through the FX Router with only the router taki
   assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, swapEntry()));
   assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, swapEntry({ to: G })), 'paying someone else in their currency');
   assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, swapEntry({ pools: Object.values(net.swapPools) })), 'two pools');
+});
+
+test('checkAllowed carries a route through the FX Reserve, which trades like a pool, and no other reserve', () => {
+  const reserve = net.reserves.pMXN;
+  assert.ok(reserve, 'the testnet reserve is recorded in deployments/testnet.json');
+  assert.ok(Object.values(net.swapPools).includes(reserve), 'the reserve is listed with the pools');
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, swapEntry({ pools: [reserve] })), 'dollars for reserve-issued pesos');
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, swapEntry({ pools: [reserve], to: G })), 'reserve-issued pesos paid to a supplier');
+  const coin = new Asset('pMXN', net.swapCoins.pMXN.issuer).contractId(net.passphrase);
+  const pull = [invocation(coin, 'transfer', [addr(ACCOUNT), addr(ROUTER), i128(5_0000000n)])];
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, swapEntry({ sell: coin, pools: [reserve, POOL], pulls: pull })), 'selling the coin back');
+  // A reserve that isn't the configured one is an unknown pool.
+  const elsewhere = Keypair.random().publicKey();
+  assert.throws(() => checkAllowed(net, ACCOUNT, swapEntry({ pools: [reserve, OTHER_ACCOUNT] })), code('NOT_ALLOWED'));
+  assert.throws(() => checkAllowed(net, ACCOUNT, swapEntry({ pools: [reserve], to: elsewhere, router: OTHER_ACCOUNT })), code('NOT_ALLOWED'));
 });
 
 test('checkAllowed refuses a swap the relayer should not carry', () => {
