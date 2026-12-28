@@ -432,7 +432,8 @@ curl -X POST https://pappus.dev/v1/simulations/remittance \
             <tr><th scope="row">Side</th><td><code>buy_usd</code> for a business that will pay in dollars: a weaker currency pays it. <code>sell_usd</code> for one that will be paid in dollars: a stronger currency pays it.</td></tr>
             <tr><th scope="row">Margin</th><td><code>capPercent</code> of the amount, 5 to 50, paid into the contract when the lock opens. The pool reserves the same amount. The payout is capped at the margin both ways, so the margin is the most either side can lose.</td></tr>
             <tr><th scope="row">Settlement</th><td>For <code>buy_usd</code>, <code>amount × (fixing − rate) / fixing</code> USDC; for <code>sell_usd</code>, the reverse. Rounded toward the pool, never toward the business. Anyone can settle once the date has passed.</td></tr>
-            <tr><th scope="row">Fixing</th><td>The oracle's price for the exact five-minute mark of the maturity date. Reflector keeps about 20 hours of history, so settle within 20 hours. After that the contract returns both margins and the lock is <code>voided</code>.</td></tr>
+            <tr><th scope="row">Fixing</th><td>The oracle's price for the exact five-minute mark of the maturity date; if the oracle skipped that mark, its first price in the hour after. Pappus settles every lock as soon as its fixing is out, so nobody has to remember to. Only if the oracle has no price in that hour, or a lock is left past the roughly 20 hours of history Reflector keeps, does the contract return both margins and mark it <code>voided</code>.</td></tr>
+            <tr><th scope="row">Delivery</th><td>The settlement sends the business its money in the same transaction. If it can't receive (say, it removed its USDC trustline), the result still stands and the amount is held for it: <code>claimable</code> in the list, sent by <code>POST /v1/hedges/claim</code>.</td></tr>
           </tbody>
         </table>
 <pre class="code"><span class="c"># what an ARS lock for 1,000 dollars in 30 days costs, and what it pays if the peso moves</span>
@@ -649,11 +650,13 @@ curl -X POST https://pappus.dev/v1/hedges/hg_12/settle -H 'content-type: applica
         <h3 class="endpoint"><span class="method">POST</span> /v1/hedges</h3>
         <p>The quote's fields plus <code>account</code> (a G address holding the margin in USDC) and optional <code>maxSlippagePercent</code> (0 to 3). Returns the quote, the <code>limit</code> written into the call, and an unsigned <code>xdr</code> for the account to sign. 300 per client per hour.</p>
         <h3 class="endpoint"><span class="method">GET</span> /v1/hedges?account=</h3>
-        <p>The account's rate locks, newest first, up to 50. Each has <code>id</code>, the terms, <code>status</code> (<code>open</code>, <code>matured</code>, <code>settled</code> or <code>voided</code>), and once closed <code>fixing</code>, <code>payout</code> and <code>received</code> (margin plus payout). An open lock has <code>mark</code>: what it would settle for at today's rate.</p>
+        <p>The account's rate locks, newest first, up to 50. Each has <code>id</code>, the terms, <code>status</code> (<code>open</code>, <code>matured</code>, <code>settled</code> or <code>voided</code>), and once closed <code>fixing</code>, <code>fixedAt</code>, <code>payout</code> and <code>received</code> (margin plus payout). An open lock has <code>mark</code>: what it would settle for at today's rate. <code>claimable</code> is what the contract holds for the account after a settlement couldn't deliver it.</p>
         <h3 class="endpoint"><span class="method">GET</span> /v1/hedges/:id</h3>
         <p>One rate lock, as in the list. The id is <code>hg_12</code> or <code>12</code>.</p>
         <h3 class="endpoint"><span class="method">POST</span> /v1/hedges/:id/settle</h3>
-        <p><code>{"account":"G…"}</code>, any funded account: it pays the fee, and the contract pays the owner either way. Returns an unsigned <code>xdr</code>. 300 per client per hour.</p>
+        <p><code>{"account":"G…"}</code>, any funded account: it pays the fee, and the contract pays the owner either way. Returns an unsigned <code>xdr</code>. 300 per client per hour. You rarely need it: Pappus settles matured locks itself within a few minutes.</p>
+        <h3 class="endpoint"><span class="method">POST</span> /v1/hedges/claim</h3>
+        <p><code>{"account":"G…"}</code>, the owner. Returns the <code>amount</code> held for it and an unsigned <code>xdr</code> that sends it. 409 <code>NOTHING_TO_CLAIM</code> if nothing is held. 300 per client per hour.</p>
       </section>
 
       <section id="ref-errors" class="ref">
@@ -715,6 +718,7 @@ curl -X POST https://pappus.dev/v1/hedges/hg_12/settle -H 'content-type: applica
             <tr><td><code>PRICE_STALE</code>, <code>RATE_MOVED</code></td><td>The oracle's latest rate is older than 15 minutes, so no lock opens (503); or the rate moved past your limit between the quote and the signature (409). Quote again.</td></tr>
             <tr><td><code>POOL_EXHAUSTED</code></td><td>The pool doesn't have enough free USDC to match the margin (409). Try a smaller amount or a lower <code>capPercent</code>.</td></tr>
             <tr><td><code>HEDGE_NOT_FOUND</code>, <code>HEDGE_CLOSED</code>, <code>HEDGE_NOT_MATURED</code>, <code>FIXING_PENDING</code></td><td>No such rate lock (404); it's already settled or voided (409); its date hasn't come (409); or the oracle hasn't published the price for that five-minute mark yet: try again in a few minutes (409).</td></tr>
+            <tr><td><code>RATE_OUT_OF_RANGE</code>, <code>NOTHING_TO_CLAIM</code></td><td>The rate for this tenor would not be positive: choose a shorter tenor (422); or nothing is held for the account to claim (409).</td></tr>
             <tr><td><code>UPSTREAM_UNAVAILABLE</code></td><td>A Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) didn’t answer in time (502, with <code>Retry-After</code>). Nothing on our side broke; send the same request again. Resending a signed transaction is safe, since Stellar applies it at most once.</td></tr>
             <tr><td><code>INTERNAL</code></td><td>A bug on our side (500). Quote the <code>requestId</code> when you report it.</td></tr>
           </tbody>

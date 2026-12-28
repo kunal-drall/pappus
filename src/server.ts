@@ -27,7 +27,7 @@ import { db, get as dbGet, run as dbRun, closeDatabase } from './db.ts';
 import { getEvent, listEvents, resealAll, seal, startWebhookWorker, stopWebhookWorker, unseal } from './webhooks.ts';
 import { cashoutChallenge, cashoutTransaction, createCashout, getCashout, listAnchors, listCashouts } from './cashout.ts';
 import { createLink, getLink, linkPayment, listLinks, updateLink } from './links.ts';
-import { buildHedge, buildSettle, getHedge, hedgeMarkets, listHedges, quoteHedge } from './hedge.ts';
+import { buildClaim, buildHedge, buildSettle, getHedge, hedgeMarkets, listHedges, quoteHedge } from './hedge.ts';
 import {
   getPayment,
   listPayments,
@@ -151,6 +151,7 @@ route('GET', '/v1', async () => ({
     'GET /v1/hedges?account=': 'an account\'s rate locks, newest first, marked at today\'s rate',
     'GET /v1/hedges/:id': 'one rate lock: open, matured, settled or voided, with its fixing and payout',
     'POST /v1/hedges/:id/settle': '{ account } -> unsigned XDR settling a matured rate lock at the oracle fixing (anyone may settle)',
+    'POST /v1/hedges/claim': '{ account } -> unsigned XDR sending what a settlement could not deliver (say, while the account had no USDC trustline)',
   },
 }));
 
@@ -320,6 +321,7 @@ route('GET', '/v1/hedges/markets', async (_body, _params, query) => hedgeMarkets
 });
 route('POST', '/v1/hedges/quote', async (body) => quoteHedge(body), { perHour: 1200, network: 'body', publishable: true, testnetOnly: true });
 route('POST', '/v1/hedges', async (body) => buildHedge(body), { perHour: 300, network: 'body', publishable: true, testnetOnly: true });
+route('POST', '/v1/hedges/claim', async (body) => buildClaim(body), { perHour: 300, network: 'body', publishable: true, testnetOnly: true });
 route('GET', '/v1/hedges', async (_body, _params, query) => listHedges({ network: query.get('network') ?? 'testnet', account: query.get('account') }), {
   network: 'query',
   publishable: true,

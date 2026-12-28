@@ -63,7 +63,7 @@ export const ACCOUNT_ERRORS: Record<number, [string, string]> = {
   11: ['NOT_OWN_FUNDS', "agent keys can only move this account's own funds"],
 };
 
-function relayer(net: NetworkConfig): Keypair {
+export function relayer(net: NetworkConfig): Keypair {
   const secret = process.env.PAPPUS_RELAYER_SECRET?.trim();
   if (!secret || net.name !== 'testnet') {
     throw new PappusError('RELAYER_UNAVAILABLE', 'accounts are available on testnet with a configured relayer (npm run deploy)', 503);

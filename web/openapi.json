@@ -2957,6 +2957,112 @@
         }
       }
     },
+    "/v1/hedges/claim": {
+      "post": {
+        "operationId": "claimHedgePayout",
+        "tags": [
+          "Rate locks"
+        ],
+        "summary": "Build a claim",
+        "description": "An unsigned transaction calling the contract's claim. When a settlement can't send the owner its money (say, the account had removed its USDC trustline), the contract records the result anyway and holds the amount; a claim sends it. GET /v1/hedges?account= shows what is held as claimable.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HedgeSettleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The transaction to sign.",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "network",
+                    "account",
+                    "amount",
+                    "xdr",
+                    "networkPassphrase"
+                  ],
+                  "properties": {
+                    "network": {
+                      "type": "string",
+                      "enum": [
+                        "testnet"
+                      ]
+                    },
+                    "account": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "string",
+                      "description": "USDC held for the account, 7 decimals."
+                    },
+                    "xdr": {
+                      "type": "string"
+                    },
+                    "networkPassphrase": {
+                      "type": "string"
+                    },
+                    "submit": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "INVALID_ACCOUNT or TESTNET_ONLY."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "SOURCE_NOT_FOUND."
+          },
+          "409": {
+            "description": "NOTHING_TO_CLAIM.",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": "HEDGE_UNAVAILABLE."
+          }
+        }
+      }
+    },
     "/v1/hedges/{id}/settle": {
       "post": {
         "operationId": "settleHedge",
@@ -8583,6 +8689,14 @@
               }
             ],
             "description": "While open: what would settle at today's oracle rate. An estimate; only the fixing at maturity counts."
+          },
+          "fixedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the oracle recorded the fixing: the maturity, or the first record after it if that one is missing."
           }
         }
       },
@@ -8606,6 +8720,10 @@
               "$ref": "#/components/schemas/Hedge"
             },
             "description": "Newest first; the contract lists an account's latest 50."
+          },
+          "claimable": {
+            "type": "string",
+            "description": "USDC held for the account after a settlement could not deliver it; send POST /v1/hedges/claim."
           }
         }
       },
@@ -8730,6 +8848,10 @@
               "collateral": {
                 "$ref": "#/components/schemas/Decimal",
                 "description": "Margin businesses have put up for open hedges."
+              },
+              "heldForOwners": {
+                "type": "string",
+                "description": "Settled amounts owners could not receive yet, held for claim."
               }
             }
           },
@@ -8838,6 +8960,10 @@
                       }
                     }
                   }
+                },
+                "active": {
+                  "type": "boolean",
+                  "description": "Whether the pool takes new rate locks in this currency."
                 }
               }
             }

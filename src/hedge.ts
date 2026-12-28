@@ -9,6 +9,10 @@
 //   GET  /v1/hedges?account=G…         the account's hedges, with a mark at today's rate
 //   GET  /v1/hedges/:id                one hedge
 //   POST /v1/hedges/:id/settle         build an unsigned `settle` call (anyone may settle)
+//   POST /v1/hedges/claim              build a `claim` for what a settlement couldn't deliver
+//
+// A keeper (settleMatured) settles every matured hedge with the operator's key, so
+// no hedge waits for its owner and no losing side can let one lapse into a void.
 //
 // Testnet only. A rate lock is a derivative; mainnet waits for a licensed offering.
 // Pricing and settlement mirror the contract; test/hedge.test.ts checks the mirror
@@ -18,22 +22,23 @@ import { Address, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { fromStroops, fromUnits, toStroops } from './amount.ts';
 import { isNetworkName, network, type NetworkConfig } from './config.ts';
 import { PappusError } from './errors.ts';
-import { tokenContract } from './account.ts';
-import { SimulationError, prepareContractCall, simulateRead } from './soroban.ts';
+import { relayer, tokenContract } from './account.ts';
+import { SimulationError, prepareContractCall, signAndSubmit, simulateRead } from './soroban.ts';
 
 /** Every rate the contract returns has 14 decimals: units of the currency per US dollar. */
 export const RATE_DECIMALS = 14;
 const RATE_SCALE = 10n ** BigInt(RATE_DECIMALS);
 const BPS = 10_000n;
 const YEAR = 31_536_000n;
-/** How long after maturity the oracle still has the fixing (it keeps about 21 hours). */
+/** How long after maturity the oracle still has the fixing (it keeps about 21 hours). The keeper settles well before. */
 export const SETTLE_WINDOW_SEC = 20 * 3600;
 
 /** The contract's limits on testnet. Mirrors its `Policy`. */
 export const HEDGE_POLICY = {
   minTenorSec: 600,
   maxTenorSec: 90 * 86_400,
-  maxAgeSec: 900,
+  // One oracle period plus a minute: a rate is never locked from a price the market has left behind.
+  maxAgeSec: 360,
   minCapBps: 500,
   maxCapBps: 5_000,
 };
@@ -59,6 +64,7 @@ const SIDE_OF: Record<string, Side> = { BuyUsd: 'buy_usd', SellUsd: 'sell_usd' }
 export const chain = {
   read: simulateRead,
   prepare: prepareContractCall,
+  submit: signAndSubmit,
   now: () => Math.floor(Date.now() / 1000),
 };
 
@@ -175,9 +181,14 @@ const CONTRACT_ERRORS: Record<number, [string, string, number]> = {
   8: ['RATE_MOVED', 'the rate moved past your limit since the quote; get a new quote', 409],
   9: ['POOL_EXHAUSTED', 'the pool has too little free liquidity for this hedge; try a smaller amount or cap', 409],
   10: ['HEDGE_NOT_FOUND', 'no such hedge', 404],
-  11: ['HEDGE_CLOSED', 'the hedge is already settled', 409],
+  11: ['HEDGE_CLOSED', 'the hedge is already settled or voided', 409],
   12: ['HEDGE_NOT_MATURED', 'the hedge has not matured yet', 409],
   13: ['FIXING_PENDING', 'the oracle publishes the fixing within five minutes of maturity; try again shortly', 409],
+  14: ['HEDGE_UNAVAILABLE', 'the pool is misconfigured; try again later', 503],
+  15: ['HEDGE_UNAVAILABLE', 'the pool is misconfigured; try again later', 503],
+  16: ['POOL_EXHAUSTED', 'the pool has too little free liquidity', 409],
+  17: ['RATE_OUT_OF_RANGE', 'the rate for this tenor would not be positive; choose a shorter tenor', 422],
+  18: ['NOTHING_TO_CLAIM', 'nothing is held for this account', 409],
 };
 
 /** A contract panic from a simulation, as the API error it means. */
@@ -229,6 +240,7 @@ interface RawHedge {
   maturity: bigint;
   status: unknown;
   fixing: bigint;
+  fixed_at?: bigint;
   payout: bigint;
 }
 
@@ -266,6 +278,7 @@ export function hedgeView(net: NetworkConfig, h: RawHedge, spot: bigint | null) 
     settleBy: iso(Number(h.maturity) + SETTLE_WINDOW_SEC),
     status: status === 'Open' ? (matured ? 'matured' : 'open') : status === 'Settled' ? 'settled' : 'voided',
     fixing: status === 'Settled' ? formatRate(h.fixing) : null,
+    fixedAt: status === 'Settled' && h.fixed_at ? iso(h.fixed_at) : null,
     payout: status === 'Open' ? null : fromStroops(h.payout),
     received: status === 'Open' ? null : fromStroops(h.margin + h.payout),
     mark: mark === null ? null : { rate: formatRate(spot!), payout: fromStroops(mark) },
@@ -297,15 +310,29 @@ const STANDARD_TENORS = [
   ['3 months', 90 * 86_400],
 ] as const;
 
+interface RawMarket {
+  carry_bps: number;
+  spread_bps: number;
+  min_notional: bigint;
+  max_notional: bigint;
+  active: boolean;
+}
+
 export async function hedgeMarkets(query: { network?: unknown }) {
   const net = hedgeNetwork(query.network);
-  const pool = (await read(net, 'pool')) as { free: bigint; reserved: bigint; collateral: bigint };
+  const pool = (await read(net, 'pool')) as { free: bigint; reserved: bigint; collateral: bigint; owed?: bigint };
   const markets = await Promise.all(
-    HEDGE_MARKETS.map(async (m) => {
-      const spot = await spotOf(net, m.currency);
+    HEDGE_MARKETS.map(async (listed) => {
+      // The operator can change a market on-chain: show the contract's terms, not the deploy-time list.
+      const onChain = (await read(net, 'market', [sym(listed.currency)]).catch(() => null)) as RawMarket | null;
+      const m = onChain
+        ? { carryBps: Number(onChain.carry_bps), spreadBps: Number(onChain.spread_bps), minAmount: fromStroops(onChain.min_notional), maxAmount: fromStroops(onChain.max_notional), active: onChain.active }
+        : { carryBps: listed.carryBps, spreadBps: listed.spreadBps, minAmount: listed.minAmount, maxAmount: listed.maxAmount, active: false };
+      const spot = await spotOf(net, listed.currency);
       return {
-        currency: m.currency,
-        name: m.name,
+        currency: listed.currency,
+        name: listed.name,
+        active: m.active,
         spot: spot ? formatRate(spot.rate) : null,
         spotAt: spot ? iso(spot.at) : null,
         carryPercent: (m.carryBps / 100).toString(),
@@ -331,7 +358,7 @@ export async function hedgeMarkets(query: { network?: unknown }) {
     contract: net.hedgeContract,
     settlementAsset: { code: 'USDC', contract: tokenContract(net, 'USDC') },
     oracle: { contract: net.oracles.fx, name: 'Reflector FX', resolutionSec: 300 },
-    pool: { available: fromStroops(pool.free), reserved: fromStroops(pool.reserved), collateral: fromStroops(pool.collateral) },
+    pool: { available: fromStroops(pool.free), reserved: fromStroops(pool.reserved), collateral: fromStroops(pool.collateral), heldForOwners: fromStroops(pool.owed ?? 0n) },
     limits: {
       minTenor: `${HEDGE_POLICY.minTenorSec / 60}m`,
       maxTenor: `${HEDGE_POLICY.maxTenorSec / 86_400}d`,
@@ -468,7 +495,68 @@ export async function listHedges(query: { network?: unknown; account?: unknown }
   const raw = (await read(net, 'hedges_of', [new Address(account).toScVal()])) as RawHedge[];
   const open = [...new Set(raw.filter((h) => variant(h.status) === 'Open').map((h) => h.currency))];
   const spots = new Map(await Promise.all(open.map(async (c) => [c, (await spotOf(net, c))?.rate ?? null] as const)));
-  return { network: net.name, account, hedges: raw.map((h) => hedgeView(net, h, spots.get(h.currency) ?? null)) };
+  const held = (await read(net, 'claimable', [new Address(account).toScVal()]).catch(() => 0n)) as bigint;
+  return { network: net.name, account, claimable: fromStroops(held ?? 0n), hedges: raw.map((h) => hedgeView(net, h, spots.get(h.currency) ?? null)) };
+}
+
+/** Build the `claim` that sends an account what a settlement couldn't deliver (say, while it had no trustline). */
+export async function buildClaim(input: Record<string, unknown>) {
+  const net = hedgeNetwork(input.network);
+  const account = parseAccount(input.account);
+  const held = (await read(net, 'claimable', [new Address(account).toScVal()])) as bigint;
+  if (!held || held <= 0n) throw new PappusError('NOTHING_TO_CLAIM', 'nothing is held for this account', 409);
+  let tx;
+  try {
+    tx = await chain.prepare(net, account, net.hedgeContract!, 'claim', [new Address(account).toScVal()]);
+  } catch (error) {
+    throw contractError(error);
+  }
+  return {
+    network: net.name,
+    account,
+    amount: fromStroops(held),
+    xdr: tx.toXDR(),
+    networkPassphrase: net.passphrase,
+    submit: 'Sign the transaction in the wallet, then POST it to /v1/transactions',
+  };
+}
+
+// --- Keeper -------------------------------------------------------------------------
+
+/** Lowest hedge id that may still be open; ids below it are settled or voided. */
+let keeperCursor = 1n;
+
+/**
+ * Settles every matured hedge with the operator's key, as soon as its fixing is
+ * published. Settlement is permissionless and pays only the hedge's owner, so this
+ * never moves anyone's money anywhere it wasn't already going.
+ */
+export async function settleMatured(now = chain.now()): Promise<string[]> {
+  const net = network('testnet');
+  if (!net.hedgeContract || !process.env.PAPPUS_RELAYER_SECRET) return [];
+  const count = BigInt((await read(net, 'count')) as bigint | number);
+  const settled: string[] = [];
+  let stillOpenBelow = true;
+  for (let id = keeperCursor; id <= count; id++) {
+    const h = (await read(net, 'hedge', [nativeToScVal(id, { type: 'u64' })])) as RawHedge | null;
+    const open = !!h && variant(h.status) === 'Open';
+    if (!open && stillOpenBelow && id === keeperCursor) keeperCursor = id + 1n;
+    if (!open) continue;
+    stillOpenBelow = false;
+    if (Number(h!.maturity) > now) continue;
+    try {
+      const payer = relayer(net);
+      const tx = await chain.prepare(net, payer.publicKey(), net.hedgeContract, 'settle', [nativeToScVal(id, { type: 'u64' })]);
+      await chain.submit(net, tx, payer);
+      settled.push(`hg_${id}`);
+    } catch (error) {
+      const e = contractError(error);
+      if (e instanceof PappusError && (e.code === 'FIXING_PENDING' || e.code === 'HEDGE_CLOSED')) continue;
+      console.error(JSON.stringify({ level: 'warn', msg: 'keeper could not settle', hedge: `hg_${id}`, error: String((e as Error)?.message ?? e) }));
+    }
+  }
+  if (settled.length) console.log(JSON.stringify({ level: 'info', msg: 'keeper settled', hedges: settled }));
+  return settled;
 }
 
 export async function buildSettle(id: string, input: Record<string, unknown>) {

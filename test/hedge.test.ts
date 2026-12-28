@@ -11,7 +11,7 @@ import { fromStroops } from '../src/amount.ts';
 
 process.env.PAPPUS_TESTNET_HEDGE = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
 
-const { chain, forwardRate, lockedRate, parseCap, parseTenor, settlement, toRate, formatRate } = await import('../src/hedge.ts');
+const { chain, forwardRate, lockedRate, parseCap, parseTenor, settlement, settleMatured, toRate, formatRate } = await import('../src/hedge.ts');
 const { startServer } = await import('../src/server.ts');
 const { openDatabase, useDatabase } = await import('../src/db.ts');
 
@@ -96,6 +96,9 @@ let balance = 500n * USDC;
 let stored: Loose = raw();
 let prepared: Array<{ source: string; method: string; args: unknown[] }> = [];
 let prepareError: Error | null = null;
+let held = 0n;
+/** Hedges by id (index + 1), for the keeper. */
+let book: Loose[] = [];
 
 const post = async (path: string, body: unknown) => {
   const res = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -110,7 +113,7 @@ const terms = { network: 'testnet', currency: 'ars', side: 'buy_usd', amount: '1
 before(async () => {
   useDatabase(openDatabase(':memory:'));
   chain.now = () => NOW;
-  chain.read = (async (_net: unknown, _contract: string, method: string) => {
+  chain.read = (async (_net: unknown, _contract: string, method: string, _args?: xdr.ScVal[]) => {
     switch (method) {
       case 'pool':
         return { free: 250n * USDC, reserved: 200n * USDC, collateral: 200n * USDC };
@@ -121,9 +124,15 @@ before(async () => {
       case 'balance':
         return balance;
       case 'hedge':
-        return stored;
+        return book.length ? (book[Number(_args?.[0] ? scValToNative(_args[0]) : 1) - 1] ?? null) : stored;
       case 'hedges_of':
         return [stored, raw({ id: 3n, status: ['Settled'], fixing: 1_800n * ONE, payout: 84n * USDC })];
+      case 'market':
+        return { carry_bps: 2_500, spread_bps: 40, min_notional: 10n * USDC, max_notional: 800n * USDC, active: true };
+      case 'claimable':
+        return held;
+      case 'count':
+        return BigInt(book.length);
       default:
         throw new Error(`unexpected read ${method}`);
     }
@@ -144,6 +153,8 @@ beforeEach(() => {
   stored = raw();
   prepared = [];
   prepareError = null;
+  held = 0n;
+  book = [];
 });
 
 test('markets list spot and forward rates for each currency, and the pool', async () => {
@@ -154,7 +165,7 @@ test('markets list spot and forward rates for each currency, and the pool', asyn
   const ars = body.markets.find((m: Loose) => m.currency === 'ARS');
   assert.equal(ars.spot, '2000');
   assert.equal(ars.forwards.length, 3);
-  assert.equal(ars.forwards[1].forward, formatRate(forwardRate(2_000n * ONE, 3_000, DAYS_30)));
+  assert.equal(ars.forwards[1].forward, formatRate(forwardRate(2_000n * ONE, 2_500, DAYS_30))); // the contract's carry
   assert.ok(Number(ars.forwards[1].buyUsd) > Number(ars.forwards[1].sellUsd));
 });
 
@@ -305,4 +316,48 @@ test('an AI assistant can price, build, list and settle rate locks through MCP',
   assert.equal(settle.structuredContent.id, 'hg_7');
   assert.equal(prepared.at(-1)?.method, 'settle');
   stored = raw();
+});
+
+test('markets show the terms the contract holds, not the deploy-time list', async () => {
+  const { body } = await get('/v1/hedges/markets?network=testnet');
+  const ars = body.markets.find((m: Loose) => m.currency === 'ARS');
+  assert.equal(ars.carryPercent, '25');
+  assert.equal(ars.spreadPercent, '0.4');
+  assert.equal(ars.maxAmount, '800.0000000');
+  assert.equal(ars.active, true);
+});
+
+test('what a settlement could not deliver is listed and can be claimed', async () => {
+  const none = await post('/v1/hedges/claim', { network: 'testnet', account: business });
+  assert.equal(none.body.error.code, 'NOTHING_TO_CLAIM');
+  held = 284n * USDC;
+  const list = await get(`/v1/hedges?network=testnet&account=${business}`);
+  assert.equal(list.body.claimable, '284.0000000');
+  const claim = await post('/v1/hedges/claim', { network: 'testnet', account: business });
+  assert.equal(claim.status, 200, JSON.stringify(claim.body));
+  assert.equal(claim.body.amount, '284.0000000');
+  assert.deepEqual(prepared.at(-1), { source: business, method: 'claim', args: [business] });
+});
+
+test('the keeper settles every matured hedge with the operator key, and skips the rest', async () => {
+  const submitted: string[] = [];
+  const realSubmit = chain.submit;
+  process.env.PAPPUS_RELAYER_SECRET ??= Keypair.random().secret();
+  chain.submit = (async () => {
+    submitted.push(String(prepared.at(-1)?.args[0]));
+    return { hash: 'h', ledger: 1, returnValue: null };
+  }) as typeof chain.submit;
+  try {
+    book = [
+      raw({ id: 1n, status: ['Settled'] }),
+      raw({ id: 2n, maturity: BigInt(NOW - 600) }),
+      raw({ id: 3n, maturity: BigInt(NOW + 600) }),
+      raw({ id: 4n, maturity: BigInt(NOW - 60) }),
+    ];
+    assert.deepEqual(await settleMatured(NOW), ['hg_2', 'hg_4']);
+    assert.deepEqual(submitted, ['2', '4']);
+    assert.ok(prepared.every((p) => p.method === 'settle'));
+  } finally {
+    chain.submit = realSubmit;
+  }
 });
