@@ -34,11 +34,14 @@
     <div id="mode-swap" role="tabpanel" aria-labelledby="tab-swap">
       <section class="page intro" aria-labelledby="swap-title">
         <h1 id="swap-title">Swap at the oracle's rate, however thin the market.</h1>
-        <p class="lead">USDC to pesos and back at Reflector's FX rate plus a fixed spread. There's no order book to walk: what you see is what you get, and your wallet signs the least you'll accept.</p>
+        <p class="lead">USDC to Argentine pesos, Brazilian reais or Mexican pesos and back, at Reflector's FX rate plus a fixed spread. There's no order book to walk: what you see is what you get, and your wallet signs the least you'll accept.</p>
       </section>
 
       <section class="page desk swap-desk" aria-label="Swap">
         <form class="swap-form" id="swap-form" novalidate>
+          <fieldset class="choice chips" id="swap-currencies">
+            <legend>Currency <span class="legend-note">oracle rate, per US dollar</span></legend>
+          </fieldset>
           <div class="leg">
             <label for="swap-amount">You pay</label>
             <div class="amount-input"><input id="swap-amount" name="amount" inputmode="decimal" autocomplete="off" value="10" aria-describedby="swap-amount-hint"><span id="swap-sell">USDC</span></div>
@@ -73,11 +76,11 @@
       <section class="page how" aria-labelledby="swap-how-title">
         <h2 id="swap-how-title">How a swap is priced</h2>
         <ol class="how-steps">
-          <li><h3>The oracle sets the price</h3><p>The FX Pool contract on Stellar holds USDC and pesos and swaps them at Reflector's FX rate, the same rate that sets the floor on Pappus payments. A fixed spread, 0.3% each way, stays in the pool.</p></li>
+          <li><h3>The oracle sets the price</h3><p>Each currency has its own FX Pool contract on Stellar, holding USDC and that currency and swapping them at Reflector's FX rate, the same rate that sets the floor on Pappus payments. A fixed spread, 0.3% each way, stays in the pool.</p></li>
           <li><h3>Breakers stop bad prices</h3><p>If the oracle's rate is more than 10 minutes old, or jumps more than 3% from its previous record, the pool stops swapping until the next record agrees. At the weekend, when FX markets shut, the spread widens to 1% instead of the pool closing.</p></li>
           <li><h3>Limits cap the damage</h3><p>Net dollars in or out are capped every 5 minutes and every day. Your wallet signs the least you'll accept, so a rate that moves further is refused and nothing moves.</p></li>
         </ol>
-        <p class="fine disclaimer">Testnet only. The pesos are a test asset from the Pappus test issuer, not a real stablecoin; a mainnet pool needs an anchor partner to supply them. Build on it with the <a href="https://pappus.dev/docs#ref-swaps">swap API</a>, or read <a href="https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ" id="pool-link" target="_blank" rel="noopener">the contract on Stellar Expert</a>.</p>
+        <p class="fine disclaimer">Testnet only. The pesos and reais are test assets from the Pappus test issuer, not real stablecoins; a mainnet pool needs an anchor partner to supply each one. Build on it with the <a href="https://pappus.dev/docs#ref-swaps">swap API</a>, or read <a href="https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ" id="pool-link" target="_blank" rel="noopener">the contract on Stellar Expert</a>.</p>
       </section>
     </div>
 

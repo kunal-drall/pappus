@@ -11,6 +11,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const state = {
+  pools: [],
   pool: null,
   poolError: null,
   usdIn: true, // selling USDC for the currency
@@ -93,13 +94,48 @@ function terms() {
 async function loadPool() {
   try {
     const markets = await retried(() => api(`/v1/swaps/markets?network=${NETWORK}`));
-    state.pool = markets.pools[0] ?? null;
+    state.pools = markets.pools;
+    state.pool = markets.pools.find((p) => p.currency === state.pool?.currency) ?? markets.pools[0] ?? null;
     state.poolError = state.pool ? null : { message: 'No swap pool is open on testnet right now.' };
     if (state.pool) $('pool-link').href = `https://stellar.expert/explorer/testnet/contract/${state.pool.contract}`;
   } catch (error) {
     state.poolError = error;
   }
+  renderCurrencies();
   renderPool();
+}
+
+/** One choice per pool, built once; later loads only refresh the rates. */
+function renderCurrencies() {
+  const box = $('swap-currencies');
+  for (const p of state.pools) {
+    const shown = p.rate ? rate(p.rate) : 'paused';
+    const existing = box.querySelector(`input[value="${CSS.escape(p.currency)}"]`);
+    if (existing) {
+      existing.nextElementSibling.querySelector('small').textContent = shown;
+      continue;
+    }
+    box.insertAdjacentHTML(
+      'beforeend',
+      `<label title="${esc(p.name)}"><input type="radio" name="currency" value="${esc(p.currency)}"${p === state.pool ? ' checked' : ''}>
+        <span>${esc(p.currency)}<small>${esc(shown)}</small></span></label>`,
+    );
+  }
+}
+
+function choose(currency) {
+  const next = state.pools.find((p) => p.currency === currency);
+  if (!next || next === state.pool) return;
+  // Paying in the currency: keep about the same value in the new one.
+  const input = $('swap-amount');
+  if (!state.usdIn && state.pool?.rate && next.rate && Number(input.value)) {
+    input.value = ((Number(input.value) / Number(state.pool.rate)) * Number(next.rate)).toFixed(2);
+  }
+  state.pool = next;
+  state.quote = null;
+  $('pool-link').href = `https://stellar.expert/explorer/testnet/contract/${next.contract}`;
+  renderPool();
+  requote();
 }
 
 function gauge(label, flow, usdIn) {
@@ -418,7 +454,11 @@ show(modeFromHash());
 
 // --- Start ------------------------------------------------------------------------------
 
-$('swap-form').addEventListener('input', (e) => (e.target.name === 'slip' ? (renderQuote(), renderAct()) : requote()));
+$('swap-form').addEventListener('input', (e) => {
+  if (e.target.name === 'currency') return choose(e.target.value);
+  if (e.target.name === 'slip') return renderQuote(), renderAct();
+  requote();
+});
 $('swap-form').addEventListener('submit', (e) => e.preventDefault());
 $('swap-flip').addEventListener('click', () => {
   state.usdIn = !state.usdIn;
