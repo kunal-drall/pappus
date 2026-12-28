@@ -221,6 +221,11 @@ const MIGRATIONS: string[] = [
   ALTER TABLE payments ADD COLUMN link_id TEXT;
   CREATE INDEX payments_link ON payments(link_id, status) WHERE link_id IS NOT NULL;
   `,
+  // When the watcher last looked at an open payment, so it works through all of them in turn.
+  `
+  ALTER TABLE payments ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX payments_unsettled ON payments(checked_at) WHERE status IN ('created', 'submitted');
+  `,
 ];
 
 export type Database = DatabaseSync;

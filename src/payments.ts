@@ -259,12 +259,27 @@ export async function submitTransaction(input: { network?: unknown; xdr?: unknow
   });
 }
 
+/** The envelope's upper time bound in ms (the inner transaction's, for a fee bump), or null if it has none or can't be read. */
+export function envelopeExpiry(netName: unknown, xdr: unknown): number | null {
+  if (!isNetworkName(netName) || typeof xdr !== 'string') return null;
+  try {
+    const parsed = TransactionBuilder.fromXDR(xdr, network(netName).passphrase);
+    const tx = 'innerTransaction' in parsed ? parsed.innerTransaction : parsed;
+    const max = Number(tx.timeBounds?.maxTime ?? 0);
+    return max > 0 ? max * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getTransaction(netName: unknown, hash: string) {
   if (!isNetworkName(netName)) throw new PappusError('INVALID_NETWORK', 'network must be "testnet" or "mainnet"');
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new PappusError('INVALID_HASH', 'hash must be 64 hex characters');
   const net = network(netName);
   const response = await fetch(new URL(`/transactions/${hash}`, net.horizonUrl));
   if (response.status === 404) throw new PappusError('NOT_FOUND', `no transaction ${hash} on ${net.name}`, 404);
+  // A rate limit or an outage is not an answer about the transaction.
+  if (!response.ok) throw new PappusError('UPSTREAM_UNAVAILABLE', `Horizon answered ${response.status}; retry shortly`, 502, { retryAfterSec: 5 });
   const tx = (await response.json()) as HorizonTransaction;
   let payment: PaymentSummary | null = null;
   try {

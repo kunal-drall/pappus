@@ -30,6 +30,20 @@ function clip(value: unknown): string | null {
   return text.length > BODY_LIMIT ? `${text.slice(0, BODY_LIMIT)}…` : text;
 }
 
+/**
+ * Fields never kept in the request log: an end user's signed SEP-10 challenge, and
+ * the anchor's interactive URL, which carries the user's session with the anchor.
+ */
+function redact(value: unknown, route: string): unknown {
+  const hide = new Set(['signedChallenge', ...(route.includes('cashout') ? ['url'] : [])]);
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (!v || typeof v !== 'object') return v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, hide.has(k) && typeof x === 'string' ? '[redacted]' : walk(x)]));
+  };
+  return walk(value);
+}
+
 export function recordRequest(
   ctx: RequestContext,
   info: { method: string; path: string; route: string; status: number; durationMs: number; errorCode: string | null; requestBody: unknown; responseBody: unknown },
@@ -52,8 +66,8 @@ export function recordRequest(
     info.errorCode,
     ctx.ip,
     ctx.origin,
-    clip(info.requestBody),
-    clip(info.responseBody),
+    clip(redact(info.requestBody, info.route)),
+    clip(redact(info.responseBody, info.route)),
     now,
   );
   run(
@@ -126,7 +140,7 @@ export function getLog(workspaceId: string, id: string) {
 }
 
 export function usage(workspaceId: string, mode: Mode, days = 30, now = Date.now()) {
-  const span = Math.min(Math.max(days, 1), 90);
+  const span = Number.isFinite(days) ? Math.min(Math.max(Math.trunc(days), 1), 90) : 30;
   const from = new Date(now - (span - 1) * DAY_MS).toISOString().slice(0, 10);
   const rows = all<{ day: string; route: string; requests: number; errors: number }>(
     'SELECT day, route, requests, errors FROM usage_daily WHERE workspace_id = ? AND mode = ? AND day >= ?',
@@ -247,18 +261,25 @@ export function trackBuiltPayment(
   );
 }
 
-/** A transaction submitted with a key. The outcome is read back from Horizon after the response is sent. */
-export function trackSubmission(key: ApiKeyContext, network: string, hash: string, now = Date.now()) {
+/** Without a time bound in the envelope, a transaction never seen in a ledger is given up on after this long. */
+const UNBOUNDED_EXPIRY_MS = DAY_MS;
+
+/**
+ * A transaction submitted with a key. The outcome is read back from Horizon after the response is sent.
+ * `expiresAt` is the envelope's upper time bound (ms), after which it can never land.
+ */
+export function trackSubmission(key: ApiKeyContext, network: string, hash: string, expiresAt: number | null = null, now = Date.now()) {
   const existing = paymentRow(hash);
   if (existing && existing.workspace_id !== key.workspaceId) return;
   if (!existing) {
     run(
-      "INSERT INTO payments (id, workspace_id, mode, network, status, key_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'submitted', ?, ?, ?)",
+      "INSERT INTO payments (id, workspace_id, mode, network, status, key_id, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'submitted', ?, ?, ?, ?)",
       hash,
       key.workspaceId,
       key.mode,
       network,
       key.id,
+      expiresAt ?? now + UNBOUNDED_EXPIRY_MS,
       now,
       now,
     );
@@ -268,32 +289,42 @@ export function trackSubmission(key: ApiKeyContext, network: string, hash: strin
   void settle(hash).catch(() => undefined);
 }
 
-/** Looks a payment up on Horizon and moves it to its final state if it has one. */
+/** How long past its time bound a transaction may still show up (Horizon ingests a few seconds behind). */
+const EXPIRY_GRACE_MS = 2 * 60_000;
+
+/**
+ * Looks a payment up on Horizon and moves it to its final state if it has one.
+ * Each final state is written once: the UPDATE only applies to a row still open,
+ * so two checks racing each other can't both announce it.
+ */
 export async function settle(hash: string, now = Date.now()): Promise<PaymentStatus | null> {
   const row = paymentRow(hash);
   if (!row || ['succeeded', 'failed', 'expired'].includes(row.status)) return row?.status ?? null;
+  run('UPDATE payments SET checked_at = ? WHERE id = ?', now, hash);
   let tx: Awaited<ReturnType<typeof getTransaction>>;
   try {
     tx = await getTransaction(row.network, hash);
   } catch (error) {
     if (error instanceof PappusError && error.code === 'NOT_FOUND') {
       // Not in a ledger. Once its time bounds pass, it never will be.
-      if (row.expires_at && now > row.expires_at + 30_000) {
-        run("UPDATE payments SET status = 'expired', updated_at = ? WHERE id = ?", now, hash);
-        emit(row.workspace_id, row.mode, 'payment.expired', paymentJson(paymentRow(hash)!));
+      if (row.expires_at && now > row.expires_at + EXPIRY_GRACE_MS) {
+        const done = run("UPDATE payments SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('created', 'submitted')", now, hash);
+        if (Number(done.changes) === 1) emit(row.workspace_id, row.mode, 'payment.expired', paymentJson(paymentRow(hash)!));
         return 'expired';
       }
       return row.status;
     }
     throw error;
   }
+  // Only a ledger's verdict is final; anything else is checked again later.
+  if (typeof tx.successful !== 'boolean') return row.status;
   const p = tx.payment;
   const status: PaymentStatus = tx.successful && (!p || p.outcome === 'settled') ? 'succeeded' : 'failed';
-  run(
+  const done = run(
     `UPDATE payments SET status = ?, delivered = ?, result_code = ?, ledger = ?, updated_at = ?,
        source = COALESCE(source, ?), destination = COALESCE(destination, ?), from_code = COALESCE(from_code, ?), to_code = COALESCE(to_code, ?),
        amount = COALESCE(amount, ?), dest_min = COALESCE(dest_min, ?)
-     WHERE id = ?`,
+     WHERE id = ? AND status IN ('created', 'submitted')`,
     status,
     p?.delivered ?? null,
     p?.resultCode ?? (tx.successful ? null : 'failed'),
@@ -307,7 +338,7 @@ export async function settle(hash: string, now = Date.now()): Promise<PaymentSta
     p?.floor.amount ?? null,
     hash,
   );
-  emit(row.workspace_id, row.mode, status === 'succeeded' ? 'payment.succeeded' : 'payment.failed', paymentJson(paymentRow(hash)!));
+  if (Number(done.changes) === 1) emit(row.workspace_id, row.mode, status === 'succeeded' ? 'payment.succeeded' : 'payment.failed', paymentJson(paymentRow(hash)!));
   return status;
 }
 
@@ -392,7 +423,8 @@ async function checkGrants(now = Date.now()) {
 }
 
 async function checkPayments(now = Date.now()) {
-  const open = all<{ id: string }>("SELECT id FROM payments WHERE status IN ('created', 'submitted') ORDER BY updated_at LIMIT 40");
+  // Least recently checked first, so a few payments that never land can't crowd out the rest.
+  const open = all<{ id: string }>("SELECT id FROM payments WHERE status IN ('created', 'submitted') ORDER BY checked_at LIMIT 40");
   for (const p of open) await settle(p.id, now).catch(() => undefined);
 }
 
