@@ -50,7 +50,8 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 - **Trading limits:** net USDC in or out is capped per 5-minute window and per UTC day, so a bad price can't drain the pool.
 - **Operator limits:** the operator sets terms within fixed bounds and manages inventory; the oracle and the two coins are fixed at deployment.
 - **Where:** `/app#swap` signs with Varial and adds the trustline first if needed. The same flow is at `/v1/swaps`, in both SDKs and as MCP tools.
-- **Testnet only:** the testnet pool trades a simulated peso. A mainnet pool needs an anchor partner to supply the local coin.
+- **Currencies:** one pool per currency, each with its own reserves and limits: the Argentine peso, Brazilian real and Mexican peso on testnet. Rate locks cover the same three plus the euro.
+- **Testnet only:** the testnet pools trade test coins from the Pappus test issuer. A mainnet pool needs an anchor partner to supply each local coin.
 
 **Rate locks for small businesses** at [app.pappus.dev](https://app.pappus.dev/#lock). A business that will pay or be paid in dollars later fixes today's exchange rate for ARS, BRL, MXN or EUR, from 10 minutes to 90 days.
 - **The contract:** `contracts/fx-hedge` is a cash-settled forward. The locked rate is the Reflector FX rate carried to the date plus a spread. The business pays a margin (5 to 50% of the amount) and the pool reserves the same, so the payout is capped at the margin both ways.
@@ -131,8 +132,9 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 |---|---|
 | FX Guard contract | [`CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L`](https://stellar.expert/explorer/testnet/contract/CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L) |
 | FX Hedge contract (rate locks) | [`CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K`](https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K) |
-| FX Pool contract (USDC/ARS swaps) | [`CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ`](https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ) |
+| FX Pool contracts (swaps) | USDC/ARS [`CBRD7235…RAXQ`](https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ), USDC/BRL [`CCY2ENIV…5CLP`](https://stellar.expert/explorer/testnet/contract/CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP), USDC/MXN [`CATSFEWM…RFWI`](https://stellar.expert/explorer/testnet/contract/CATSFEWMSTFLMTJ636F7U5HC5DDMRNE77NPUQ57E5DMXXZ5T4TBTRFWI) |
 | A swap: 10 USDC for 16,251.37 test ARS | [`8bc44a97…fbca1`](https://stellar.expert/explorer/testnet/tx/8bc44a973438bb39b660972b8f07109adfb4aceb48ff96d0a032ec7d8e8fbca1) |
+| A BRL round trip: 2 USDC for 11.26 test BRL, then back for 1.99 USDC | [buy `bcac803b…4a52`](https://stellar.expert/explorer/testnet/tx/bcac803b99d1afa5d5242645b13b265f0a2b24403e83adb520e474413f974a52), [sell `a47f62c3…1739`](https://stellar.expert/explorer/testnet/tx/a47f62c32452aca166e6852b84650481dd8ac9eb411eaff6ba243bcd37f61739) |
 | A rate lock opened and settled | [open `dc75239d…71be9d`](https://stellar.expert/explorer/testnet/tx/dc75239d3ecd442d7d305464779b9f0a33a36512854ce62024aab1b0fa71be9d) |
 | Pappus Account wasm v3 (sha-256) | `f682749122184649b81b5ed1b8699433cb922ff778216b03f85ed8ffef36f05a` ([upload](https://stellar.expert/explorer/testnet/tx/2936866ea6c819283ee55e65f33aad149c933f2452a9440c179ee39de08b2eeb)) |
 | Owner key rotated with the new key's proof (v3) | [`de1d2741…ff54`](https://stellar.expert/explorer/testnet/tx/de1d27416ffdb788e5d41f1e237da5eb60930fa5b15a70282ee14a392f43ff54) |
@@ -197,7 +199,7 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 - There is no account recovery yet. An owner key lives in one browser unless the user downloads a backup.
 - A workspace has one member; inviting teammates isn't built yet.
 - The simulator's coins, markets and bank payouts are simulated. Only its transactions, floor and reference rate are real.
-- Swaps run on testnet only, against a simulated peso; the pool is small (tens of USDC) and its limits are set to match.
+- Swaps run on testnet only, against test coins (ARS, BRL, MXN); the pools are small (tens of USDC each) and their limits are set to match.
 - Rate locks run on testnet only. The pool's carry and spread are illustrative, and Reflector's testnet FX feed has four currencies; mainnet adds PEN, COP, NGN, KES and more.
 
 The roadmap is on the landing page (`/#roadmap`).

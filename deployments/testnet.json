@@ -156,6 +156,58 @@
           "local": "e0e0876719b6874f0e01e5d16b008255b24cb066137755d0a9b1066f4fb20850"
         }
       ]
+    },
+    "BRL": {
+      "contract": "CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP",
+      "operator": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
+      "usd": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "local": "CB6HSQRS3U3YHQX5FVOIC7E5MWY3HXTQG7BJ576QHVOZPCQJEQARM66Y",
+      "symbol": "BRL",
+      "oracle": "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
+      "config": {
+        "spreadBps": 30,
+        "weekendSpreadBps": 100,
+        "maxAgeSec": 600,
+        "maxJumpBps": 300,
+        "limitWindow": "50",
+        "limitDay": "250"
+      },
+      "upload_tx": "14caa9a09810abbedf4d5cedf83c5b9470e871ac7fa9fe9fb041111c80961357",
+      "create_tx": "cf25b6c6d917c6303c451a4933a5322cd325645838943deaa891d087cbec7db9",
+      "deployedAt": "2026-12-28T10:27:22.471Z",
+      "stock_txs": [
+        {
+          "usd": "bd0c8d253bd3dfca27ca0393b400b63966d58bbb770123ba4141b4f324459c17",
+          "BRL": "10000",
+          "local": "1c97ed62b1afec72175cbb6f05dd4c4f44ea61b9fb840e28e4f9fbf7f4a2ffbd"
+        }
+      ]
+    },
+    "MXN": {
+      "contract": "CATSFEWMSTFLMTJ636F7U5HC5DDMRNE77NPUQ57E5DMXXZ5T4TBTRFWI",
+      "operator": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
+      "usd": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "local": "CDM7OOGSLZMCS76AF446LISMQZRZODPWQYQXOLMZN2KQRJ36BYRPWL33",
+      "symbol": "MXN",
+      "oracle": "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
+      "config": {
+        "spreadBps": 30,
+        "weekendSpreadBps": 100,
+        "maxAgeSec": 600,
+        "maxJumpBps": 300,
+        "limitWindow": "50",
+        "limitDay": "250"
+      },
+      "upload_tx": "a708158e111fd5ce9fcc635c02e157c750fceb6b2ac2a97abce10226594c6f5c",
+      "create_tx": "e2aa6650fe684505c9cb9da6453140b2328aee9b2f913cbe14e993cc62dc6efc",
+      "deployedAt": "2026-12-28T10:27:54.040Z",
+      "stock_txs": [
+        {
+          "usd": "6e02fd5b52351a85ca4b7c684e09da872a63d1ccb20c9533186b9704be4d3bb8",
+          "MXN": "40000",
+          "local": "410a5ed071aec0d85cdafeea2c1142ef5c106bdf38c16cab2866f16c74d97f0c"
+        }
+      ]
     }
   }
 }

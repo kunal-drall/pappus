@@ -1060,7 +1060,7 @@ const TOOLS: ToolDef[] = [
     description:
       'What an FX Pool gives right now for selling an amount of USDC for a local-currency coin, or the reverse, at the oracle\'s rate less ' +
       'the spread. Checks the pool\'s inventory and trading limits, so a swap that would fail fails here (INSUFFICIENT_LIQUIDITY, ' +
-      'TRADING_LIMIT, BREAKER_OPEN, PRICE_STALE). Testnet, with simulated pesos. Read-only.',
+      'TRADING_LIMIT, BREAKER_OPEN, PRICE_STALE). Testnet, with test coins (ARS, BRL, MXN). Read-only.',
     inputSchema: {
       type: 'object',
       properties: {

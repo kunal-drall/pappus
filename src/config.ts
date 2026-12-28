@@ -43,6 +43,15 @@ export const SIMULATED_CORRIDORS = [
   { code: 'NGNC', fiat: 'NGN', country: 'Nigeria', currency: 'Nigerian naira' },
 ] as const;
 
+/**
+ * Test coins only the testnet FX pools trade: the oracle prices them, but they have no
+ * corridor, order book or anchor, so quotes, payment links and the relayer leave them out.
+ */
+export const SWAP_ONLY_COINS = [
+  { code: 'BRL', fiat: 'BRL', currency: 'Brazilian real' },
+  { code: 'MXN', fiat: 'MXN', currency: 'Mexican peso' },
+] as const;
+
 /** A Stellar anchor that pays out a local-currency coin to bank accounts. */
 export interface Anchor {
   name: string;
@@ -74,6 +83,8 @@ export interface NetworkConfig {
   /** Deployed FX Pool contracts (oracle-priced swaps against USDC), by currency code. */
   swapPools: Record<string, string>;
   stablecoins: Record<string, Stablecoin>;
+  /** Coins the FX pools trade that aren't in `stablecoins`: no quotes, links or relayed transfers. */
+  swapCoins: Record<string, Stablecoin>;
   cctp: { domain: number; forwarder: string; irisUrl: string };
 }
 
@@ -124,6 +135,13 @@ function simulatedCoins(): Record<string, Stablecoin> {
   );
 }
 
+/** Pool-only test coins, from the same test issuer as the simulator's. */
+function swapOnlyCoins(): Record<string, Stablecoin> {
+  const issuer = env('PAPPUS_SIM_ISSUER') ?? deployment('testnet').simulation?.issuer;
+  if (!issuer) return {};
+  return Object.fromEntries(SWAP_ONLY_COINS.map((c) => [c.code, { code: c.code, issuer, fiat: c.fiat, market: null, simulated: true }]));
+}
+
 /** Contracts recorded by scripts/deploy.ts in deployments/<network>.json. */
 function deployment(name: NetworkName): Deployment {
   try {
@@ -167,6 +185,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
       },
       ...simulatedCoins(),
     },
+    swapCoins: swapOnlyCoins(),
     cctp: {
       domain: 27,
       forwarder: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -192,6 +211,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     hedgeContract: null,
     // Swaps against simulated coins are testnet-only; mainnet pools need real anchor inventory.
     swapPools: {},
+    swapCoins: {},
     stablecoins: {
       USDC: {
         code: 'USDC',

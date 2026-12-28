@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { extname, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { DEFAULT_POLICY, isNetworkName, network } from './config.ts';
+import { DEFAULT_POLICY, SIMULATED_CORRIDORS, SWAP_ONLY_COINS, isNetworkName, network } from './config.ts';
 import { describeError, isUpstreamFailure, PappusError } from './errors.ts';
 import { defaultTolerance, getQuote, quoteJson, MAX_FEE_BPS } from './quote.ts';
 import { buildPayment, envelopeExpiry, getTransaction, submitTransaction } from './payments.ts';
@@ -707,8 +707,9 @@ async function serveNotFound(res: ServerResponse, secure: boolean) {
 
 /** Describes the simulator's test assets, so explorers show them as worthless test assets. */
 function serveStellarToml(res: ServerResponse) {
-  const coins = Object.values(network('testnet').stablecoins).filter((c) => c.simulated);
-  const names: Record<string, string> = { ARS: 'Argentine peso', PEN: 'Peruvian sol', NGNC: 'Nigerian naira' };
+  const testnet = network('testnet');
+  const coins = [...Object.values(testnet.stablecoins).filter((c) => c.simulated), ...Object.values(testnet.swapCoins)];
+  const names: Record<string, string> = Object.fromEntries([...SIMULATED_CORRIDORS, ...SWAP_ONLY_COINS].map((c) => [c.code, c.currency]));
   const body = [
     'VERSION="2.0.0"',
     'NETWORK_PASSPHRASE="Test SDF Network ; September 2015"',
@@ -724,8 +725,8 @@ function serveStellarToml(res: ServerResponse) {
       `issuer="${c.issuer}"`,
       'status="test"',
       'display_decimals=2',
-      `name="Test ${names[c.code] ?? c.code} (Pappus simulator)"`,
-      'desc="A test asset on Stellar testnet for the Pappus simulator. It has no value and cannot be redeemed."',
+      `name="Test ${names[c.code] ?? c.code} (Pappus testnet)"`,
+      'desc="A test asset on Stellar testnet for the Pappus simulator and swap pools. It has no value and cannot be redeemed."',
       'is_asset_anchored=false',
     ]),
     '',

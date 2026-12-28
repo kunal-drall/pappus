@@ -3,7 +3,7 @@
 //
 //   stellar contract build --package fx-pool           (in contracts/)
 //   npm run deploy:pool                                 ARS: deploy, stock 60 USDC and 100,000 ARS
-//   npm run deploy:pool -- --currency PEN               another simulated currency
+//   npm run deploy:pool -- --currency BRL               another test coin the oracle prices (BRL, MXN)
 //   npm run deploy:pool -- --config                     re-apply POOL_CONFIG to the recorded pool
 //   npm run deploy:pool -- --stock 20 50000             add 20 USDC and 50,000 of the currency
 //
@@ -52,8 +52,11 @@ const deployment = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unkn
   pools?: Record<string, Record<string, unknown> & { contract?: string }>;
 };
 
-const coin = net.stablecoins[currency];
+const coin = net.stablecoins[currency] ?? net.swapCoins[currency];
 if (!coin?.simulated) throw new Error(`${currency} isn't a simulated testnet coin; run npm run sim:setup first`);
+
+/** A new pool's first stock: some USDC and about $1,500 to $2,000 of the currency at the oracle's rate. */
+const FIRST_STOCK: Record<string, [string, string]> = { ARS: ['60', '100000'], BRL: ['12', '10000'], MXN: ['12', '40000'] };
 
 async function run(op: xdr.Operation, label: string, signer = operator) {
   const server = rpcServer(net);
@@ -84,7 +87,7 @@ const config = struct({
 });
 
 const usdToken = tokenContract(net, 'USDC');
-const localToken = tokenContract(net, currency);
+const localToken = new Asset(coin.code, coin.issuer).contractId(net.passphrase);
 
 /** The coin's Stellar Asset Contract, deployed if no one has yet. */
 async function ensureAssetContract() {
@@ -182,7 +185,8 @@ if (flag('--config') >= 0) {
 } else {
   await ensureAssetContract();
   const contract = await deploy();
-  await stock(contract, '60', '100000');
+  const [usd, local] = FIRST_STOCK[currency] ?? ['0', '0'];
+  await stock(contract, usd, local);
 }
 writeFileSync(file, `${JSON.stringify(deployment, null, 2)}\n`);
 console.log('Recorded the pool in deployments/testnet.json');

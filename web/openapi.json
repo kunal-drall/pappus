@@ -95,7 +95,7 @@
     },
     {
       "name": "Swaps",
-      "description": "Swap USDC and local-currency coins at Reflector's FX rate plus a known spread, from an FX Pool contract with trading limits and circuit breakers. Testnet, with simulated pesos."
+      "description": "Swap USDC and local-currency coins at Reflector's FX rate plus a known spread, from an FX Pool contract with trading limits and circuit breakers. Testnet, with test coins: ARS, BRL and MXN."
     }
   ],
   "paths": {

@@ -13,11 +13,11 @@
 // and widens its spread while FX markets are shut at the weekend instead of closing.
 // Pricing mirrors the contract; test/swap.test.ts checks it against the contract's vectors.
 //
-// Testnet only: the pools trade simulated pesos from the Pappus test issuer.
+// Testnet only: the pools trade simulated coins (pesos, reais) from the Pappus test issuer.
 
 import { Account, Address, Asset, Operation, StrKey, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { fromStroops, toStroops } from './amount.ts';
-import { isNetworkName, network, type NetworkConfig, type Stablecoin } from './config.ts';
+import { SIMULATED_CORRIDORS, SWAP_ONLY_COINS, isNetworkName, network, type NetworkConfig, type Stablecoin } from './config.ts';
 import { PappusError } from './errors.ts';
 import { tokenContract } from './account.ts';
 import { balanceOf, loadAccount, type AccountInfo } from './horizon.ts';
@@ -30,7 +30,18 @@ const BPS = 10_000n;
 const WINDOW_SEC = 300;
 const DAY_SEC = 86_400;
 const RESOLUTION_SEC = 300;
-const CURRENCY_NAMES: Record<string, string> = { ARS: 'Argentine peso', PEN: 'Peruvian sol', NGNC: 'Nigerian naira' };
+const CURRENCY_NAMES: Record<string, string> = Object.fromEntries([...SIMULATED_CORRIDORS, ...SWAP_ONLY_COINS].map((c) => [c.code, c.currency]));
+
+/** A coin a pool trades: a payment coin, or a test coin only the pools trade. */
+function poolCoin(net: NetworkConfig, code: string): Stablecoin | undefined {
+  return net.stablecoins[code] ?? net.swapCoins[code];
+}
+
+/** Its Stellar Asset Contract. */
+function coinContract(net: NetworkConfig, code: string): string {
+  const coin = poolCoin(net, code);
+  return coin ? new Asset(coin.code, coin.issuer).contractId(net.passphrase) : tokenContract(net, code);
+}
 
 /** Chain access, replaceable in tests. */
 export const chain = {
@@ -106,7 +117,7 @@ function parsePair(net: NetworkConfig, sellValue: unknown, buyValue: unknown): P
   if (!pools.includes(currency)) {
     throw new PappusError('UNSUPPORTED_PAIR', `swaps are between USDC and ${pools.join(', ')} on testnet: one of sell and buy must be USDC`);
   }
-  const coin = net.stablecoins[currency];
+  const coin = poolCoin(net, currency);
   if (!coin) throw new PappusError('SWAP_UNAVAILABLE', `${currency} isn't issued on testnet yet`, 503);
   return { currency, contract: net.swapPools[currency], coin, usdIn: sell === 'USDC', sell, buy };
 }
@@ -257,7 +268,7 @@ const STATUS_TEXT: Record<PoolStatus, string> = {
 
 function poolView(net: NetworkConfig, currency: string, contract: string, s: PoolState) {
   const now = chain.now();
-  const coin = net.stablecoins[currency];
+  const coin = poolCoin(net, currency);
   const limit = (flow: RawFlow, length: number, max: bigint) => {
     const f = flowNow(flow, now, length);
     return {
@@ -274,7 +285,7 @@ function poolView(net: NetworkConfig, currency: string, contract: string, s: Poo
     currency,
     name: CURRENCY_NAMES[currency] ?? currency,
     contract,
-    asset: { code: currency, issuer: coin?.issuer ?? null, contract: coin ? tokenContract(net, currency) : null, simulated: !!coin?.simulated },
+    asset: { code: currency, issuer: coin?.issuer ?? null, contract: coin ? coinContract(net, currency) : null, simulated: !!coin?.simulated },
     status: s.status,
     statusText: STATUS_TEXT[s.status],
     rate: s.rate === null ? null : formatRate(s.rate),
@@ -325,7 +336,7 @@ function parseTerms(input: Record<string, unknown>): Terms {
 
 async function quoteTerms(t: Terms) {
   const { net, pair, amount } = t;
-  const sellToken = tokenContract(net, pair.usdIn ? 'USDC' : pair.currency);
+  const sellToken = coinContract(net, pair.usdIn ? 'USDC' : pair.currency);
   const [q, state] = await Promise.all([
     read(net, pair.contract, 'quote', [new Address(sellToken).toScVal(), nativeToScVal(amount, { type: 'i128' })]) as Promise<{
       rate: bigint;
@@ -398,17 +409,18 @@ export async function buildSwap(input: Record<string, unknown>) {
 
   const info = await chain.account(net, account);
   if (!info) throw new PappusError('SOURCE_NOT_FOUND', `${account.slice(0, 6)}… doesn't exist on testnet yet; fund it with friendbot first`, 404);
-  const sellCoin = net.stablecoins[pair.usdIn ? 'USDC' : pair.currency];
+  const sellCoin = poolCoin(net, pair.sell)!;
+  const buyCoin = poolCoin(net, pair.buy)!;
   const held = balanceOf(info, sellCoin);
   if (held === null || held < amount) {
     throw new PappusError('INSUFFICIENT_BALANCE', `${account.slice(0, 6)}… holds ${fromStroops(held ?? 0n)} ${pair.sell} and the swap sells ${fromStroops(amount)}`, 422);
   }
-  if (balanceOf(info, net.stablecoins[pair.buy]) === null) {
+  if (balanceOf(info, buyCoin) === null) {
     throw new PappusError(
       'TRUSTLINE_REQUIRED',
       `${account.slice(0, 6)}… can't hold ${pair.buy} yet: sign details.xdr (a trustline) first, then build the swap again`,
       409,
-      { asset: pair.buy, issuer: net.stablecoins[pair.buy].issuer, xdr: await trustlineXdr(net, account, info, net.stablecoins[pair.buy]), networkPassphrase: net.passphrase },
+      { asset: pair.buy, issuer: buyCoin.issuer, xdr: await trustlineXdr(net, account, info, buyCoin), networkPassphrase: net.passphrase },
     );
   }
 
@@ -417,7 +429,7 @@ export async function buildSwap(input: Record<string, unknown>) {
   try {
     tx = await chain.prepare(net, account, pair.contract, 'swap', [
       new Address(account).toScVal(),
-      new Address(tokenContract(net, pair.sell)).toScVal(),
+      new Address(coinContract(net, pair.sell)).toScVal(),
       nativeToScVal(amount, { type: 'i128' }),
       nativeToScVal(minOut, { type: 'i128' }),
     ]);

@@ -455,7 +455,8 @@ curl -X POST https://pappus.dev/v1/hedges/hg_12/settle -H 'content-type: applica
 
       <section id="guide-swap">
         <h2>Swap at the reference rate <span class="status testnet">Testnet</span></h2>
-        <p>Local-currency coins on Stellar trade on thin order books: a large order walks the book, and on a quiet day there may be no book at all. An FX Pool quotes a price instead of matching orders. It's a <a href="https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ">contract</a> that holds both coins and swaps them at <a href="https://reflector.network">Reflector</a>'s FX rate plus a fixed spread, whatever the size within its limits. The same oracle sets the floor for payments, so a business sees one rate everywhere.</p>
+        <p>Local-currency coins on Stellar trade on thin order books: a large order walks the book, and on a quiet day there may be no book at all. An FX Pool quotes a price instead of matching orders. It's a contract that holds USDC and one local coin and swaps them at <a href="https://reflector.network">Reflector</a>'s FX rate plus a fixed spread, whatever the size within its limits. The same oracle sets the floor for payments, so a business sees one rate everywhere.</p>
+        <p>Testnet has one pool per currency, each with its own reserves and limits: <a href="https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ">ARS</a> (Argentine peso), <a href="https://stellar.expert/explorer/testnet/contract/CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP">BRL</a> (Brazilian real) and <a href="https://stellar.expert/explorer/testnet/contract/CATSFEWMSTFLMTJ636F7U5HC5DDMRNE77NPUQ57E5DMXXZ5T4TBTRFWI">MXN</a> (Mexican peso). Each coin is a test asset from the Pappus test issuer. <code>GET /v1/swaps/markets</code> lists them.</p>
         <table class="ruled kv">
           <tbody>
             <tr><th scope="row">Price</th><td>The oracle's rate, in units of the currency per US dollar. Selling dollars gives <code>amount × rate</code> less the spread; selling the currency gives <code>amount ÷ rate</code> less the spread. Both are rounded toward the pool.</td></tr>
@@ -466,13 +467,13 @@ curl -X POST https://pappus.dev/v1/hedges/hg_12/settle -H 'content-type: applica
             <tr><th scope="row">Reserves</th><td>The contract's own balances. The spread stays in the pool. The operator can top it up, withdraw from it or pause it, but can't touch a swap in progress or change the oracle or the coins.</td></tr>
           </tbody>
         </table>
-<pre class="code"><span class="c"># what 10 USDC buys in test pesos right now</span>
+<pre class="code"><span class="c"># what 10 USDC buys in test reais right now (or ARS, MXN)</span>
 curl -X POST https://pappus.dev/v1/swaps/quote -H 'content-type: application/json' \
-  -d '{"sell":"USDC","buy":"ARS","amount":"10"}'
+  -d '{"sell":"USDC","buy":"BRL","amount":"10"}'
 
 <span class="c"># the same swap for your account: an unsigned transaction to sign in your wallet</span>
 curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
-  -d '{"sell":"USDC","buy":"ARS","amount":"10","account":"G…"}'</pre>
+  -d '{"sell":"USDC","buy":"BRL","amount":"10","account":"G…"}'</pre>
         <p>A signed transaction goes to <code>POST /v1/transactions</code>. An account without a trustline for the coin it's buying gets <code>TRUSTLINE_REQUIRED</code>, with an unsigned trustline in <code>details.xdr</code>: sign that first, then build the swap again. <a href="/app#swap">The app</a> runs the same calls with a wallet.</p>
         <p>On testnet the pool trades <code>ARS</code> issued by the Pappus test issuer, not a real peso stablecoin. A mainnet pool needs an anchor partner to supply the currency side of its inventory.</p>
       </section>

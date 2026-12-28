@@ -11,7 +11,10 @@ import { Keypair, scValToNative, type xdr } from '@stellar/stellar-sdk';
 const ONE = 10n ** 14n;
 const UNIT = 10_000_000n;
 const POOL = 'CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ';
-process.env.PAPPUS_TESTNET_SWAP_POOLS = `ARS=${POOL}`;
+const BRL_POOL = 'CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP';
+/** The test BRL's asset contract, as deployed on testnet. */
+const BRL_TOKEN = 'CB6HSQRS3U3YHQX5FVOIC7E5MWY3HXTQG7BJ576QHVOZPCQJEQARM66Y';
+process.env.PAPPUS_TESTNET_SWAP_POOLS = `ARS=${POOL},BRL=${BRL_POOL}`;
 
 const { chain, fill, isWeekend, poolStatus, rateOf, formatRate } = await import('../src/swap.ts');
 const { network } = await import('../src/config.ts');
@@ -211,4 +214,32 @@ test('building a swap checks the balance and trustline, then writes the minimum 
   });
   const tooLoose = await post('/v1/swaps', { ...terms, maxSlippagePercent: '5' });
   assert.equal(tooLoose.body.error.code, 'TOLERANCE_TOO_HIGH');
+});
+
+test('a pool-only coin swaps like the others, but quotes and the relayer leave it out', async () => {
+  const brl = net.swapCoins.BRL;
+  assert.ok(brl, 'BRL is a pool-only test coin');
+  assert.equal(net.stablecoins.BRL, undefined);
+  // The relayer's allowlist and payment links know coins by tokenContract, which doesn't know BRL.
+  assert.throws(() => tokenContract(net, 'BRL'), /token must be XLM or one of/);
+  const quote = await post('/v1/quotes', { network: 'testnet', from: 'USDC', to: 'BRL', amount: '10' });
+  assert.equal(quote.body.error.code, 'UNSUPPORTED_ASSET');
+
+  const markets = await get('/v1/swaps/markets?network=testnet');
+  const pool = markets.body.pools.find((p: Loose) => p.currency === 'BRL');
+  assert.equal(pool.name, 'Brazilian real');
+  assert.deepEqual(pool.asset, { code: 'BRL', issuer: brl.issuer, contract: BRL_TOKEN, simulated: true });
+
+  const buying = { network: 'testnet', sell: 'USDC', buy: 'BRL', amount: '10', account: trader };
+  const untrusted = await post('/v1/swaps', buying);
+  assert.equal(untrusted.body.error.code, 'TRUSTLINE_REQUIRED');
+  assert.equal(untrusted.body.error.details.issuer, brl.issuer);
+  account.balances.push({ asset_type: 'credit_alphanum4', asset_code: 'BRL', asset_issuer: brl.issuer, balance: '20.0000000' });
+  const built = await post('/v1/swaps', buying);
+  assert.equal(built.status, 200, JSON.stringify(built.body));
+  assert.equal(prepared.at(-1)?.contract, BRL_POOL);
+
+  const selling = await post('/v1/swaps', { ...buying, sell: 'BRL', buy: 'USDC', amount: '20' });
+  assert.equal(selling.status, 200, JSON.stringify(selling.body));
+  assert.deepEqual(prepared.at(-1)?.args.slice(0, 2), [trader, BRL_TOKEN]);
 });
