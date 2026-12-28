@@ -889,10 +889,34 @@ export interface CctpCompleteParams {
   submitter?: string;
 }
 
+/** One CCTP message from the burn, minted (or not) on Stellar. */
+export type CctpMint =
+  | { nonce: string; status: 'forwarded'; stellarTxHash: string; explorer: string }
+  | { nonce: string; status: 'failed'; error: { code: string; message: string } };
+
 export type CctpCompletion =
   | { status: 'pending'; detail: string }
-  | { status: 'forwarded'; stellarTxHash: string; explorer: string }
-  | { status: 'ready_to_submit'; xdr: string; networkPassphrase: string; next: string };
+  | {
+      status: 'forwarded';
+      /** The first mint's transaction. */
+      stellarTxHash: string;
+      explorer: string;
+      /** Every message minted in this call; a burn can emit several. */
+      messages: CctpMint[];
+      /** Messages still awaiting attestation, or beyond this call's limit of 10: complete again for them. */
+      waiting: number;
+      detail?: string;
+    }
+  | {
+      status: 'ready_to_submit';
+      /** The first transaction. */
+      xdr: string;
+      /** One prepared mint per message. */
+      transactions: Array<{ nonce: string; xdr: string }>;
+      waiting: number;
+      networkPassphrase: string;
+      next: string;
+    };
 
 // ---------------------------------------------------------------------------
 // Simulator (testnet)

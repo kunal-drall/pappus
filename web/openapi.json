@@ -1077,7 +1077,7 @@
           "Deposits"
         ],
         "summary": "Complete a CCTP deposit",
-        "description": "Finishes a CCTP deposit on Stellar with the CctpForwarder's mint_and_forward once Circle has attested the burn; until then the status is pending. On testnet with a configured relayer Pappus submits the mint and pays the fee (forwarded); otherwise it returns a transaction for submitter to sign (ready_to_submit). Limited to 30 requests per client per hour.",
+        "description": "Finishes a CCTP deposit on Stellar with the CctpForwarder's mint_and_forward once Circle has attested the burn; until then the status is pending. A burn that emitted several messages gets a mint for each one addressed to the Stellar forwarder, up to 10 per call. On testnet with a configured relayer Pappus submits the mints and pays the fees (forwarded); otherwise it returns transactions for submitter to sign (ready_to_submit). Limited to 30 requests per client per hour.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -1134,7 +1134,7 @@
           },
           "422": {
             "$ref": "#/components/responses/Unprocessable",
-            "description": "SIMULATION_FAILED: the mint would fail. Or IDEMPOTENCY_KEY_REUSED."
+            "description": "SIMULATION_FAILED: the mint would fail. NO_STELLAR_MESSAGE: the burn has no message for the Stellar forwarder. Or IDEMPOTENCY_KEY_REUSED."
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -5145,11 +5145,13 @@
       },
       "CctpDepositForwarded": {
         "type": "object",
-        "description": "Pappus submitted mint_and_forward on Stellar and paid the fee.",
+        "description": "Pappus submitted mint_and_forward on Stellar for each attested message from the burn that the forwarder can mint, and paid the fees. stellarTxHash and explorer are the first mint's.",
         "required": [
           "status",
           "stellarTxHash",
-          "explorer"
+          "explorer",
+          "messages",
+          "waiting"
         ],
         "properties": {
           "status": {
@@ -5161,15 +5163,73 @@
           },
           "explorer": {
             "$ref": "#/components/schemas/ExplorerUrl"
+          },
+          "messages": {
+            "type": "array",
+            "description": "One entry per message minted in this call.",
+            "items": {
+              "type": "object",
+              "required": [
+                "nonce",
+                "status"
+              ],
+              "properties": {
+                "nonce": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{64}$",
+                  "description": "The CCTP message nonce."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "forwarded",
+                    "failed"
+                  ]
+                },
+                "stellarTxHash": {
+                  "$ref": "#/components/schemas/TransactionHash"
+                },
+                "explorer": {
+                  "$ref": "#/components/schemas/ExplorerUrl"
+                },
+                "error": {
+                  "type": "object",
+                  "description": "Why this message couldn't be minted, for example because it already was.",
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "waiting": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Messages from this burn still awaiting Circle's attestation (or beyond this call's limit of 10); complete again for them."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Present when messages are still waiting."
           }
         }
       },
       "CctpDepositReadyToSubmit": {
         "type": "object",
-        "description": "No relayer: sign this with submitter and POST it to /v1/transactions.",
+        "description": "No relayer: sign each transaction with submitter and POST it to /v1/transactions. xdr is the first one's.",
         "required": [
           "status",
           "xdr",
+          "transactions",
+          "waiting",
           "networkPassphrase",
           "next"
         ],
@@ -5181,6 +5241,33 @@
           "xdr": {
             "type": "string",
             "description": "Prepared mint_and_forward transaction for submitter to sign, base64 XDR."
+          },
+          "transactions": {
+            "type": "array",
+            "description": "One prepared mint_and_forward per attested message the forwarder can mint.",
+            "items": {
+              "type": "object",
+              "required": [
+                "nonce",
+                "xdr"
+              ],
+              "properties": {
+                "nonce": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{64}$",
+                  "description": "The CCTP message nonce."
+                },
+                "xdr": {
+                  "type": "string",
+                  "description": "Prepared transaction for submitter to sign, base64 XDR."
+                }
+              }
+            }
+          },
+          "waiting": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Messages from this burn still awaiting Circle's attestation (or beyond this call's limit of 10); complete again for them."
           },
           "networkPassphrase": {
             "type": "string"

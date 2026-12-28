@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair } from '@stellar/stellar-sdk';
-import { contractToBytes32, forwarderHookData } from '../src/cctp.ts';
+import { contractToBytes32, forwardable, forwarderHookData, messageHeader } from '../src/cctp.ts';
 import { DEPOSIT_FOR_BURN_WITH_HOOK, encodeApprove, encodeDepositForBurnWithHook, selector } from '../src/evm-abi.ts';
 import { network } from '../src/config.ts';
 import { PappusError } from '../src/errors.ts';
@@ -73,4 +73,44 @@ test('depositForBurnWithHook calldata layout', () => {
   assert.equal(uintAt(8), 88n, 'hookData length');
   assert.equal(bytes.subarray(4 + 9 * 32, 4 + 9 * 32 + 88).toString('hex'), hookData.slice(2));
   assert.equal(bytes.length, 4 + 9 * 32 + 96, 'hookData padded to a 32-byte boundary');
+});
+
+/** A CCTP V2 message: 148-byte header, then a body. */
+function cctpMessage(destinationDomain: number, destinationCaller: string, nonceByte: number): string {
+  const header = Buffer.alloc(148);
+  header.writeUInt32BE(1, 0); // version
+  header.writeUInt32BE(6, 4); // source: Base Sepolia
+  header.writeUInt32BE(destinationDomain, 8);
+  header.fill(nonceByte, 12, 44);
+  Buffer.from(destinationCaller.slice(2), 'hex').copy(header, 108);
+  return `0x${Buffer.concat([header, Buffer.alloc(100, 9)]).toString('hex')}`;
+}
+
+test('message header: destination domain, nonce and caller', () => {
+  const forwarder = contractToBytes32(FORWARDER);
+  const header = messageHeader(cctpMessage(27, forwarder, 0xaa));
+  assert.equal(header?.destinationDomain, 27);
+  assert.equal(header?.nonce, `0x${'aa'.repeat(32)}`);
+  assert.equal(header?.destinationCaller, forwarder);
+  assert.equal(messageHeader('0x'), null, 'a message not yet attested has no bytes');
+  assert.equal(messageHeader('0x1234'), null);
+});
+
+test('every attested message for the Stellar forwarder is minted, not just the first', () => {
+  const forwarder = contractToBytes32(FORWARDER);
+  const other = `0x${'11'.repeat(32)}`;
+  const { ready, waiting } = forwardable(
+    [
+      { status: 'complete', message: cctpMessage(0, forwarder, 1), attestation: '0x01' }, // to Ethereum
+      { status: 'complete', message: cctpMessage(27, forwarder, 2), attestation: '0x02' },
+      { status: 'complete', message: cctpMessage(27, other, 3), attestation: '0x03' }, // another caller
+      { status: 'pending_confirmations', message: '0x', attestation: 'PENDING' },
+      { status: 'complete', message: cctpMessage(27, forwarder.toUpperCase().replace('0X', '0x'), 4), attestation: '0x04' },
+    ],
+    27,
+    forwarder,
+  );
+  assert.deepEqual(ready.map((m) => m.attestation), ['0x02', '0x04']);
+  assert.deepEqual(ready.map((m) => m.nonce), [`0x${'02'.repeat(32)}`, `0x${'04'.repeat(32)}`]);
+  assert.equal(waiting, 1);
 });

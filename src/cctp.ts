@@ -52,6 +52,8 @@ export const SOURCE_CHAINS: Record<string, SourceChain> = {
 };
 
 const USDC_EVM_DECIMALS = 6;
+/** Most messages from one burn that one completion call mints; the rest wait for the next call. */
+export const MAX_MESSAGES_PER_CALL = 10;
 const STANDARD_TRANSFER = 2000; // finality threshold; Fast Transfer isn't offered to Stellar
 const DEFAULT_MAX_FEE = 500n; // 0.0005 USDC, as in Circle's Stellar quickstart
 
@@ -148,20 +150,52 @@ export async function prepareDeposit(input: { sourceChain?: unknown; amount?: un
   };
 }
 
-interface IrisMessage {
+export interface IrisMessage {
   message: string;
   attestation: string;
   status: string;
 }
 
-async function fetchAttestation(net: NetworkConfig, domain: number, txHash: string): Promise<IrisMessage | null> {
+/** The CCTP V2 message header fields Pappus checks (MessageV2: version, source and destination domains, nonce, sender, recipient, destination caller, ...). */
+export function messageHeader(hex: string): { destinationDomain: number; nonce: Hex; destinationCaller: Hex } | null {
+  const raw = hex.replace(/^0x/, '');
+  if (!/^[0-9a-fA-F]*$/.test(raw)) return null;
+  const bytes = Buffer.from(raw, 'hex');
+  if (bytes.length < 148) return null;
+  return {
+    destinationDomain: bytes.readUInt32BE(8),
+    nonce: `0x${bytes.subarray(12, 44).toString('hex')}`,
+    destinationCaller: `0x${bytes.subarray(108, 140).toString('hex')}`,
+  };
+}
+
+/**
+ * One burn transaction can emit several CCTP messages. The ones the forwarder can
+ * mint are attested, addressed to Stellar's domain and callable only by the
+ * forwarder; messages still awaiting attestation are counted as waiting.
+ */
+export function forwardable(messages: IrisMessage[], domain: number, forwarder: Hex): { ready: Array<IrisMessage & { nonce: Hex }>; waiting: number } {
+  const ready: Array<IrisMessage & { nonce: Hex }> = [];
+  let waiting = 0;
+  for (const m of messages) {
+    if (m.status !== 'complete') {
+      waiting += 1;
+      continue;
+    }
+    const header = messageHeader(m.message);
+    if (!header || header.destinationDomain !== domain || header.destinationCaller !== forwarder.toLowerCase()) continue;
+    ready.push({ ...m, nonce: header.nonce });
+  }
+  return { ready, waiting };
+}
+
+async function fetchMessages(net: NetworkConfig, domain: number, txHash: string): Promise<IrisMessage[]> {
   const url = `${net.cctp.irisUrl}/v2/messages/${domain}?transactionHash=${txHash}`;
   const response = await fetch(url, { headers: { accept: 'application/json' } });
-  if (response.status === 404) return null;
+  if (response.status === 404) return [];
   if (!response.ok) throw new PappusError('ATTESTATION_ERROR', `Circle attestation API returned ${response.status}`, 502);
   const body = (await response.json()) as { messages?: IrisMessage[] };
-  const message = body.messages?.[0];
-  return message && message.status === 'complete' ? message : null;
+  return Array.isArray(body.messages) ? body.messages : [];
 }
 
 const hexBytes = (hex: string) => xdr.ScVal.scvBytes(Buffer.from(hex.replace(/^0x/, ''), 'hex'));
@@ -177,29 +211,56 @@ export async function completeDeposit(input: { sourceChain?: unknown; txHash?: u
   const txHash = String(input.txHash ?? '');
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw new PappusError('INVALID_HASH', 'txHash must be a 0x-prefixed EVM tx hash');
 
-  const attested = await fetchAttestation(net, chain.domain, txHash);
-  if (!attested) {
+  const messages = await fetchMessages(net, chain.domain, txHash);
+  const found = forwardable(messages, net.cctp.domain, contractToBytes32(net.cctp.forwarder));
+  const ready = found.ready.slice(0, MAX_MESSAGES_PER_CALL);
+  const waiting = found.waiting + (found.ready.length - ready.length);
+  if (ready.length === 0) {
+    if (messages.length > 0 && waiting === 0) {
+      throw new PappusError('NO_STELLAR_MESSAGE', 'this burn has no CCTP message for the Stellar forwarder to mint', 422);
+    }
     return { status: 'pending', detail: 'Circle has not attested this burn yet; Standard Transfers take several minutes. Retry shortly.' };
   }
-  const args = [hexBytes(attested.message), hexBytes(attested.attestation)];
+  const argsFor = (m: IrisMessage) => [hexBytes(m.message), hexBytes(m.attestation)];
+  const more = waiting > 0 ? ` ${waiting} more message${waiting === 1 ? ' is' : 's are'} still awaiting attestation; retry for ${waiting === 1 ? 'it' : 'them'}.` : '';
 
   const relayerSecret = process.env.PAPPUS_RELAYER_SECRET?.trim();
   if (relayerSecret && isNetworkName(net.name) && net.name === 'testnet') {
     const relayer = Keypair.fromSecret(relayerSecret);
-    const tx = await prepareContractCall(net, relayer.publicKey(), net.cctp.forwarder, 'mint_and_forward', args);
-    const result = await signAndSubmit(net, tx, relayer);
-    return { status: 'forwarded', stellarTxHash: result.hash, explorer: `${net.explorerUrl}/tx/${result.hash}` };
+    const results: Array<{ nonce: Hex; status: 'forwarded'; stellarTxHash: string; explorer: string } | { nonce: Hex; status: 'failed'; error: { code: string; message: string } }> = [];
+    let firstError: unknown = null;
+    for (const m of ready) {
+      try {
+        const tx = await prepareContractCall(net, relayer.publicKey(), net.cctp.forwarder, 'mint_and_forward', argsFor(m));
+        const result = await signAndSubmit(net, tx, relayer);
+        results.push({ nonce: m.nonce, status: 'forwarded', stellarTxHash: result.hash, explorer: `${net.explorerUrl}/tx/${result.hash}` });
+      } catch (error) {
+        if (!(error instanceof PappusError)) throw error;
+        firstError ??= error;
+        results.push({ nonce: m.nonce, status: 'failed', error: { code: error.code, message: error.message } });
+      }
+    }
+    const sent = results.find((r) => r.status === 'forwarded');
+    // A single message that can't be minted (already minted, say) is an error, as before.
+    if (!sent) throw firstError;
+    return { status: 'forwarded', stellarTxHash: sent.stellarTxHash, explorer: sent.explorer, messages: results, waiting, ...(more ? { detail: more.trim() } : {}) };
   }
 
   const submitter = String(input.submitter ?? '');
   if (!StrKey.isValidEd25519PublicKey(submitter)) {
     throw new PappusError('SUBMITTER_REQUIRED', 'no relayer configured: pass submitter (G...) to get a transaction to sign');
   }
-  const tx = await prepareContractCall(net, submitter, net.cctp.forwarder, 'mint_and_forward', args);
+  const transactions: Array<{ nonce: Hex; xdr: string }> = [];
+  for (const m of ready) {
+    const tx = await prepareContractCall(net, submitter, net.cctp.forwarder, 'mint_and_forward', argsFor(m));
+    transactions.push({ nonce: m.nonce, xdr: tx.toXDR() });
+  }
   return {
     status: 'ready_to_submit',
-    xdr: tx.toXDR(),
+    xdr: transactions[0].xdr,
+    transactions,
+    waiting,
     networkPassphrase: net.passphrase,
-    next: 'Sign with the submitter account and POST to /v1/transactions.',
+    next: `Sign ${transactions.length === 1 ? 'it' : 'each transaction'} with the submitter account and POST to /v1/transactions.${more}`,
   };
 }

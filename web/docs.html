@@ -639,7 +639,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
         <h3 class="endpoint"><span class="method">POST</span> /v1/deposits/cctp</h3>
         <p><code>sourceChain</code> (<code>ethereum-sepolia</code>, <code>base-sepolia</code>, <code>arc-testnet</code>), <code>amount</code>, <code>recipient</code> (G… or C…), optional <code>maxFee</code>. Returns <code>calls[]</code> (each with <code>to</code>, <code>data</code>, <code>value</code>), <code>expectedOnStellar</code> and any <code>warnings</code>, such as a recipient with no USDC trustline.</p>
         <h3 class="endpoint"><span class="method">POST</span> /v1/deposits/cctp/complete</h3>
-        <p><code>sourceChain</code>, <code>txHash</code>, optional <code>submitter</code>. Returns <code>status</code>: <code>pending</code> while Circle attests, <code>forwarded</code> with the Stellar hash when Pappus relayed the mint, or <code>ready_to_submit</code> with an <code>xdr</code>.</p>
+        <p><code>sourceChain</code>, <code>txHash</code>, optional <code>submitter</code>. Returns <code>status</code>: <code>pending</code> while Circle attests, <code>forwarded</code> with the Stellar hash when Pappus relayed the mint, or <code>ready_to_submit</code> with an <code>xdr</code>. A burn can emit several messages: each one addressed to the Stellar forwarder gets its own mint, up to 10 per call, listed in <code>messages[]</code> (or <code>transactions[]</code> to sign), and <code>waiting</code> counts those still awaiting attestation.</p>
       </section>
 
       <section id="ref-cashouts" class="ref">
@@ -736,7 +736,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
             <tr><td><code>LINK_NOT_FOUND</code>, <code>LINK_INACTIVE</code>, <code>TOO_MANY_LINKS</code></td><td>No such payment link for this workspace (404); the merchant switched it off (410); or a mode already has 500 links (409).</td></tr>
             <tr><td><code>INVALID_DESCRIPTION</code></td><td>A payment link's description isn't plain text of at most 280 characters.</td></tr>
             <tr><td><code>CASHOUT_NOT_FOUND</code>, <code>CASHOUT_NOT_READY</code>, <code>CASHOUT_PAYMENT_SENT</code></td><td>No such cash-out for this workspace (404); the anchor isn't waiting for the payment yet: finish its form first (409); or the payment for this cash-out is already in a ledger and the anchor hasn't seen it yet, so no second one is built (409, with its <code>hash</code>).</td></tr>
-            <tr><td><code>UNSUPPORTED_CHAIN</code>, <code>INVALID_HASH</code>, <code>ATTESTATION_ERROR</code>, <code>SUBMITTER_REQUIRED</code></td><td>CCTP inputs, or Circle's attestation service.</td></tr>
+            <tr><td><code>UNSUPPORTED_CHAIN</code>, <code>INVALID_HASH</code>, <code>ATTESTATION_ERROR</code>, <code>SUBMITTER_REQUIRED</code>, <code>NO_STELLAR_MESSAGE</code></td><td>CCTP inputs, Circle's attestation service, or a burn with no message for the Stellar forwarder.</td></tr>
             <tr><td><code>HORIZON_ERROR</code>, <code>SIMULATION_FAILED</code>, <code>TIMEOUT</code></td><td>A Stellar service failed or was slow; retry.</td></tr>
             <tr><td><code>INVALID_ARGUMENTS</code></td><td>From the MCP server: a tool's arguments don't match its input schema; the message names the field.</td></tr>
             <tr><td><code>UNAUTHENTICATED</code>, <code>INVALID_API_KEY</code>, <code>API_KEY_REVOKED</code></td><td>The endpoint needs a secret key and none was sent, or the key is unknown or revoked (401).</td></tr>
