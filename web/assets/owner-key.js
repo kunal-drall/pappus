@@ -3,8 +3,11 @@
 // The owner key is ML-DSA-44 (FIPS 204). Its 32-byte seed comes from
 // crypto.getRandomValues, is sealed with a passphrase (PBKDF2-SHA-256, 600,000
 // rounds, to an AES-256-GCM key) and kept in localStorage. The backup file holds
-// the sealed seed, so it needs the passphrase too. Only public keys and
-// signatures ever leave this browser.
+// the sealed seed, so it needs the passphrase too. Agent secret keys kept here are
+// sealed too, with a key derived from the owner's seed, so they open only while
+// the owner key is unlocked. Only public keys and signatures ever leave this browser.
+
+import { checkPrepared } from '/assets/auth-check.js';
 
 export const STORE = {
   owner: 'pappus.v1.owner',
@@ -52,6 +55,7 @@ export async function storeOwner(seed, passphrase, extra = {}) {
   const record = { v: 1, publicKey: hex(keys.publicKey), sealed: true, salt: hex(salt), iv: hex(iv), ct: hex(ct), createdAt: Date.now(), ...extra };
   localStorage.setItem(STORE.owner, JSON.stringify(record));
   owner = { ...keys, seed };
+  await sealStoredAgents();
   return record;
 }
 
@@ -68,6 +72,7 @@ export async function unlockWith(passphrase) {
   const keys = (await pq()).keygen(seed);
   if (hex(keys.publicKey) !== record.publicKey) throw new Error('This passphrase opens a different key.');
   owner = { ...keys, seed };
+  await sealStoredAgents().catch(() => undefined);
 }
 
 /** Keys stored unsealed by earlier versions of the dashboard load without a passphrase. */
@@ -88,7 +93,7 @@ export function askUnlock() {
   $('unlock-pass').value = '';
   return new Promise((resolve) => {
     const onSubmit = async (event) => {
-      if (event.submitter?.value !== 'ok') return;
+      if (event.submitter && event.submitter.value !== 'ok') return;
       event.preventDefault();
       try {
         $('unlock-ok').disabled = true;
@@ -100,11 +105,16 @@ export function askUnlock() {
         $('unlock-ok').disabled = false;
       }
     };
+    // "Not now" is type="button", so Enter in the passphrase field submits "Unlock".
+    const cancel = dialog.querySelector('button[value="cancel"]');
+    const onCancel = () => dialog.close('cancel');
+    cancel?.addEventListener('click', onCancel);
     $('unlock-form').addEventListener('submit', onSubmit);
     dialog.addEventListener(
       'close',
       () => {
         $('unlock-form').removeEventListener('submit', onSubmit);
+        cancel?.removeEventListener('click', onCancel);
         resolve(Boolean(owner));
       },
       { once: true },
@@ -194,6 +204,58 @@ export function upsertAgent(agent) {
 
 export const markAgents = (predicate, patch) => saveAgents(loadAgents().map((a) => (predicate(a) ? { ...a, ...patch } : a)));
 
+/** AES-GCM key for agent secrets, derived from the owner's seed: there only while the owner key is unlocked. */
+async function agentSealKey() {
+  if (!owner) throw Object.assign(new Error('Unlock your owner key first.'), { code: 'KEY_LOCKED' });
+  const base = await crypto.subtle.importKey('raw', owner.seed, 'HKDF', false, ['deriveKey']);
+  const info = new TextEncoder().encode('pappus agent secrets v1');
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+async function sealSecret(secretHex, publicKey) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const additionalData = new TextEncoder().encode(publicKey);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, await agentSealKey(), unhex(secretHex));
+  return { iv: hex(iv), ct: hex(new Uint8Array(ct)) };
+}
+
+/** Whether this browser holds the agent's secret key (sealed, or in the clear from an earlier version). */
+export const hasAgentSecret = (agent) => Boolean(agent?.secret || agent?.sealedSecret);
+
+/** The agent's secret key as hex. A sealed secret needs the owner key unlocked first. */
+export async function agentSecret(agent) {
+  if (agent.secret) return agent.secret;
+  if (!agent.sealedSecret) throw new Error('This browser has no secret key for that agent.');
+  const s = agent.sealedSecret;
+  try {
+    const additionalData = new TextEncoder().encode(agent.publicKey);
+    return hex(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unhex(s.iv), additionalData }, await agentSealKey(), unhex(s.ct))));
+  } catch (error) {
+    if (error.code === 'KEY_LOCKED') throw error;
+    throw new Error('This agent’s secret was sealed by a different owner key, so this browser can’t open it.');
+  }
+}
+
+/** Keep a new agent with its secret sealed. Needs the owner key unlocked. */
+export async function storeAgent(agent, secretHex) {
+  upsertAgent({ ...agent, sealedSecret: await sealSecret(secretHex, agent.publicKey) });
+}
+
+/** Seal agent secrets that earlier versions kept in the clear. Runs whenever the owner key opens. */
+export async function sealStoredAgents() {
+  if (!owner) return;
+  const agents = loadAgents();
+  if (!agents.some((a) => a.secret)) return;
+  const sealed = await Promise.all(
+    agents.map(async (a) => {
+      if (!a.secret) return a;
+      const { secret, ...rest } = a;
+      return { ...rest, sealedSecret: await sealSecret(secret, a.publicKey) };
+    }),
+  );
+  saveAgents(sealed);
+}
+
 // --- Signing account calls ----------------------------------------------------------
 
 /**
@@ -202,13 +264,15 @@ export const markAgents = (predicate, patch) => saveAgents(loadAgents().map((a) 
  */
 export async function accountCall(api, address, action, signer) {
   const prepared = await api(`/v1/accounts/${address}/calls`, { network: 'testnet', action });
-  const payload = unhex(prepared.payload);
+  // Sign only what was asked for: the payload must hash this exact call on this account.
+  const payload = await checkPrepared(address, action, prepared);
   let signature;
   if (signer.type === 'owner') {
     if (!owner) throw Object.assign(new Error('Unlock your owner key first.'), { code: 'KEY_LOCKED' });
     signature = { type: 'owner', signature: hex((await pq()).sign(payload, owner.secretKey)) };
   } else {
-    signature = { type: 'agent', publicKey: signer.agent.publicKey, signature: hex((await ed()).sign(payload, unhex(signer.agent.secret))) };
+    const secret = await agentSecret(signer.agent);
+    signature = { type: 'agent', publicKey: signer.agent.publicKey, signature: hex((await ed()).sign(payload, unhex(secret))) };
   }
   return api(`/v1/accounts/${address}/calls/submit`, {
     network: 'testnet',

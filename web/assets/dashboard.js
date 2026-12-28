@@ -4,12 +4,14 @@
 
 import {
   accountCall,
+  agentSecret,
   askUnlock,
   currentOwner,
   downloadBackup,
   ed,
   fingerprint,
   forgetEverything,
+  hasAgentSecret,
   loadAgents,
   loadOwner,
   lockOwner,
@@ -20,11 +22,13 @@ import {
   requireOwner,
   restoreBackup,
   saveAgents,
+  storeAgent,
   storeOwner,
   updateOwnerRecord,
   upsertAgent,
 } from '/assets/owner-key.js';
 import { amount as fmtAmount, describe, explainRefusal, periodWords, shortKey, when } from '/assets/agent-terms.js';
+import { formatAmount } from '/assets/money.js';
 
 const $ = (id) => document.getElementById(id);
 const ORIGIN = location.origin;
@@ -33,8 +37,8 @@ const STORE = { owner: 'pappus.v1.owner', address: 'pappus.v1.address', agents: 
 
 export const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const number = (value, digits = 2) =>
-  value === null || value === undefined || value === '' ? '—' : Number(value).toLocaleString('en-US', { maximumFractionDigits: digits });
+/** A decimal string for display, escaped: cut to `digits` places, never rounded up. */
+const number = (value, digits = 2) => (value === null || value === undefined || value === '' ? '—' : esc(formatAmount(value, { max: digits })));
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 const unhex = (text) => Uint8Array.from(text.match(/.{2}/g) ?? [], (b) => parseInt(b, 16));
 export const short = (text, n = 6) => (text && text.length > n * 2 + 1 ? `${text.slice(0, n)}…${text.slice(-n)}` : text);
@@ -949,7 +953,7 @@ function agentCard(a) {
         .join('')}</ul></details>`
     : '';
   const tryIt =
-    a.secret && live
+    hasAgentSecret(a) && live
       ? `<details class="try">
           <summary>Try it as this agent</summary>
           <form class="inline-form agent-pay" data-key="${esc(a.publicKey)}" novalidate>
@@ -959,9 +963,10 @@ function agentCard(a) {
             <button class="btn" type="submit">Pay, signed by the agent</button>
           </form>
           <div class="actions">
-            ${copyButton(a.secret, 'Copy agent secret for your server')}
+            <button class="btn quiet small" type="button" data-action="copy-secret" data-key="${esc(a.publicKey)}">Copy agent secret for your server</button>
             <button class="btn quiet small" type="button" data-action="self-remove" data-key="${esc(a.publicKey)}">Let the agent remove itself</button>
           </div>
+          <p class="fine">The agent’s secret key is sealed in this browser with your owner key, so these ask you to unlock it first.</p>
         </details>`
       : '';
   const actions = live || info?.status === 'expired'
@@ -1150,7 +1155,7 @@ function bindAgentsStep(address) {
       who: 'You, owner key',
       what: (ok) => `${ok ? 'Gave' : "Couldn't give"} ${label} up to ${l.perPeriod} ${token} ${periodWords(terms.periodHours).per}`,
       task: () => call({ type: 'add_agent', agent: publicKey, ...terms }, { type: 'owner' }),
-      onSuccess: () => upsertAgent({ label, publicKey, secret: hex(secret), source: 'dashboard', addedAt: Date.now() }),
+      onSuccess: () => storeAgent({ label, publicKey, source: 'dashboard', addedAt: Date.now() }, hex(secret)),
     });
   });
 
@@ -1171,8 +1176,16 @@ function bindAgentsStep(address) {
         if (returnUrl) body.returnUrl = returnUrl;
         const g = await api('/v1/grants', body);
         const secret = $('gr-key').dataset.secret;
+        const agent = { label: g.terms.label, publicKey: g.terms.agent, pending: true, grantId: g.id, approveUrl: g.approveUrl, source: 'approval', addedAt: Date.now() };
+        let kept = '';
         if (secret && $('gr-key').value.trim() === g.terms.agent) {
-          upsertAgent({ label: g.terms.label, publicKey: g.terms.agent, secret, pending: true, grantId: g.id, approveUrl: g.approveUrl, source: 'approval', addedAt: Date.now() });
+          // The secret is kept only sealed with the owner key; without it, it is shown once to copy.
+          if (await requireOwner()) await storeAgent(agent, secret);
+          else {
+            upsertAgent(agent);
+            kept = `<p class="fine">Your owner key stayed locked, so this browser didn't keep the agent's secret key. Copy it now; it isn't shown again.</p><div class="copy-row">${copyButton(secret, 'Copy agent secret')}</div>`;
+          }
+          delete $('gr-key').dataset.secret;
           renderAgentCards();
         }
         const local = `/approve?grant=${encodeURIComponent(g.id)}`;
@@ -1181,6 +1194,7 @@ function bindAgentsStep(address) {
           <pre class="code xdr">${esc(g.approveUrl)}</pre>
           <div class="copy-row">${copyButton(g.approveUrl, 'Copy link')}<a class="btn quiet small" href="${esc(local)}">Open it here</a></div>
           <p class="fine">The app can check on it with <code>GET /v1/grants/${esc(shortKey(g.id, 6))}</code>.</p>
+          ${kept}
         </div>`;
       } catch (error) {
         result.innerHTML = errorBox(error);
@@ -1232,7 +1246,17 @@ function bindAgentsStep(address) {
           agentInfo.set(agent.publicKey, { missing: true });
         },
       });
+    } else if (button.dataset.action === 'copy-secret') {
+      if (agent.sealedSecret && !(await requireOwner())) return;
+      try {
+        await navigator.clipboard.writeText(await agentSecret(agent));
+        button.textContent = 'Copied';
+        setTimeout(() => (button.textContent = 'Copy agent secret for your server'), 1500);
+      } catch (error) {
+        button.insertAdjacentHTML('afterend', errorBox(error));
+      }
     } else if (button.dataset.action === 'self-remove') {
+      if (agent.sealedSecret && !(await requireOwner())) return;
       await runLogged(button, {
         who: `${agent.label}, agent key`,
         what: (ok) => (ok ? `${agent.label} removed itself from the account` : `${agent.label} couldn't remove itself`),
@@ -1245,16 +1269,18 @@ function bindAgentsStep(address) {
     }
   });
 
-  $('agent-list').addEventListener('submit', (event) => {
+  $('agent-list').addEventListener('submit', async (event) => {
     const form = event.target.closest('form.agent-pay');
     if (!form) return;
     event.preventDefault();
     const agent = agentByKey(form.dataset.key);
+    const button = submitter(event);
+    if (agent.sealedSecret && !(await requireOwner())) return;
     const id = `agent-${agent.publicKey.slice(0, 16)}`;
     const amount = $(`${id}-amount`).value.trim();
     const token = $(`${id}-token`).value;
     const to = $(`${id}-to`).value.trim();
-    runLogged(submitter(event), {
+    runLogged(button, {
       who: `${agent.label}, agent key`,
       what: (ok) => `${ok ? 'Sent' : "Didn't send"} ${amount} ${token} to ${shortKey(to, 4)}`,
       task: () => call({ type: 'transfer', token, to, amount }, { type: 'agent', agent }),
