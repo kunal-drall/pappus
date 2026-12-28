@@ -4,6 +4,7 @@
 
 import { loaders, api, esc, errorBox, busy, copyButton, short } from '/assets/dashboard.js';
 import { wallets, walletById, checkNetwork, WalletError } from '/assets/wallet.js';
+import { formatAmount } from '/assets/money.js';
 
 const $ = (id) => document.getElementById(id);
 const RESUME_KEY = 'pappus.cashout';
@@ -34,16 +35,15 @@ const flow = {
   cashout: null,
   url: null, // the anchor's page: shown once by the API, kept only in this tab
   built: null, // a payment waiting for a pasted signature
+  sent: null, // { hash } once the payment is sent: no second payment while the anchor catches up
   error: null,
   timer: 0,
 };
 
 const browserWallet = () => walletById(flow.wallet);
 
-const amount = (value, dp = 2) => {
-  const n = Number(value);
-  return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: dp }) : esc(value);
-};
+/** A decimal string for display, escaped: cut to `dp` places, never rounded up. */
+const amount = (value, dp = 2) => esc(formatAmount(value, { max: dp }));
 
 function stage() {
   const c = flow.cashout;
@@ -76,7 +76,7 @@ function render() {
 function doneNote(i) {
   const c = flow.cashout;
   if (i === 0) return `<p class="fine">${esc(browserWallet()?.name ?? 'Your wallet')}: <span class="hash">${esc(short(flow.account, 6))}</span> <button class="linklike" type="button" data-co="disconnect">Change</button></p>`;
-  if (i === 1 && c) return `<p class="fine">${esc(amount(c.amount ?? c.amountIn ?? '', 7))} ${esc(c.asset.code)} through ${esc(c.anchor.name)}</p>`;
+  if (i === 1 && c) return `<p class="fine">${amount(c.amount ?? c.amountIn ?? '', 7)} ${esc(c.asset.code)} through ${esc(c.anchor.name)}</p>`;
   if (i === 2) return '<p class="fine">The anchor has your details.</p>';
   if (i === 3 && c?.stellarTransaction) return `<p class="fine">Payment <a href="${EXPLORER[c.network]}${esc(c.stellarTransaction)}" target="_blank" rel="noopener">${esc(short(c.stellarTransaction, 6))}</a></p>`;
   return '';
@@ -158,6 +158,13 @@ function payBody() {
       <div><dt>To</dt><dd class="hash">${esc(short(p.destination, 8))}</dd></div>
       ${p.memo ? `<div><dt>Memo (${esc(p.memoType ?? 'text')})</dt><dd class="hash">${esc(p.memo)}</dd></div>` : ''}
     </dl>`;
+  if (flow.sent) {
+    const hash = flow.sent.hash;
+    const link = hash ? ` <a href="${EXPLORER[c.network]}${esc(hash)}" target="_blank" rel="noopener">See the payment</a>.` : '';
+    return `${facts}<p><strong>Payment sent.</strong> Waiting for ${esc(c.anchor.name)} to see it; this page moves on by itself.${link}</p>
+      <p class="fine co-wait">Don’t send it again: the anchor can take a minute to notice a payment.</p>
+      ${problem()}`;
+  }
   if (flow.built) {
     return `${facts}<p>Sign this payment in your wallet and paste it back. The memo tells ${esc(c.anchor.name)} which withdrawal it pays for.</p>
       <pre class="code xdr">${esc(flow.built.xdr)}</pre><div class="copy-row">${copyButton(flow.built.xdr, 'Copy transaction')}</div>
@@ -301,6 +308,7 @@ async function start(signedChallenge, popup) {
 
 async function pay() {
   flow.error = null;
+  if (flow.sent) return render();
   try {
     const built = await api(`/v1/cashouts/${flow.cashout.id}/transaction`, {});
     const wallet = browserWallet();
@@ -310,21 +318,39 @@ async function pay() {
     }
     await checkNetwork(wallet, built.networkPassphrase);
     const signed = await wallet.sign(built.xdr, { networkPassphrase: built.networkPassphrase, address: flow.account });
-    await submit(signed);
+    await submit(signed, built.hash);
   } catch (error) {
+    // The payment for this cash-out is already on its way: show that, not a way to pay twice.
+    if (error.code === 'CASHOUT_PAYMENT_SENT') return sentAlready(error.details?.hash ?? flow.cashout.stellarTransaction ?? null);
     fail(error);
   }
 }
 
-async function submit(xdr) {
+async function submit(xdr, hash = flow.built?.hash ?? null) {
+  if (flow.sent) return render();
   try {
-    await api('/v1/transactions', { network: flow.network, xdr });
-    flow.built = null;
-    await refresh();
-    follow();
+    const result = await api('/v1/transactions', { network: flow.network, xdr });
+    sentAlready(result.hash ?? hash);
   } catch (error) {
-    fail(error);
+    if (error.code === 'TRANSACTION_FAILED' || (error.status >= 400 && error.status < 500)) return fail(error);
+    // SUBMISSION_PENDING, a timeout or a dropped connection: the payment may still land,
+    // so treat it as sent and let the anchor's status tell.
+    sentAlready(error.details?.hash ?? hash);
   }
+}
+
+function sentAlready(hash) {
+  flow.built = null;
+  flow.error = null;
+  flow.sent = { hash };
+  render();
+  refresh()
+    .then(() => {
+      render();
+      renderHistory();
+    })
+    .catch(() => undefined);
+  follow();
 }
 
 // --- Following the anchor ---------------------------------------------------------------
@@ -347,6 +373,7 @@ function follow() {
     }
     // Don't redraw while someone is typing a signed transaction into the page.
     if (`${flow.cashout.status}:${flow.cashout.anchorStatus}` !== before && !flow.built) {
+      if (flow.cashout.status !== 'awaiting_payment') flow.sent = null;
       render();
       renderHistory();
     }
@@ -362,7 +389,7 @@ function fail(error) {
 function reset({ keepWallet = false, keepNetwork = false } = {}) {
   clearTimeout(flow.timer);
   sessionStorage.removeItem(RESUME_KEY);
-  Object.assign(flow, { cashout: null, url: null, built: null, challenge: null, error: null, amount: '' });
+  Object.assign(flow, { cashout: null, url: null, built: null, sent: null, challenge: null, error: null, amount: '' });
   if (!keepWallet) Object.assign(flow, { wallet: null, account: '' });
   if (!keepNetwork) flow.network = 'testnet';
   render();
@@ -415,7 +442,7 @@ async function resumeCashout(c) {
   if (!c) return;
   clearTimeout(flow.timer);
   const wallet = flow.account === c.account ? flow.wallet : null;
-  Object.assign(flow, { network: c.network, wallet, account: c.account, cashout: c, url: null, built: null, challenge: null, error: null });
+  Object.assign(flow, { network: c.network, wallet, account: c.account, cashout: c, url: null, built: null, sent: null, challenge: null, error: null });
   sessionStorage.setItem(RESUME_KEY, JSON.stringify({ id: c.id, network: c.network, wallet, account: c.account }));
   try {
     await refresh();

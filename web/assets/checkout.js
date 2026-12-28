@@ -2,6 +2,7 @@
 // Pappus builds a payment whose floor is the price; the payer's wallet signs it.
 
 import { wallets, walletById, varial, checkNetwork, WalletError } from '/assets/wallet.js';
+import { formatAmount } from '/assets/money.js';
 
 const $ = (id) => document.getElementById(id);
 const id = location.pathname.split('/').pop();
@@ -12,11 +13,8 @@ const CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const short = (text, n = 6) => (text && text.length > n * 2 + 1 ? `${text.slice(0, n)}…${text.slice(-n)}` : text);
-const money = (value, dp = 7) => {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return esc(value);
-  return n.toLocaleString('en-US', { minimumFractionDigits: Math.min(2, dp), maximumFractionDigits: dp });
-};
+const money = (value, dp = 7) => esc(formatAmount(value, { max: dp, min: Math.min(2, dp) }));
+const POLL_MS = 4000;
 
 class ApiError extends Error {
   constructor(status, body) {
@@ -41,9 +39,10 @@ const state = {
   account: '',
   from: '',
   built: null,
-  phase: 'choose', // choose | building | signing | submitting | confirming | paid | failed
+  phase: 'choose', // choose | building | signing | submitting | confirming | unknown | paid
   error: null,
   outcome: null,
+  watching: 0, // the poll timer while a sent payment's outcome is unknown
   found: Object.fromEntries(wallets.map((w) => [w.id, null])), // installed in this browser? null while looking
   tick: 0,
 };
@@ -78,6 +77,10 @@ function render() {
   }
   if (state.phase === 'paid') return void (body.innerHTML = paidView());
   if (['signing', 'submitting', 'confirming'].includes(state.phase)) return void (body.innerHTML = progressView());
+  if (state.phase === 'unknown') {
+    body.innerHTML = unknownView();
+    return bind();
+  }
   if (!state.account) {
     body.innerHTML = connectView();
   } else {
@@ -134,7 +137,8 @@ function payView() {
       : '';
   let terms = '';
   if (state.phase === 'building') terms = '<p class="muted">Pricing the payment…</p>';
-  else if (b) {
+  else if (!b) terms = '<button class="btn quiet wide" type="button" data-act="reprice">Get a new price</button>';
+  else {
     const converts = b.pays.coin !== l.currency;
     const left = Math.max(0, Math.round((Date.parse(b.expiresAt) - Date.now()) / 1000));
     terms = `<dl class="terms">
@@ -143,7 +147,7 @@ function payView() {
         ${converts ? `<div><dt>Expected at today's price</dt><dd>${money(b.receives.expected)} ${esc(l.currency)}</dd></div>` : ''}
         <div><dt>To</dt><dd class="hash">${esc(l.destinationHint)}</dd></div>
       </dl>
-      <p class="held" id="held">${left > 0 ? `Price held for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'The price has expired.'}</p>`;
+      <p class="held" id="held"${left > 0 ? '' : ' data-expired="1"'}>${left > 0 ? `Price held for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'The price has expired.'}</p>`;
     if (left <= 0) {
       terms += '<button class="btn quiet wide" type="button" data-act="reprice">Get a new price</button>';
     } else if (walletById(state.wallet)) {
@@ -168,6 +172,17 @@ function progressView() {
   ];
   const at = steps.findIndex(([p]) => p === state.phase);
   return `<ol class="steps">${steps.map(([, label], i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${esc(label)}</li>`).join('')}</ol>`;
+}
+
+/** The payment was sent but Pappus couldn't confirm it: paying again could pay twice. */
+function unknownView() {
+  const l = state.link;
+  const hash = state.outcome?.hash;
+  return `<div class="stack">
+      <p class="problem" role="alert"><strong>We couldn’t confirm the payment yet</strong>It may still have reached ${esc(l.network === 'mainnet' ? 'Stellar' : 'the test network')}. Check the transaction before you pay again, so you don’t pay twice.</p>
+      ${hash ? `<a class="btn quiet wide" href="${EXPLORER[l.network]}${esc(hash)}" target="_blank" rel="noopener">Look up the transaction</a>` : ''}
+      <button class="btn accent wide" type="button" data-act="recheck">Check again</button>
+    </div>`;
 }
 
 function paidView() {
@@ -215,6 +230,7 @@ function problem() {
     NO_SAFE_ROUTE: ['No fair price right now', `The market can’t convert ${coin} to ${l.currency} at or above the floor, so Pappus won’t build the payment. Pay in ${l.currency}, or try again in a minute.`],
     NO_REFERENCE: ['No reference price right now', `Pappus can’t check a fair price for ${coin} at the moment. Pay in ${l.currency}, or try again in a minute.`],
     TRANSACTION_FAILED: ['The network refused the payment', 'Nothing moved. The market may have moved below the floor; get a new price and try again.'],
+    EXPIRED: ['The payment expired', `${e.message} Get a new price to try again.`],
     LINK_INACTIVE: ['This link is switched off', 'Ask the merchant for a new one.'],
     DECLINED: ['You declined in the wallet', 'Nothing was signed.'],
   }[e.code];
@@ -271,6 +287,11 @@ async function act(what, el) {
     return render();
   }
   if (what === 'reprice') return price();
+  if (what === 'recheck') {
+    state.phase = 'confirming';
+    render();
+    return watch(state.outcome.hash, Date.now() + 30_000);
+  }
   if (what === 'copy') {
     await navigator.clipboard?.writeText(state.built.xdr).catch(() => undefined);
     el.textContent = 'Copied';
@@ -301,10 +322,12 @@ async function price() {
 async function payWithWallet() {
   const b = state.built;
   const wallet = walletById(state.wallet);
+  if (state.phase !== 'choose' || !b) return; // a second click while the first is under way
+  // The phase changes before any await, so the Pay button is gone before a second click can land.
+  state.phase = 'signing';
+  render();
   try {
     await checkNetwork(wallet, b.networkPassphrase);
-    state.phase = 'signing';
-    render();
     const signed = await wallet.sign(b.xdr, { networkPassphrase: b.networkPassphrase, address: state.account });
     await send(signed);
   } catch (error) {
@@ -315,24 +338,43 @@ async function payWithWallet() {
 
 async function send(xdr) {
   const b = state.built;
+  if (!b || state.phase === 'submitting' || state.phase === 'confirming') return;
   state.phase = 'submitting';
   state.error = null;
+  state.outcome = { hash: b.hash };
   render();
+  let sent;
   try {
-    const sent = await api('/v1/transactions', { network: b.network, xdr });
+    sent = await api('/v1/transactions', { network: b.network, xdr });
+  } catch (error) {
+    // Refused before or by the network: nothing moved, and a new price is needed.
+    if (error.code === 'TRANSACTION_FAILED' || (error.status >= 400 && error.status < 500)) return refused(error);
+    // Anything else (SUBMISSION_PENDING, a timeout, a dropped connection) leaves the outcome
+    // unknown. The transaction may still land, so watch for it until its time limit has
+    // passed instead of offering to pay again.
     state.phase = 'confirming';
     render();
-    const tx = await confirm(sent.hash);
-    state.outcome = { hash: sent.hash, ledger: tx?.ledger ?? sent.ledger ?? null, delivered: tx?.payment?.delivered ?? null, sent: tx?.payment?.sent ?? null };
-    state.phase = 'paid';
-    render();
-    $('pay').focus({ preventScroll: true });
-  } catch (error) {
-    state.phase = 'choose';
-    // A failed or expired payment needs a fresh price.
-    state.built = null;
-    fail(error);
+    return watch(b.hash, Date.parse(b.expiresAt) + 15_000);
   }
+  state.phase = 'confirming';
+  render();
+  const tx = await confirm(sent.hash);
+  paid(sent.hash, tx, sent.ledger);
+}
+
+function refused(error) {
+  stopWatching();
+  state.phase = 'choose';
+  state.built = null; // a failed or expired payment needs a fresh price
+  fail(error);
+}
+
+function paid(hash, tx, ledger = null) {
+  stopWatching();
+  state.outcome = { hash, ledger: tx?.ledger ?? ledger ?? null, delivered: tx?.payment?.delivered ?? null, sent: tx?.payment?.sent ?? null };
+  state.phase = 'paid';
+  render();
+  $('pay').focus({ preventScroll: true });
 }
 
 async function confirm(hash) {
@@ -347,19 +389,50 @@ async function confirm(hash) {
   return null;
 }
 
+/** Looks for a sent payment on the network until it lands, fails, or can no longer land. */
+function watch(hash, until) {
+  stopWatching();
+  const poll = async () => {
+    let tx = null;
+    let readable = true;
+    try {
+      tx = await api(`/v1/transactions/${hash}?network=${state.link.network}`);
+    } catch (error) {
+      readable = error.code === 'NOT_FOUND';
+    }
+    if (state.phase !== 'confirming') return;
+    if (tx?.successful) return paid(hash, tx);
+    if (tx) return refused({ code: 'TRANSACTION_FAILED', message: tx.payment?.resultCode ?? 'the transaction failed' });
+    if (Date.now() <= until) return void (state.watching = setTimeout(poll, POLL_MS));
+    // Past its time limit and not on the ledger: it can never land, so nothing moved.
+    if (readable) return refused({ code: 'EXPIRED', message: 'The payment didn’t reach the network before its time limit, so nothing moved.' });
+    state.phase = 'unknown';
+    render();
+  };
+  state.watching = setTimeout(poll, POLL_MS);
+}
+
+function stopWatching() {
+  clearTimeout(state.watching);
+  state.watching = 0;
+}
+
 function fail(error) {
   if (error instanceof WalletError) state.error = error.declined ? { code: 'DECLINED' } : { code: 'WALLET', message: error.message };
   else state.error = error;
   render();
 }
 
-// Keep the "price held" line current without redrawing the form.
+// Keep the "price held" line current without redrawing the form; redraw once, when it runs out.
 setInterval(() => {
   const held = $('held');
   const b = state.built;
   if (!held || !b) return;
   const left = Math.max(0, Math.round((Date.parse(b.expiresAt) - Date.now()) / 1000));
-  if (left === 0) return render();
+  if (left === 0) {
+    if (!held.dataset.expired) render();
+    return;
+  }
   held.textContent = `Price held for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 }, 1000);
 

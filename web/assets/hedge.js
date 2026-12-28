@@ -17,8 +17,9 @@ const state = {
   found: {},
   wallet: null, // a wallet id from wallet.js, or 'manual'
   account: '',
-  phase: 'idle', // idle | building | signing | submitting | locked
+  phase: 'idle', // idle | building | signing | submitting | confirming | locked
   built: null,
+  quotedTerms: null, // the terms the shown quote is for; a lock uses exactly these
   locked: null,
   locks: null,
   settling: null,
@@ -40,7 +41,7 @@ const USDC = 7;
 function money(value) {
   const stroops = typeof value === 'bigint' ? value : units(value, USDC);
   const neg = stroops < 0n;
-  const cents = ((neg ? -stroops : stroops) + 50_000n) / 100_000n;
+  const cents = (neg ? -stroops : stroops) / 100_000n; // cut, never rounded up
   const whole = new Intl.NumberFormat('en-US').format(cents / 100n);
   return `${neg && cents > 0n ? '−' : ''}${whole}.${String(cents % 100n).padStart(2, '0')}`;
 }
@@ -77,7 +78,7 @@ const when = (iso) => {
 async function api(path, body) {
   const res = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(json.error?.message ?? `HTTP ${res.status}`), { code: json.error?.code ?? 'HTTP_ERROR' });
+  if (!res.ok) throw Object.assign(new Error(json.error?.message ?? `HTTP ${res.status}`), { code: json.error?.code ?? 'HTTP_ERROR', status: res.status, details: json.error?.details });
   return json;
 }
 
@@ -146,10 +147,12 @@ function requote() {
   state.built = null;
   timer = setTimeout(async () => {
     const mine = ++seq;
+    const asked = terms();
     try {
-      const q = await api('/v1/hedges/quote', terms());
+      const q = await api('/v1/hedges/quote', asked);
       if (mine !== seq) return;
       state.quote = q;
+      state.quotedTerms = asked;
       state.error = null;
     } catch (error) {
       if (mine !== seq) return;
@@ -161,6 +164,8 @@ function requote() {
     renderAct();
   }, 250);
   renderQuote();
+  // The lock button names the shown rate, so it waits for the new quote.
+  renderAct();
 }
 
 function renderQuote() {
@@ -290,8 +295,13 @@ function renderAct() {
       <button class="btn quiet" type="button" data-act="again">Lock another rate</button></div>`;
     return bind();
   }
-  if (['building', 'signing', 'submitting'].includes(state.phase)) {
-    const say = { building: 'Preparing the transaction…', signing: `Approve it in ${esc(walletById(state.wallet)?.name ?? 'your wallet')}…`, submitting: 'Sending it to Stellar…' };
+  if (['building', 'signing', 'submitting', 'confirming'].includes(state.phase)) {
+    const say = {
+      building: 'Preparing the transaction…',
+      signing: `Approve it in ${esc(walletById(state.wallet)?.name ?? 'your wallet')}…`,
+      submitting: 'Sending it to Stellar…',
+      confirming: 'Stellar hasn’t confirmed it yet. Checking…',
+    };
     box.innerHTML = `<p class="progress">${say[state.phase]}</p>`;
     return;
   }
@@ -388,10 +398,11 @@ async function act(what, el) {
 }
 
 async function lock() {
+  if (state.phase !== 'idle' || state.quoting || !state.quotedTerms) return;
   state.phase = 'building';
   renderAct();
   try {
-    state.built = await api('/v1/hedges', { ...terms(), account: state.account });
+    state.built = await api('/v1/hedges', { ...state.quotedTerms, account: state.account });
   } catch (error) {
     state.phase = 'idle';
     state.actionError = error;
@@ -417,23 +428,56 @@ async function lock() {
 }
 
 async function send(xdr, built) {
-  if (!xdr) return;
+  if (!xdr || state.phase === 'submitting' || state.phase === 'confirming') return;
   state.phase = 'submitting';
   state.error = null;
   renderAct();
   try {
     const sent = await api('/v1/transactions', { network: NETWORK, xdr });
-    state.locked = { ...built, explorer: sent.explorer };
-    state.phase = 'locked';
+    return locked(built, sent.explorer);
+  } catch (error) {
+    if (error.code === 'TRANSACTION_FAILED' || (error.status >= 400 && error.status < 500)) {
+      state.phase = 'idle';
+      if (state.wallet === 'manual') state.error = error;
+      else state.actionError = error;
+      return renderAct();
+    }
+    // The outcome is unknown (SUBMISSION_PENDING, a timeout, a dropped connection): the
+    // transaction may still land, so look for it rather than invite a second lock.
+    state.phase = 'confirming';
+    renderAct();
+    const hash = error.details?.hash;
+    const tx = hash ? await lookFor(hash, Date.now() + 120_000) : null;
+    if (tx?.successful) return locked(built, tx.explorer);
+    state.phase = 'idle';
     state.built = null;
+    state.actionError = tx
+      ? { code: 'TRANSACTION_FAILED', message: 'The network refused the transaction. Nothing moved.' }
+      : { code: 'UNCONFIRMED', message: 'Stellar didn’t confirm the lock in time. Check your rate locks below before you lock again.' };
     renderAct();
     loadLocks();
-  } catch (error) {
-    state.phase = 'idle';
-    if (state.wallet === 'manual') state.error = error;
-    else state.actionError = error;
-    renderAct();
   }
+}
+
+function locked(built, explorer) {
+  state.locked = { ...built, explorer };
+  state.phase = 'locked';
+  state.built = null;
+  renderAct();
+  loadLocks();
+}
+
+/** Polls for a sent transaction until it is on a ledger or `until` passes. */
+async function lookFor(hash, until) {
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 4000));
+    try {
+      return await api(`/v1/transactions/${encodeURIComponent(hash)}?network=${NETWORK}`);
+    } catch {
+      // not on a ledger yet, or a status hiccup: keep looking
+    }
+  }
+  return null;
 }
 
 async function settle(id, el) {

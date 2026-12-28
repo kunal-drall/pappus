@@ -2,13 +2,13 @@
 // Terms here are what GET /v1/accounts/:a/agents/:k and GET /v1/grants/:id return:
 // amounts as decimal strings, periods in hours, times as ISO strings.
 
-/** "50", "12.5", "0.0000001": a decimal string without trailing zeros. */
+import { formatAmount } from '/assets/money.js';
+
+/** "50", "12.5", "0.0000001": a decimal string without trailing zeros, grouped, never through a JS number. */
 export function amount(value) {
   const text = String(value ?? '');
   if (!/^-?\d+(\.\d+)?$/.test(text)) return text;
-  const [whole, fraction = ''] = text.split('.');
-  const trimmed = fraction.replace(/0+$/, '');
-  return `${Number(whole).toLocaleString('en-US')}${trimmed ? `.${trimmed}` : ''}`;
+  return formatAmount(text, { max: text.length });
 }
 
 /** Words for a spending period: "per day" and "today", "per week" and "this week", and so on. */

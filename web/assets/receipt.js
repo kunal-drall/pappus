@@ -1,10 +1,12 @@
 // The receipt for one payment, read live from GET /v1/transactions/:hash.
 
+import { money } from '/assets/money.js';
+
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-// Amounts arrive as decimal strings; Number() here is for display only.
-const amount = (value, digits = 2) => Number(value).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+// Amounts arrive as decimal strings and are formatted as strings, cut and never rounded up.
+const amount = (value) => esc(money(value));
 const shortKey = (key) => `${key.slice(0, 4)}…${key.slice(-4)}`;
 
 const REFUSALS = {
@@ -17,7 +19,8 @@ const REFUSALS = {
 
 function scale(p) {
   // Where the delivered amount sits against the floor: the bar runs from 1% under
-  // the floor to the larger of the delivered amount or 1% above it.
+  // the floor to the larger of the delivered amount or 1% above it. Numbers here
+  // only place the marks; every label is the decimal string itself.
   const floor = Number(p.floor.amount);
   const got = Number(p.delivered);
   const low = floor * 0.99;
@@ -25,11 +28,11 @@ function scale(p) {
   const at = (v) => `${(((v - low) / (high - low)) * 100).toFixed(2)}%`;
   const margin = ((got - floor) / floor) * 100;
   return `
-    <figure class="floor-scale" aria-label="Delivered ${amount(got)} against a floor of ${amount(floor)}">
+    <figure class="floor-scale" aria-label="Delivered ${amount(p.delivered)} against a floor of ${amount(p.floor.amount)}">
       <div class="track">
         <span class="safe" style="left:${at(floor)}"></span>
-        <span class="tick floor" style="left:${at(floor)}"><b>Floor</b>${amount(floor)}</span>
-        <span class="tick got" style="left:${at(got)}"><b>Arrived</b>${amount(got)}</span>
+        <span class="tick floor" style="left:${at(floor)}"><b>Floor</b>${amount(p.floor.amount)}</span>
+        <span class="tick got" style="left:${at(got)}"><b>Arrived</b>${amount(p.delivered)}</span>
       </div>
       <figcaption>${margin >= 0.005 ? `${margin.toFixed(2)}% above the floor` : 'At the floor'}</figcaption>
     </figure>`;
