@@ -761,7 +761,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
             <tr><td><code>INSUFFICIENT_LIQUIDITY</code>, <code>TRADING_LIMIT</code></td><td>The pool holds too little of what you're buying; or the swap would take its net flow for the 5-minute window or the day past the limit, with <code>details.resetsAt</code> (409). Try a smaller amount.</td></tr>
             <tr><td><code>TRUSTLINE_REQUIRED</code></td><td>The account can't hold what it's buying. <code>details.xdr</code> is an unsigned trustline: sign and submit it, then build the swap again (409).</td></tr>
             <tr><td><code>RATE_OUT_OF_RANGE</code>, <code>NOTHING_TO_CLAIM</code></td><td>The rate for this tenor would not be positive: choose a shorter tenor (422); or nothing is held for the account to claim (409).</td></tr>
-            <tr><td><code>UPSTREAM_UNAVAILABLE</code></td><td>A Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) didn’t answer in time (502, with <code>Retry-After</code>). Nothing on our side broke; send the same request again. Resending a signed transaction is safe, since Stellar applies it at most once.</td></tr>
+            <tr><td><code>UPSTREAM_UNAVAILABLE</code></td><td>A Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) didn’t answer in time or answered with an error (502, with <code>Retry-After</code>). Nothing on our side broke; send the same request again. Resending a signed transaction is safe, since Stellar applies it at most once.</td></tr>
             <tr><td><code>INTERNAL</code></td><td>A bug on our side (500). Quote the <code>requestId</code> when you report it.</td></tr>
           </tbody>
         </table>

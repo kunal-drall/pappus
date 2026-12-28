@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { extname, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_POLICY, isNetworkName, network } from './config.ts';
-import { isUpstreamFailure, PappusError } from './errors.ts';
+import { describeError, isUpstreamFailure, PappusError } from './errors.ts';
 import { defaultTolerance, getQuote, quoteJson, MAX_FEE_BPS } from './quote.ts';
 import { buildPayment, envelopeExpiry, getTransaction, submitTransaction } from './payments.ts';
 import { completeDeposit, prepareDeposit, SOURCE_CHAINS } from './cctp.ts';
@@ -99,7 +99,7 @@ const quietly = (task: () => void) => {
   try {
     task();
   } catch (error) {
-    console.error(JSON.stringify({ level: 'error', msg: 'after-hook failed', error: String((error as Error)?.stack ?? error) }));
+    console.error(JSON.stringify({ level: 'error', msg: 'after-hook failed', error: describeError(error) }));
   }
 };
 
@@ -426,13 +426,13 @@ export function errorResult(error: unknown, id: string): Result {
     };
   }
   if (isUpstreamFailure(error)) {
-    console.warn(JSON.stringify({ level: 'warn', msg: 'upstream unavailable', requestId: id, error: String((error as Error)?.stack ?? error) }));
+    console.warn(JSON.stringify({ level: 'warn', msg: 'upstream unavailable', requestId: id, error: describeError(error) }));
     return {
       status: 502,
       body: {
         error: {
           code: 'UPSTREAM_UNAVAILABLE',
-          message: 'a Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) did not answer in time; try again in a moment',
+          message: 'a Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) was unavailable or answered with an error; try again in a moment',
           details: { retryAfterSec: 5 },
           requestId: id,
           docs: 'https://pappus.dev/docs#ref-errors',
@@ -441,7 +441,7 @@ export function errorResult(error: unknown, id: string): Result {
       headers: { 'retry-after': '5' },
     };
   }
-  console.error(JSON.stringify({ level: 'error', msg: 'unhandled', requestId: id, error: String((error as Error)?.stack ?? error) }));
+  console.error(JSON.stringify({ level: 'error', msg: 'unhandled', requestId: id, error: describeError(error) }));
   return {
     status: 500,
     body: { error: { code: 'INTERNAL', message: 'unexpected error; see server logs', details: null, requestId: id, docs: 'https://pappus.dev/docs#ref-errors' } },
@@ -998,7 +998,7 @@ export function startServer(port: number) {
       handle(req, res).catch((error) => {
         // A client that hangs up mid-request is routine, not an error.
         const aborted = (error as NodeJS.ErrnoException)?.code === 'ECONNRESET' || (error as Error)?.message === 'aborted';
-        if (!aborted) console.error(JSON.stringify({ level: 'error', msg: 'request failed', error: String((error as Error)?.stack ?? error) }));
+        if (!aborted) console.error(JSON.stringify({ level: 'error', msg: 'request failed', error: describeError(error) }));
         if (!res.headersSent && !res.destroyed) {
           res.writeHead(aborted ? 400 : 500, { 'content-type': 'text/plain; charset=utf-8' });
           res.end(aborted ? 'Bad request\n' : 'Internal error\n');
@@ -1039,7 +1039,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   };
   // A rejection nothing handled is logged, not fatal: one bad request must not take the service down.
   process.on('unhandledRejection', (reason) => {
-    console.error(JSON.stringify({ level: 'error', msg: 'unhandled rejection', error: String((reason as Error)?.stack ?? reason) }));
+    console.error(JSON.stringify({ level: 'error', msg: 'unhandled rejection', error: describeError(reason) }));
   });
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));

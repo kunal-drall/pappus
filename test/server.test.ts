@@ -242,13 +242,18 @@ test('an unreachable Stellar service is a retryable 502, not a 500', () => {
     timeout.name = 'TimeoutError';
     const axios = new Error('fetch failed');
     axios.name = 'AxiosError';
-    for (const error of [new TypeError('fetch failed'), timeout, axios]) {
+    // Soroban RPC's JSON-RPC errors reach us as the bare object the SDK throws.
+    const jsonRpc = { code: -32603, message: 'internal error' };
+    for (const error of [new TypeError('fetch failed'), timeout, axios, jsonRpc]) {
       const r = errorResult(error, 'req_test');
-      assert.equal(r.status, 502, error.name);
+      assert.equal(r.status, 502, 'name' in error ? error.name : 'JSON-RPC error');
       assert.equal((r.body as { error: { code: string } }).error.code, 'UPSTREAM_UNAVAILABLE');
       assert.equal(r.headers['retry-after'], '5');
     }
     assert.equal(errorResult(new TypeError('x is not a function'), 'req_test').status, 500, 'a bug stays a bug');
+    assert.equal(errorResult({ reason: 'not a JSON-RPC error' }, 'req_test').status, 500);
+    const bug = Object.assign(new Error('a bug with a code'), { code: 5 });
+    assert.equal(errorResult(bug, 'req_test').status, 500, 'an Error with a numeric code is not an RPC answer');
     assert.equal(errorResult(new PappusError('HORIZON_ERROR', 'Horizon 503', 502), 'req_test').status, 502);
   } finally {
     console.warn = log;

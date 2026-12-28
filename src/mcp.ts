@@ -1531,7 +1531,7 @@ const HINTS: Record<string, string> = {
   PUBLISHABLE_KEY_NOT_ALLOWED: 'Publishable keys (pk_) only quote and build payments. Configure a secret key (sk_) for workspace tools.',
   LINK_INACTIVE: 'The merchant switched this link off. Ask them for a new link; do not pay the destination another way.',
   CASHOUT_NOT_READY: 'The person has to finish the anchor\'s form first. Check again later with get_cashout.',
-  UPSTREAM_UNAVAILABLE: 'A Stellar service did not answer in time. Wait a few seconds and call the tool again.',
+  UPSTREAM_UNAVAILABLE: 'A Stellar service was unavailable or answered with an error. Wait a few seconds and call the tool again.',
 };
 
 function hintFor(error: PappusError): string | null {
@@ -1561,7 +1561,7 @@ function toolFailure(error: unknown): ToolFailure {
     hint = hintFor(error);
   } else if (isUpstreamFailure(error)) {
     status = 502;
-    body = { code: 'UPSTREAM_UNAVAILABLE', message: 'a Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) did not answer in time', details: null };
+    body = { code: 'UPSTREAM_UNAVAILABLE', message: 'a Stellar service Pappus relies on (Horizon, Soroban RPC or an anchor) was unavailable or answered with an error', details: null };
     hint = HINTS.UPSTREAM_UNAVAILABLE;
   } else {
     console.error('mcp tool', error);
