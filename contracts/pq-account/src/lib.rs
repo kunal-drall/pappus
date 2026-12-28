@@ -1,5 +1,5 @@
 #![no_std]
-//! # Pappus Account (v2)
+//! # Pappus Account (v3)
 //!
 //! A Stellar smart account controlled by a post-quantum key, with scoped
 //! spending keys for AI agents and servers.
@@ -9,6 +9,9 @@
 //!   owner signature. The owner can authorize anything, including adding and
 //!   removing agents and rotating the owner key. Verification uses the
 //!   `ml_dsa_44_verify` host function added in Protocol 30 (CAP-87).
+//!   Rotating the owner takes a proof that the new key works (see
+//!   [`PappusAccount::rotate_owner`]), so a mistyped key can't lock the
+//!   account.
 //! * **Agents** — Ed25519 keys the owner hands to software (an AI agent, a
 //!   payroll job, a backend). Each agent holds a grant ([`AgentPolicy`]):
 //!   - only SEP-41 `transfer` of the account's own funds (`from` must be this
@@ -30,16 +33,21 @@
 //! signature payload commits to the network, a nonce and an expiration ledger.
 //! Transaction fees are paid by whoever submits the transaction; a fee payer
 //! cannot move the account's funds.
+//!
+//! Each authorization keeps the account's instance and code from being
+//! archived for about 90 days, so an account in use never needs restoring.
 
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
     contract, contracterror, contractevent, contractimpl, contracttype,
     crypto::Hash,
-    panic_with_error, symbol_short, Address, Bytes, BytesN, Env, Map, MuxedAddress, Symbol, TryFromVal, Vec,
+    panic_with_error, symbol_short,
+    xdr::ToXdr,
+    Address, Bytes, BytesN, Env, Map, MuxedAddress, Symbol, TryFromVal, Vec,
 };
 
 /// Contract version, readable with `version()`.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// One day, in seconds: the usual spending window.
 pub const DAY: u64 = 86_400;
 /// Shortest and longest spending window an agent can be given.
@@ -52,6 +60,10 @@ pub const MAX_RECIPIENTS: u32 = 8;
 
 const AGENT_TTL_THRESHOLD: u32 = 17_280 * 30; // ~30 days of ledgers
 const AGENT_TTL_EXTEND_TO: u32 = 17_280 * 90; // ~90 days of ledgers
+const INSTANCE_TTL_THRESHOLD: u32 = 17_280 * 30;
+const INSTANCE_TTL_EXTEND_TO: u32 = 17_280 * 90;
+/// ML-DSA context string of the proof `rotate_owner` takes.
+pub const ROTATE_CONTEXT: &[u8] = b"pappus:rotate_owner";
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -209,6 +221,7 @@ pub struct PappusAccount;
 impl PappusAccount {
     pub fn __constructor(env: Env, owner: BytesN<1312>) {
         env.storage().instance().set(&DataKey::Owner, &owner);
+        extend_instance(&env);
     }
 
     pub fn version() -> u32 {
@@ -222,8 +235,17 @@ impl PappusAccount {
 
     /// Replace the owner key. Owner only. Also revokes every agent, since the
     /// old key may have been used to add them.
-    pub fn rotate_owner(env: Env, new_owner: BytesN<1312>) {
-        env.current_contract_address().require_auth();
+    ///
+    /// `proof` is an ML-DSA-44 signature by the new key over this account's
+    /// address (its `ScVal` XDR), with [`ROTATE_CONTEXT`] as the context
+    /// string. It shows the new key can sign, so a wrong or unusable key can't
+    /// lock the owner out for good.
+    pub fn rotate_owner(env: Env, new_owner: BytesN<1312>, proof: BytesN<2420>) {
+        let me = env.current_contract_address();
+        me.require_auth();
+        let context = Bytes::from_slice(&env, ROTATE_CONTEXT);
+        // Panics (failing the transaction) if the proof is not the new key's.
+        env.crypto().ml_dsa_44_verify(&new_owner, &me.to_xdr(&env), &proof, &context);
         env.storage().instance().set(&DataKey::Owner, &new_owner);
         OwnerRotated { ledger: env.ledger().sequence() }.publish(&env);
         bump_epoch(&env);
@@ -336,6 +358,7 @@ impl CustomAccountInterface for PappusAccount {
         auth_contexts: Vec<Context>,
     ) -> Result<(), Error> {
         let payload: Bytes = signature_payload.into();
+        extend_instance(&env);
         match signature {
             Signature::Owner(sig) => {
                 // Panics (failing the transaction) if the signature is invalid.
@@ -420,6 +443,11 @@ impl CustomAccountInterface for PappusAccount {
             }
         }
     }
+}
+
+/// Keep the account's instance and code live while it is used.
+fn extend_instance(env: &Env) {
+    env.storage().instance().extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
 }
 
 fn read_owner(env: &Env) -> BytesN<1312> {

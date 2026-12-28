@@ -5,7 +5,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use soroban_sdk::{
     auth::{ContractContext, ContractExecutable, CreateContractHostFnContext},
     map,
-    testutils::{Address as _, Events as _, Ledger, MuxedAddress as _},
+    testutils::{storage::Instance as _, Address as _, Events as _, Ledger, MuxedAddress as _},
     vec, Address, Env, Event, IntoVal, MuxedAddress, Symbol, Val,
 };
 
@@ -15,6 +15,12 @@ use soroban_sdk::{
 const OWNER_PK: &[u8; 1312] = include_bytes!("../testdata/owner.pk");
 const OWNER_SIG_PAYLOAD1: &[u8; 2420] = include_bytes!("../testdata/owner_payload1.sig");
 const OTHER_SIG_PAYLOAD1: &[u8; 2420] = include_bytes!("../testdata/other_payload1.sig");
+const OTHER_PK: &[u8; 1312] = include_bytes!("../testdata/other.pk");
+// rotate_owner proofs over ACCOUNT_ID, by the other key and by the owner's own key.
+const OTHER_ROTATE: &[u8; 2420] = include_bytes!("../testdata/other_rotate.sig");
+const OWNER_ROTATE: &[u8; 2420] = include_bytes!("../testdata/owner_rotate.sig");
+/// The contract id the proofs were made for (32 bytes of 5).
+const ACCOUNT_ID: &str = "CACQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQLC2U";
 
 const NOW: u64 = 1_800_000_000;
 const LIMIT: i128 = 50_0000000; // 50 units of a 7-decimal token
@@ -41,7 +47,8 @@ fn setup() -> Setup {
     let env = Env::default();
     env.ledger().set_timestamp(NOW);
     let owner = BytesN::from_array(&env, OWNER_PK);
-    let account = env.register(PappusAccount, (owner,));
+    let account = Address::from_str(&env, ACCOUNT_ID);
+    env.register_at(&account, PappusAccount, (owner,));
     let client = PappusAccountClient::new(&env, &account);
     let usdc = Address::generate(&env);
     let eurc = Address::generate(&env);
@@ -425,15 +432,48 @@ fn revoke_all_voids_every_existing_grant() {
 #[test]
 fn rotating_the_owner_also_revokes_agents() {
     let s = setup();
+    let new_owner = BytesN::from_array(&s.env, OTHER_PK);
     s.env.mock_all_auths();
-    s.client.rotate_owner(&BytesN::from_array(&s.env, &[1; 1312]));
+    s.client.rotate_owner(&new_owner, &BytesN::from_array(&s.env, OTHER_ROTATE));
     s.env.set_auths(&[]);
-    assert_eq!(s.client.owner(), BytesN::from_array(&s.env, &[1; 1312]));
+    assert_eq!(s.client.owner(), new_owner);
     assert_eq!(s.client.epoch(), 1);
     assert_eq!(spend(&s, 104, 1), Err(Ok(Error::AgentRevoked)));
-    // The old owner's signature no longer verifies.
+    // The old owner's signature no longer verifies; the new owner's does.
     let sig = Signature::Owner(BytesN::from_array(&s.env, OWNER_SIG_PAYLOAD1));
     assert!(check(&s, &payload(&s.env, 1), sig.into_val(&s.env), vec![&s.env]).is_err());
+    let sig = Signature::Owner(BytesN::from_array(&s.env, OTHER_SIG_PAYLOAD1));
+    assert_eq!(check(&s, &payload(&s.env, 1), sig.into_val(&s.env), vec![&s.env]), Ok(()));
+}
+
+#[test]
+fn rotating_needs_a_proof_from_the_new_key() {
+    let s = setup();
+    let new_owner = BytesN::from_array(&s.env, OTHER_PK);
+    s.env.mock_all_auths();
+    // Signed by the current owner instead of the new key.
+    assert!(s.client.try_rotate_owner(&new_owner, &BytesN::from_array(&s.env, OWNER_ROTATE)).is_err());
+    // Signed by the new key, but over something else (an auth payload).
+    assert!(s.client.try_rotate_owner(&new_owner, &BytesN::from_array(&s.env, OTHER_SIG_PAYLOAD1)).is_err());
+    // A key nobody holds.
+    assert!(s.client.try_rotate_owner(&BytesN::from_array(&s.env, &[1; 1312]), &BytesN::from_array(&s.env, OTHER_ROTATE)).is_err());
+    s.env.set_auths(&[]);
+    assert_eq!(s.client.owner(), BytesN::from_array(&s.env, OWNER_PK));
+    assert_eq!(s.client.epoch(), 0);
+}
+
+#[test]
+fn using_the_account_keeps_it_from_being_archived() {
+    let s = setup();
+    let ttl = || s.env.as_contract(&s.account, || s.env.storage().instance().get_ttl());
+    // Creating it gives about 90 days; near the end of those, one authorization
+    // renews them.
+    assert_eq!(ttl(), 17_280 * 90);
+    let start = s.env.ledger().sequence();
+    s.env.ledger().set_sequence_number(start + ttl() - 10);
+    assert!(ttl() < 17_280 * 30);
+    assert_eq!(spend(&s, 105, 1), Ok(()));
+    assert_eq!(ttl(), 17_280 * 90);
 }
 
 // --- self-removal -----------------------------------------------------------
@@ -532,7 +572,9 @@ fn administration_requires_the_account_itself() {
     let p = policy(&s.env, &s.usdc, LIMIT, 0, DAY, vec![&s.env]);
     assert!(s.client.try_add_agent(&key, &p).is_err());
     assert!(s.client.try_remove_agent(&agent_pk(&s.env, &s.agent)).is_err());
-    assert!(s.client.try_rotate_owner(&BytesN::from_array(&s.env, &[0; 1312])).is_err());
+    assert!(s.client
+        .try_rotate_owner(&BytesN::from_array(&s.env, OTHER_PK), &BytesN::from_array(&s.env, OTHER_ROTATE))
+        .is_err());
     assert!(s.client.try_revoke_all().is_err());
 }
 
@@ -545,5 +587,5 @@ fn agent_grant_is_readable() {
     assert_eq!(g.policy.period, DAY);
     assert_eq!(g.start, NOW);
     assert_eq!(g.epoch, 0);
-    assert_eq!(s.client.version(), 2);
+    assert_eq!(s.client.version(), 3);
 }

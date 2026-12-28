@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Address, Keypair, StrKey, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { network } from '../src/config.ts';
 import { PappusError } from '../src/errors.ts';
 import {
@@ -16,6 +17,8 @@ import {
   decodeAgentStatus,
   parseAgentTerms,
   parseExpiry,
+  ROTATE_CONTEXT,
+  rotationMessage,
   tokenContract,
   type AgentOnChain,
 } from '../src/account.ts';
@@ -69,6 +72,7 @@ test('checkAllowed passes the account administration calls, revoke_all included'
     ['remove_agent', [bytes(32)]],
     ['revoke_all', []],
     ['rotate_owner', [bytes(1312)]],
+    ['rotate_owner', [bytes(1312), bytes(2420)]], // v3: with the new key's proof
   ] as Array<[string, xdr.ScVal[]]>) {
     assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, entry(ACCOUNT, fn, args)), fn);
   }
@@ -95,6 +99,9 @@ test('checkAllowed refuses administration calls with the wrong arguments', () =>
     ['add_agent', [bytes(32)]],
     ['add_agent', [bytes(32), bytes(4)]],
     ['rotate_owner', [bytes(32)]],
+    ['rotate_owner', [bytes(1312), bytes(64)]],
+    ['rotate_owner', [bytes(1312), bytes(2420), bytes(2420)]],
+    ['rotate_owner', [bytes(2420), bytes(1312)]],
   ];
   for (const [fn, args] of cases) {
     assert.throws(() => checkAllowed(net, ACCOUNT, entry(ACCOUNT, fn, args)), code('NOT_ALLOWED'), `${fn}(${args.length})`);
@@ -271,4 +278,31 @@ test('every contract error has an API code, and the numbers are stable', () => {
       '11:NOT_OWN_FUNDS',
     ],
   );
+});
+
+// --- rotating the owner ---------------------------------------------------------
+
+test('rotate_owner needs a proof from the new key, and v3 accounts get it on-chain', () => {
+  const next = ml_dsa44.keygen(new Uint8Array(32).fill(11));
+  const proof = ml_dsa44.sign(rotationMessage(ACCOUNT), next.secretKey, { context: ROTATE_CONTEXT });
+  const action = { type: 'rotate_owner', newOwner: Buffer.from(next.publicKey).toString('hex'), proof: Buffer.from(proof).toString('hex') };
+
+  const v3 = actionToInvocation(net, ACCOUNT, action);
+  assert.equal(v3.fn, 'rotate_owner');
+  assert.equal(v3.args.length, 2);
+  const second = v3.args[1];
+  assert.ok(second.type === 'scvBytes' && Buffer.from(second.bytes.value).equals(Buffer.from(proof)));
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, entry(ACCOUNT, 'rotate_owner', v3.args)));
+  // Earlier accounts take the key alone; the API still checks the proof for them.
+  assert.equal(actionToInvocation(net, ACCOUNT, action, 2).args.length, 1);
+
+  assert.throws(() => actionToInvocation(net, ACCOUNT, { ...action, proof: undefined }), code('INVALID_PROOF'));
+  // Made for another account, by another key, or over something else.
+  const elsewhere = ml_dsa44.sign(rotationMessage(OTHER_ACCOUNT), next.secretKey, { context: ROTATE_CONTEXT });
+  const byOther = ml_dsa44.sign(rotationMessage(ACCOUNT), ml_dsa44.keygen(new Uint8Array(32).fill(12)).secretKey, { context: ROTATE_CONTEXT });
+  const noContext = ml_dsa44.sign(rotationMessage(ACCOUNT), next.secretKey);
+  for (const bad of [elsewhere, byOther, noContext]) {
+    assert.throws(() => actionToInvocation(net, ACCOUNT, { ...action, proof: Buffer.from(bad).toString('hex') }), code('INVALID_PROOF'), 'proof');
+    assert.throws(() => actionToInvocation(net, ACCOUNT, { ...action, proof: Buffer.from(bad).toString('hex') }, 2), code('INVALID_PROOF'), 'v2 proof');
+  }
 });

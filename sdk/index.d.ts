@@ -726,7 +726,8 @@ export type AccountAction =
   | { type: 'remove_agent'; agent: string }
   /** Owner only: switches off every agent at once. */
   | { type: 'revoke_all' }
-  | { type: 'rotate_owner'; newOwner: string };
+  /** proof: the new key's ML-DSA-44 signature over the account's address (ScVal XDR), context "pappus:rotate_owner". */
+  | { type: 'rotate_owner'; newOwner: string; proof: string };
 
 export interface GrantCreateParams extends AgentTermsInput {
   network?: NetworkName;

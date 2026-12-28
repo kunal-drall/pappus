@@ -5649,10 +5649,11 @@
       },
       "RotateOwnerAction": {
         "type": "object",
-        "description": "Replace the owner key. Owner only. Also switches off every agent key.",
+        "description": "Replace the owner key. Owner only. Also switches off every agent key. proof shows the new key can sign, so a wrong key can't lock the account: accounts from version 3 check it on-chain, and the API checks it for every account.",
         "required": [
           "type",
-          "newOwner"
+          "newOwner",
+          "proof"
         ],
         "properties": {
           "type": {
@@ -5663,6 +5664,11 @@
             "type": "string",
             "description": "New owner ML-DSA-44 public key: 2,624 hex characters.",
             "pattern": "^(0x)?[0-9a-fA-F]{2624}$"
+          },
+          "proof": {
+            "type": "string",
+            "description": "The new key's ML-DSA-44 signature over the account's address encoded as ScVal XDR (40 bytes), with the context string pappus:rotate_owner: 4,840 hex characters.",
+            "pattern": "^(0x)?[0-9a-fA-F]{4840}$"
           }
         }
       },

@@ -619,7 +619,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
             <tr><td><code>add_agent</code></td><td><code>agent</code> (64 hex), <code>limits</code> (<code>{"USDC":{"perPeriod":"10","perTx":"5"}}</code>, or <code>{"USDC":"10"}</code>), optional <code>periodHours</code> (default 24) and <code>recipients</code> (up to 8), and <code>expiresInDays</code> or <code>expiresAt</code> (unix seconds)</td></tr>
             <tr><td><code>remove_agent</code></td><td><code>agent</code>. Signed by the owner, or by that agent itself.</td></tr>
             <tr><td><code>revoke_all</code></td><td>Nothing else. Switches off every agent at once.</td></tr>
-            <tr><td><code>rotate_owner</code></td><td><code>newOwner</code> (2624 hex). Also switches off every agent.</td></tr>
+            <tr><td><code>rotate_owner</code></td><td><code>newOwner</code> (2624 hex) and <code>proof</code> (4840 hex): the new key's ML-DSA-44 signature over the account's address as ScVal XDR, with the context <code>pappus:rotate_owner</code>, so a wrong key can't lock the account. Also switches off every agent.</td></tr>
           </tbody>
         </table>
         <p>Simulates the call and returns <code>payload</code> (32 bytes, hex: sign this), <code>authEntry</code> and <code>validUntilLedger</code>. If the call would fail, it fails here with the reason, before anyone signs.</p>
@@ -721,6 +721,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
             <tr><td><code>INVALID_LABEL</code>, <code>INVALID_RETURN_URL</code></td><td>From <code>POST /v1/grants</code> and <code>POST /v1/payment_links</code>: the label is empty, too long (40 characters for grants, 60 for links) or has control characters; or <code>returnUrl</code> isn't https (http only for localhost), is over 300 characters or carries credentials.</td></tr>
             <tr><td><code>DEAUTHORIZED</code></td><td>The coin's issuer has frozen this balance.</td></tr>
             <tr><td><code>INVALID_KEY</code>, <code>INVALID_AUTH</code></td><td>A public key isn't the right length of hex, or the authorization from the prepare step is missing.</td></tr>
+            <tr><td><code>INVALID_PROOF</code></td><td>A <code>rotate_owner</code> without a valid proof from the new key.</td></tr>
             <tr><td><code>INVALID_SIGNATURE</code></td><td>The signature doesn't verify for this account and payload.</td></tr>
             <tr><td><code>NOT_ALLOWED</code>, <code>INVALID_ACTION</code></td><td>The call isn't one the relayer will submit, or the signer may not make it (an agent removing another agent, for example).</td></tr>
             <tr><td><code>INVALID_AGENT</code></td><td>Agent terms are out of range: 1 to 8 tokens, <code>perTx</code> at most <code>perPeriod</code>, <code>periodHours</code> 1 to 8784, at most 8 recipients, an end date in the future.</td></tr>

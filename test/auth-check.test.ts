@@ -83,7 +83,11 @@ test('the payload the SDK signs is recomputed in the browser, for v1 and v2 cred
   for (const [action, inv] of [
     [{ type: 'remove_agent', agent }, invocation(account, 'remove_agent', [xdr.ScVal.scvBytes(Buffer.from(agent, 'hex'))])],
     [{ type: 'revoke_all' }, invocation(account, 'revoke_all', [])],
-    [{ type: 'rotate_owner', newOwner: 'ab'.repeat(1312) }, invocation(account, 'rotate_owner', [xdr.ScVal.scvBytes(Buffer.from('ab'.repeat(1312), 'hex'))])],
+    [{ type: 'rotate_owner', newOwner: 'ab'.repeat(1312), proof: 'cd'.repeat(2420) }, invocation(account, 'rotate_owner', [xdr.ScVal.scvBytes(Buffer.from('ab'.repeat(1312), 'hex'))])],
+    [
+      { type: 'rotate_owner', newOwner: 'ab'.repeat(1312), proof: 'cd'.repeat(2420) },
+      invocation(account, 'rotate_owner', [xdr.ScVal.scvBytes(Buffer.from('ab'.repeat(1312), 'hex')), xdr.ScVal.scvBytes(Buffer.from('cd'.repeat(2420), 'hex'))]),
+    ],
   ] as const) {
     await checkPrepared(account, action, await prepared(entry(inv)));
   }
@@ -95,6 +99,9 @@ test('anything other than the asked-for action, or a payload for something else,
 
   const rotate = await prepared(entry(invocation(account, 'rotate_owner', [xdr.ScVal.scvBytes(Buffer.alloc(1312, 1))])));
   await refused(checkPrepared(account, addAgent, rotate), /rotate_owner where add_agent was asked for/);
+  const rotation = { type: 'rotate_owner', newOwner: '01'.repeat(1312), proof: 'cd'.repeat(2420) };
+  const otherProof = invocation(account, 'rotate_owner', [xdr.ScVal.scvBytes(Buffer.alloc(1312, 1)), xdr.ScVal.scvBytes(Buffer.alloc(2420, 2))]);
+  await refused(checkPrepared(account, rotation, await prepared(entry(otherProof))), /rotation proof/);
 
   const t = await prepared(entry(transferInv(12_500_000n)));
   await refused(checkPrepared(account, { type: 'transfer', to: recipient, amount: '12.5' }, t), /amount/);

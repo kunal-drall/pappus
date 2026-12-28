@@ -308,7 +308,9 @@ function checkAction(account, action, inv) {
       if (!own || inv.fn !== 'revoke_all' || inv.args.length !== 0) wrong('arguments');
       return;
     case 'rotate_owner':
-      if (!own || inv.fn !== 'rotate_owner' || inv.args.length !== 1 || !isBytes(inv.args[0], action.newOwner)) wrong('new owner key');
+      // Accounts from v3 on also take the new key's proof.
+      if (!own || inv.fn !== 'rotate_owner' || !isBytes(inv.args[0], action.newOwner)) wrong('new owner key');
+      if (inv.args.length === 2 ? !isBytes(inv.args[1], action.proof) : inv.args.length !== 1) wrong('rotation proof');
       return;
     default:
       fail(`${String(action.type)} isn’t an action this page signs`);

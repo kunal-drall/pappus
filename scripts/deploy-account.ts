@@ -6,13 +6,14 @@
 //
 // New accounts are created from this wasm. Existing accounts keep the code they
 // were created with; v2 accounts live at a new address (the salt includes the
-// version), so an owner key that made a v1 account can make a v2 one.
+// version), so an owner key that made a v1 account can make a v2 one. v3 kept
+// v2's salt: it changes no address, and an owner key with a v2 account keeps it.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Keypair, Operation, TransactionBuilder, type Transaction } from '@stellar/stellar-sdk';
 import { network } from '../src/config.ts';
-import { ACCOUNT_VERSION } from '../src/account.ts';
+import { LATEST_ACCOUNT_VERSION } from '../src/account.ts';
 import { rpcServer, signAndSubmit } from '../src/soroban.ts';
 
 const net = network('testnet');
@@ -38,12 +39,12 @@ const tx = new TransactionBuilder(await server.getAccount(deployer.publicKey()),
   .setTimeout(120)
   .build();
 const result = await signAndSubmit(net, (await server.prepareTransaction(tx)) as Transaction, deployer);
-console.log(`upload pq_account v${ACCOUNT_VERSION} (${wasm.length} bytes): ${result.hash}`);
+console.log(`upload pq_account v${LATEST_ACCOUNT_VERSION} (${wasm.length} bytes): ${result.hash}`);
 
 const previous = { wasm: deployment.wasm?.pq_account ?? null, upload_tx: deployment.pq_account_upload_tx ?? null };
 deployment.wasm = { ...deployment.wasm, pq_account: hash };
 deployment.pq_account_upload_tx = result.hash;
-deployment.pq_account_version = ACCOUNT_VERSION;
+deployment.pq_account_version = LATEST_ACCOUNT_VERSION;
 deployment.pq_account_uploaded_at = new Date().toISOString();
 const history = Array.isArray(deployment.pq_account_previous) ? deployment.pq_account_previous : [];
 deployment.pq_account_previous = [previous, ...history];

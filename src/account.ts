@@ -15,6 +15,7 @@
 // never be moved through this API.
 
 import { createHash } from 'node:crypto';
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import {
   Address,
   Asset,
@@ -38,8 +39,14 @@ export const OWNER_KEY_BYTES = 1312; // ML-DSA-44 public key
 export const OWNER_SIG_BYTES = 2420; // ML-DSA-44 signature
 const AUTH_VALIDITY_LEDGERS = 120; // ~10 minutes to sign
 
-/** The account contract version this API speaks; see `version()` in the contract. */
+/** The oldest account contract version with spending periods, caps, recipient lists and revoke_all; see `version()` in the contract. */
 export const ACCOUNT_VERSION = 2;
+/** The version of the account contract new accounts are created from. */
+export const LATEST_ACCOUNT_VERSION = 3;
+/** The first version whose rotate_owner takes a proof from the new key. */
+export const ROTATION_PROOF_VERSION = 3;
+/** ML-DSA context string of a rotate_owner proof; the contract's ROTATE_CONTEXT. */
+export const ROTATE_CONTEXT = new TextEncoder().encode('pappus:rotate_owner');
 export const MAX_AGENT_TOKENS = 8;
 export const MAX_RECIPIENTS = 8;
 export const DEFAULT_PERIOD_HOURS = 24;
@@ -479,7 +486,34 @@ export interface Invocation {
 /** Actions that only a v2 account understands. */
 const V2_ACTIONS = new Set(['add_agent', 'revoke_all']);
 
-export function actionToInvocation(net: NetworkConfig, account: string, action: Record<string, unknown>): Invocation {
+/** What a rotate_owner proof signs: the account's address as ScVal XDR. */
+export const rotationMessage = (account: string): Uint8Array => new Uint8Array(new Address(account).toScVal().toXDR());
+
+/**
+ * Check that `proof` is the new key's ML-DSA-44 signature over the account's
+ * address, so a rotation can't hand the account to a key nobody can sign with.
+ * Accounts before v3 don't check this on-chain; the API checks it for them too.
+ */
+export function verifyRotationProof(account: string, newOwner: Buffer, proof: Buffer): void {
+  let ok = false;
+  try {
+    ok = ml_dsa44.verify(proof, rotationMessage(account), newOwner, { context: ROTATE_CONTEXT });
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    throw new PappusError(
+      'INVALID_PROOF',
+      "proof must be the new owner key's ML-DSA-44 signature over this account's address (ScVal XDR) with the context pappus:rotate_owner",
+    );
+  }
+}
+
+/**
+ * The contract call an action asks for. `accountVersion` picks the call's shape
+ * where versions differ (rotate_owner takes the proof from v3 on).
+ */
+export function actionToInvocation(net: NetworkConfig, account: string, action: Record<string, unknown>, accountVersion = LATEST_ACCOUNT_VERSION): Invocation {
   switch (action.type) {
     case 'transfer': {
       const to = String(action.to ?? '');
@@ -504,8 +538,18 @@ export function actionToInvocation(net: NetworkConfig, account: string, action: 
       return { contract: account, fn: 'remove_agent', args: [xdr.ScVal.scvBytes(agentKeyBytes(action.agent))] };
     case 'revoke_all':
       return { contract: account, fn: 'revoke_all', args: [] };
-    case 'rotate_owner':
-      return { contract: account, fn: 'rotate_owner', args: [xdr.ScVal.scvBytes(hexBytes(action.newOwner, OWNER_KEY_BYTES, 'newOwner'))] };
+    case 'rotate_owner': {
+      const newOwner = hexBytes(action.newOwner, OWNER_KEY_BYTES, 'newOwner');
+      const proofHex = typeof action.proof === 'string' ? action.proof.replace(/^0x/, '') : '';
+      if (!/^[0-9a-fA-F]*$/.test(proofHex) || proofHex.length !== OWNER_SIG_BYTES * 2) {
+        throw new PappusError('INVALID_PROOF', `proof is required: the new owner key's ML-DSA-44 signature, ${OWNER_SIG_BYTES} bytes of hex`);
+      }
+      const proof = Buffer.from(proofHex, 'hex');
+      verifyRotationProof(account, newOwner, proof);
+      const args = [xdr.ScVal.scvBytes(newOwner)];
+      if (accountVersion >= ROTATION_PROOF_VERSION) args.push(xdr.ScVal.scvBytes(proof));
+      return { contract: account, fn: 'rotate_owner', args };
+    }
     default:
       throw new PappusError('INVALID_ACTION', 'type must be transfer, add_agent, remove_agent, revoke_all or rotate_owner');
   }
@@ -531,7 +575,9 @@ const OWN_CALLS: Record<string, (args: xdr.ScVal[]) => boolean> = {
   // The owner may remove any agent; the contract lets an agent remove only itself.
   remove_agent: (args) => args.length === 1 && isBytes(args[0], 32),
   revoke_all: (args) => args.length === 0,
-  rotate_owner: (args) => args.length === 1 && isBytes(args[0], OWNER_KEY_BYTES),
+  // v3 accounts take the new key's proof as a second argument.
+  rotate_owner: (args) =>
+    (args.length === 1 || (args.length === 2 && isBytes(args[1], OWNER_SIG_BYTES))) && isBytes(args[0], OWNER_KEY_BYTES),
 };
 
 /**
@@ -637,7 +683,10 @@ export async function prepareCall(account: string, input: { network?: unknown; a
   requireContract(account);
   if (typeof input.action !== 'object' || input.action === null) throw new PappusError('INVALID_ACTION', 'action is required');
   const action = input.action as Record<string, unknown>;
-  const inv = actionToInvocation(net, account, action);
+  // rotate_owner's arguments depend on the account's version.
+  const version = action.type === 'rotate_owner' ? await accountVersion(net, account) : LATEST_ACCOUNT_VERSION;
+  if (version === null) throw new PappusError('NOT_FOUND', `no Pappus account at ${account}`, 404);
+  const inv = actionToInvocation(net, account, action, version);
   const payer = relayer(net);
   if (V2_ACTIONS.has(String(action.type))) await requireCurrent(net, account);
   const server = rpcServer(net);
