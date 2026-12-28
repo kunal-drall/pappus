@@ -37,7 +37,7 @@ The site is designed for **pappus.dev**, and the Node server serves it with the 
 
    The response has `verdict: "no_safe_route"`, the floor, and `maxSafe`, the most the real order book can take right now (a few hundred dollars). With `"amount":"100"` the verdict is `ok`, and `POST /v1/payments` builds a payment that carries the floor as `destMin`.
 
-All 90 commits in this repository were made between 27 and 29 December 2026, after submissions opened on 14 December.
+Every commit in this repository was made between 27 and 29 December 2026, after submissions opened on 14 December; `git log` shows each date.
 
 ## What's different
 
