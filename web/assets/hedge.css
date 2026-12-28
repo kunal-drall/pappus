@@ -631,6 +631,27 @@
 .get-line .get-amount {
   min-width: 0;
 }
+/* Either amount can be typed: the other is the quote's. */
+input.get-amount {
+  flex: 1;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+input.get-amount::placeholder {
+  color: var(--ink-2);
+}
+input.get-amount:focus {
+  outline: none;
+}
+.leg.get:focus-within {
+  border-color: var(--foil);
+}
+.amount-input.quoted input {
+  color: var(--ink-2);
+}
 /* A coin picker: a pill with the coin's code, beside the amount it names. */
 .coin-select {
   flex: none;

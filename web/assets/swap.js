@@ -18,6 +18,8 @@ const state = {
   poolError: null,
   sell: 'USDC',
   buy: 'ARS',
+  /** The amount typed: what's paid ('sell'), or exactly what's got ('buy'), as for an invoice. */
+  exact: 'sell',
   quote: null,
   quoting: false,
   error: null,
@@ -94,8 +96,12 @@ function problem(error) {
   return `<div class="problem" role="alert"><p>${esc(message)}</p>${hint ? `<p class="hint">${hint}</p>` : ''}</div>`;
 }
 
+/** The field the amount was typed in; the other shows the quote's figure. */
+const typed = () => $(state.exact === 'buy' ? 'swap-out' : 'swap-amount');
+
 function terms() {
-  return { network: NETWORK, sell: state.sell, buy: state.buy, amount: $('swap-amount').value.trim().replace(/,/g, '') };
+  const value = typed().value.trim().replace(/,/g, '');
+  return { network: NETWORK, sell: state.sell, buy: state.buy, ...(state.exact === 'buy' ? { buyAmount: value } : { amount: value }) };
 }
 
 /** Who receives the swap when it isn't the trader: the account in the open "send to" box, or ''. */
@@ -137,7 +143,6 @@ function renderCoins() {
     }
     select.value = chosen;
   }
-  $('swap-buy-said').textContent = state.buy;
   const leg = legs();
   const contract = leg.length > 1 ? state.router?.contract : leg[0]?.pool.contract;
   if (contract) $('pool-link').href = `https://stellar.expert/explorer/testnet/contract/${contract}`;
@@ -149,10 +154,11 @@ function choose(side, code) {
   if (state[side] === code) return;
   if (state[other] === code) return flip();
   if (code !== 'USDC' && state[other] !== 'USDC' && !state.router) state[other] = 'USDC';
-  // A new coin to pay in: keep about the same value in it.
-  const input = $('swap-amount');
-  if (side === 'sell' && perDollar(state.sell) && perDollar(code) && Number(input.value)) {
-    input.value = ((Number(input.value) / perDollar(state.sell)) * perDollar(code)).toFixed(2);
+  // A new coin for the amount typed: keep about the same value in it.
+  const input = typed();
+  const value = Number(input.value.replace(/,/g, ''));
+  if (side === state.exact && perDollar(state[side]) && perDollar(code) && value) {
+    input.value = ((value / perDollar(state[side])) * perDollar(code)).toFixed(2);
   }
   state[side] = code;
   state.quote = null;
@@ -165,6 +171,8 @@ function flip() {
   [state.sell, state.buy] = [state.buy, state.sell];
   // Keep roughly the same value: what you'd have got becomes what you pay.
   if (state.quote) $('swap-amount').value = String(Number(state.quote.buy.amount).toFixed(2));
+  state.exact = 'sell';
+  $('swap-out').value = '';
   state.quote = null;
   renderCoins();
   renderPool();
@@ -256,21 +264,48 @@ const stroops = (value) => {
   return BigInt(w) * 10_000_000n + BigInt((f + '0000000').slice(0, 7));
 };
 
+/** The quote, unless it answers the other side than the one now typed (switched mid-quote). */
+const current = () => (state.quote && state.quote.exact === state.exact ? state.quote : null);
+
+const decimal = (n) => `${n / 10_000_000n}.${String(n % 10_000_000n).padStart(7, '0')}`;
+const buying = (q) => q.exact === 'buy';
+
 /** The least the swap will accept: what's written into the transaction from maxSlippagePercent.
- *  On the order book it is never below the pools' price. */
+ *  On the order book it is never below the pools' price. Buying exactly, all of it. */
 function minimum(q) {
+  if (buying(q)) return q.asked.buyAmount;
   const bps = BigInt(Math.round(Number(slip()) * 100));
   let min = (stroops(q.buy.amount) * (10_000n - bps)) / 10_000n;
   if (q.venue === 'stellar_dex') {
     const floor = stroops(q.compared.fxPool.amount);
     if (floor > min) min = floor;
   }
-  return `${min / 10_000_000n}.${String(min % 10_000_000n).padStart(7, '0')}`;
+  return decimal(min);
+}
+
+/** Buying exactly, the most the swap may spend: on the order book the quote plus the slippage allowed,
+ *  never more than the pools charge; on the pools, the quote itself. */
+function maximum(q) {
+  if (q.venue !== 'stellar_dex') return q.sell.amount;
+  const bps = BigInt(Math.round(Number(slip()) * 100));
+  const max = (stroops(q.sell.amount) * (10_000n + bps)) / 10_000n;
+  const cap = stroops(q.compared.fxPool.amount);
+  return decimal(max < cap ? max : cap);
 }
 
 /** Why a venue can't fill, in a few words. */
 const shortReason = (reason) =>
-  /limit/.test(reason) ? 'past its trading limit' : /holds/.test(reason) ? 'short of inventory' : /paused/.test(reason) ? 'paused' : /below/.test(reason) ? 'below the pool’s price' : 'no path for this amount';
+  /limit/.test(reason)
+    ? 'past its trading limit'
+    : /holds/.test(reason)
+      ? 'short of inventory'
+      : /paused/.test(reason)
+        ? 'paused'
+        : /below/.test(reason)
+          ? 'below the pool’s price'
+          : /costs more/.test(reason)
+            ? 'costs more than the pool'
+            : 'no path for this amount';
 
 /** Each venue's figure for the same amount, the one that fills marked. */
 function venues(q) {
@@ -283,32 +318,62 @@ function venues(q) {
     .filter(([, , v]) => v)
     .map(([id, name, v]) => {
       const on = q.venue === id;
-      const note = on ? (id === 'fx_pool' ? 'fills at the oracle’s rate less the spread' : 'pays more, so it fills') : v.available ? (id === 'fx_pool' ? 'the floor' : '') : shortReason(v.reason ?? '');
+      const note = on
+        ? id === 'fx_pool'
+          ? 'fills at the oracle’s rate less the spread'
+          : buying(q)
+            ? 'costs less, so it fills'
+            : 'pays more, so it fills'
+        : v.available
+          ? id === 'fx_pool'
+            ? buying(q)
+              ? 'the most it may cost'
+              : 'the floor'
+            : ''
+          : shortReason(v.reason ?? '');
       return `<li${on ? ' class="on"' : ''}><span class="dot" aria-hidden="true"></span><span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}</span><span class="num">${
-        v.amount ? `${esc(amount(v.amount))} ${esc(q.buy.asset)}` : '–'
+        v.amount ? `${esc(amount(v.amount))} ${esc(v.asset ?? q.buy.asset)}` : '–'
       }</span></li>`;
     })
     .join('');
-  return `<div class="venues"><ul aria-label="What each venue gives">${items}</ul>
-    <p class="hint">The better price fills. Nothing fills below the pool’s price, the oracle’s rate less its spread.</p></div>`;
+  return `<div class="venues"><ul aria-label="${buying(q) ? 'What each venue charges' : 'What each venue gives'}">${items}</ul>
+    <p class="hint">${
+      buying(q)
+        ? 'The cheaper fills. Nothing costs more than the pool’s price, the oracle’s rate plus its spread.'
+        : 'The better price fills. Nothing fills below the pool’s price, the oracle’s rate less its spread.'
+    }</p></div>`;
 }
 
 function renderQuote() {
-  const q = state.quote;
+  const q = current();
   const box = $('swap-quote');
-  $('swap-amount-hint').innerHTML =
+  const faucet =
     state.sell === 'USDC'
       ? 'Test USDC from <a href="https://faucet.circle.com" target="_blank" rel="noopener">faucet.circle.com</a> (Stellar testnet).'
       : `Get test ${esc(state.sell)} by swapping USDC for it.`;
+  const exactly = state.exact === 'buy';
+  // The field not typed in shows the quote's figure, quieter than the one typed.
+  const shownIn = $(exactly ? 'swap-amount' : 'swap-out');
+  $('swap-amount').closest('.amount-input').classList.toggle('quoted', exactly);
+  for (const chip of document.querySelectorAll('#swap-form input[name="slip"]')) chip.nextElementSibling.textContent = `${chip.value}% ${exactly ? 'more' : 'less'}`;
+  document.querySelector('#swap-form .legend-note').textContent = exactly ? 'pay up to' : 'accept up to';
   box.classList.toggle('stale', state.quoting);
   if (!q) {
-    $('swap-out').textContent = state.error ? '–' : '…';
-    $('swap-min').textContent = '';
+    if (document.activeElement !== shownIn) {
+      shownIn.value = '';
+      shownIn.placeholder = state.error ? '–' : '…';
+    }
+    $('swap-amount-hint').innerHTML = faucet;
+    $('swap-min').textContent = exactly ? '' : 'Type here to pay an exact amount, such as an invoice.';
     box.innerHTML = state.error ? problem(state.error) : '<p class="muted">Pricing…</p>';
     return;
   }
-  $('swap-out').textContent = amount(q.buy.amount);
-  $('swap-min').textContent = `At least ${amount(minimum(q))} ${q.buy.asset}, or nothing moves.`;
+  if (document.activeElement !== shownIn) shownIn.value = amount(exactly ? q.sell.amount : q.buy.amount);
+  $('swap-buy-said').textContent = exactly ? `It costs ${amount(q.sell.amount)} ${q.sell.asset}.` : `You get ${amount(q.buy.amount)} ${q.buy.asset}.`;
+  $('swap-amount-hint').innerHTML = exactly ? `At most ${esc(amount(maximum(q)))} ${esc(q.sell.asset)}, or nothing moves. ${faucet}` : faucet;
+  $('swap-min').textContent = exactly
+    ? `All ${amount(minimum(q))} ${q.buy.asset} arrives, or nothing moves.`
+    : `At least ${amount(minimum(q))} ${q.buy.asset}, or nothing moves. Type here to pay an exact amount instead.`;
   $('swap-to-hint').textContent = `They receive the ${q.buy.asset} and you pay in ${q.sell.asset}, in one transaction. Their account needs a trustline for ${q.buy.asset}.`;
   const onBook = q.venue === 'stellar_dex';
   const between = q.sell.asset !== 'USDC' && q.buy.asset !== 'USDC';
@@ -362,7 +427,7 @@ function walletChoices() {
 
 function renderAct() {
   const box = $('swap-act');
-  const q = state.quote;
+  const q = current();
   if (state.phase === 'done' && state.done) {
     const d = state.done;
     box.innerHTML = `<div class="done"><p>${
@@ -397,11 +462,17 @@ function renderAct() {
   // A pool that can't swap blocks only a swap through it; the order book may still fill.
   const blocked = q.venue === 'fx_pool' && legs().some(({ pool }) => pool.status !== 'open');
   const to = recipient();
+  const got = buying(q) ? minimum(q) : q.buy.amount;
   const label = to
-    ? `Pay ${esc(amount(q.buy.amount))} ${esc(q.buy.asset)} to ${validAccount(to) ? esc(short(to)) : 'them'}`
-    : `Swap ${esc(amount(q.sell.amount))} ${esc(q.sell.asset)} for ${esc(amount(q.buy.amount))} ${esc(q.buy.asset)}`;
+    ? `Pay ${buying(q) ? 'exactly ' : ''}${esc(amount(got))} ${esc(q.buy.asset)} to ${validAccount(to) ? esc(short(to)) : 'them'}`
+    : buying(q)
+      ? `Buy ${esc(amount(got))} ${esc(q.buy.asset)} for ${esc(amount(q.sell.amount))} ${esc(q.sell.asset)}`
+      : `Swap ${esc(amount(q.sell.amount))} ${esc(q.sell.asset)} for ${esc(amount(q.buy.amount))} ${esc(q.buy.asset)}`;
+  const promise = buying(q)
+    ? `It spends at most ${esc(amount(maximum(q)))} ${esc(q.sell.asset)}.`
+    : `${to ? 'They get at least' : 'It won’t accept less than'} ${esc(amount(minimum(q)))} ${esc(q.buy.asset)}.`;
   box.innerHTML = `<button class="btn accent wide" type="button" data-swap="swap"${state.quoting || blocked ? ' disabled' : ''}>${label}</button>
-    <p class="hint">Your wallet signs. ${to ? 'They get' : 'It won’t accept'} ${to ? 'at least' : 'less than'} ${esc(amount(minimum(q)))} ${esc(q.buy.asset)}.</p>
+    <p class="hint">Your wallet signs. ${promise}</p>
     ${problem(state.actionError)}`;
   bind();
 }
@@ -585,6 +656,8 @@ $('swap-form').addEventListener('input', (e) => {
     state.actionError = null;
     return renderAct();
   }
+  // Typing either amount fixes that side; the other becomes the quote's.
+  if (e.target.name === 'amount' || e.target.name === 'buyAmount') state.exact = e.target.name === 'buyAmount' ? 'buy' : 'sell';
   requote();
 });
 $('swap-send-to').addEventListener('toggle', () => {
