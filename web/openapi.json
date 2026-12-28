@@ -5746,10 +5746,13 @@
         }
       },
       "AccountAction": {
-        "description": "What the call does. These five are the only calls the relayer will submit.",
+        "description": "What the call does. These seven are the only calls the relayer will submit.",
         "oneOf": [
           {
             "$ref": "#/components/schemas/TransferAction"
+          },
+          {
+            "$ref": "#/components/schemas/SwapAction"
           },
           {
             "$ref": "#/components/schemas/AddAgentAction"
@@ -5762,6 +5765,9 @@
           },
           {
             "$ref": "#/components/schemas/RotateOwnerAction"
+          },
+          {
+            "$ref": "#/components/schemas/SetSwapsAction"
           }
         ],
         "discriminator": {
@@ -5771,7 +5777,9 @@
             "add_agent": "#/components/schemas/AddAgentAction",
             "remove_agent": "#/components/schemas/RemoveAgentAction",
             "rotate_owner": "#/components/schemas/RotateOwnerAction",
-            "revoke_all": "#/components/schemas/RevokeAllAction"
+            "revoke_all": "#/components/schemas/RevokeAllAction",
+            "swap": "#/components/schemas/SwapAction",
+            "set_swaps": "#/components/schemas/SetSwapsAction"
           }
         }
       },
@@ -5830,6 +5838,11 @@
           "sign": {
             "type": "string",
             "description": "How to sign the payload: the owner with ML-DSA-44 (empty context), an agent with Ed25519."
+          },
+          "quote": {
+            "type": "object",
+            "description": "For a swap: the pools' quote it was built from, with minReceived, the least the router may deliver.",
+            "additionalProperties": true
           }
         }
       },
@@ -6649,6 +6662,8 @@
           "RECIPIENT_NOT_ALLOWED",
           "AGENT_REVOKED",
           "NOT_OWN_FUNDS",
+          "POOL_NOT_ALLOWED",
+          "INVALID_SWAPS",
           "ACCOUNT_OUTDATED",
           "INVALID_GRANT",
           "INVALID_LABEL",
@@ -7501,6 +7516,8 @@
           "agent.added",
           "agent.removed",
           "agent.revoked_all",
+          "account.swaps_set",
+          "swap.succeeded",
           "agent.refused",
           "grant.approved",
           "grant.expired",
@@ -10296,6 +10313,75 @@
           "explorer": {
             "type": "string",
             "format": "uri"
+          }
+        }
+      },
+      "SwapAction": {
+        "type": "object",
+        "required": [
+          "type",
+          "sell",
+          "buy"
+        ],
+        "description": "A swap through the FX Router on the FX Pools, for this account's own funds (version 4 accounts). An agent may sign it once the owner has called set_swaps: the coin sold counts against the agent's limit for it, and `to` must be the account or one of the agent's recipients. Give amount or buyAmount, not both.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "swap"
+          },
+          "sell": {
+            "type": "string",
+            "description": "USDC or a pool currency",
+            "example": "USDC"
+          },
+          "buy": {
+            "type": "string",
+            "description": "USDC or a pool currency, not the one sold",
+            "example": "ARS"
+          },
+          "amount": {
+            "type": "string",
+            "description": "How much is sold, a decimal string",
+            "example": "4"
+          },
+          "buyAmount": {
+            "type": "string",
+            "description": "Exactly how much is bought, a decimal string",
+            "example": "10"
+          },
+          "to": {
+            "type": "string",
+            "description": "Who receives what is bought (G... or C...). Default: the account itself."
+          },
+          "maxSlippagePercent": {
+            "type": "string",
+            "description": "0 to 3, default 0.5. With buyAmount the whole amount is the minimum.",
+            "example": "0.5"
+          }
+        }
+      },
+      "SetSwapsAction": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "description": "Owner only (version 4 accounts): let agents swap through the FX Router, naming only these pools. Without pools, all the FX Pools.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "set_swaps"
+          },
+          "pools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "description": "A subset of the FX Pools (C... addresses)"
+          },
+          "disable": {
+            "type": "boolean",
+            "description": "true stops agent swaps"
           }
         }
       }

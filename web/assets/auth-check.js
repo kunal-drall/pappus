@@ -307,6 +307,16 @@ function checkAction(account, action, inv) {
     case 'revoke_all':
       if (!own || inv.fn !== 'revoke_all' || inv.args.length !== 0) wrong('arguments');
       return;
+    case 'set_swaps': {
+      // The router and pools agents may swap through. The page names them (from the
+      // deployment it shows the owner), so the server can't slip in a contract of its own.
+      if (!own || inv.fn !== 'set_swaps' || inv.args.length !== 2) wrong('arguments');
+      if (!isAddress(inv.args[0], action.router)) wrong('router');
+      const pools = inv.args[1];
+      const want = action.disable ? [] : (action.pools ?? []);
+      if (pools?.type !== 16 || pools.items.length !== want.length || !want.every((p, i) => isAddress(pools.items[i], p))) wrong('pools');
+      return;
+    }
     case 'rotate_owner':
       // Accounts from v3 on also take the new key's proof.
       if (!own || inv.fn !== 'rotate_owner' || !isBytes(inv.args[0], action.newOwner)) wrong('new owner key');

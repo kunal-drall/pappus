@@ -140,7 +140,7 @@ route('GET', '/v1', async () => ({
     'POST /v1/accounts': '{ ownerPublicKey } -> create a post-quantum smart account (testnet, fee paid)',
     'GET /v1/accounts/:address': 'balances',
     'GET /v1/accounts/:address/agents/:key': 'agent limits, spend this period, allowed recipients and expiry',
-    'POST /v1/accounts/:address/calls': '{ action: transfer | add_agent | remove_agent | revoke_all | rotate_owner } -> payload for the owner or an agent to sign',
+    'POST /v1/accounts/:address/calls': '{ action: transfer | swap | add_agent | remove_agent | revoke_all | rotate_owner | set_swaps } -> payload for the owner or an agent to sign',
     'POST /v1/accounts/:address/calls/submit': '{ authEntry, signature, validUntilLedger } -> submitted transaction',
     'POST /v1/faucet': '{ account } -> 25 test USDC (testnet)',
     'POST /v1/grants': '{ account, agentKey, label, limits, periodHours?, recipients?, expiresInDays?, returnUrl? } -> a link the owner opens to approve an agent key',

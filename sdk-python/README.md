@@ -187,7 +187,7 @@ An event looks like this:
 }
 ```
 
-`mode` is `"test"` or `"live"`. The types are `payment.succeeded`, `payment.failed`, `payment.expired`, `account.created`, `account.owner_rotated`, `agent.added`, `agent.removed`, `agent.revoked_all`, `agent.refused`, `transfer.succeeded`, `grant.approved`, `grant.expired`, `deposit.completed`, and `ping`, a test event. `webhooks.EVENT_TYPES` holds the same list. Ignore types you don't handle, since more may be added, and use the event `id` to skip an event you have already processed.
+`mode` is `"test"` or `"live"`. The types are `payment.succeeded`, `payment.failed`, `payment.expired`, `account.created`, `account.owner_rotated`, `agent.added`, `agent.removed`, `agent.revoked_all`, `agent.refused`, `account.swaps_set`, `swap.succeeded`, `transfer.succeeded`, `grant.approved`, `grant.expired`, `deposit.completed`, and `ping`, a test event. `webhooks.EVENT_TYPES` holds the same list. Ignore types you don't handle, since more may be added, and use the event `id` to skip an event you have already processed.
 
 To test your endpoint, `webhooks.sign(body, secret)` returns the header value Pappus would send for `body`.
 

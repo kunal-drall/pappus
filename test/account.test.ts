@@ -127,6 +127,84 @@ test('checkAllowed refuses everything else', () => {
   }
 });
 
+// --- swaps through the FX Router (v4) ------------------------------------------------
+
+const ROUTER = net.swapRouter!;
+const [POOL] = Object.values(net.swapPools);
+
+function invocation(c: string, f: string, a: xdr.ScVal[], subInvocations: xdr.SorobanAuthorizedInvocation[] = []) {
+  return new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({ contractAddress: new Address(c).toScAddress(), functionName: f, args: a }),
+    ),
+    subInvocations,
+  });
+}
+
+/** The router's swap as the account authorizes it, with the router's pull of what it sells nested inside. */
+function swapEntry(o: { router?: string; trader?: string; sell?: string; pools?: string[]; amount?: bigint; to?: string; pulls?: xdr.SorobanAuthorizedInvocation[] } = {}) {
+  const router = o.router ?? ROUTER;
+  const sell = o.sell ?? USDC;
+  const amount = o.amount ?? 5_0000000n;
+  const args = [
+    addr(o.trader ?? ACCOUNT),
+    addr(sell),
+    xdr.ScVal.scvVec((o.pools ?? [POOL]).map(addr)),
+    i128(amount),
+    i128(1n),
+    addr(o.to ?? ACCOUNT),
+  ];
+  const pulls = o.pulls ?? [invocation(sell, 'transfer', [addr(ACCOUNT), addr(router), i128(amount)])];
+  const credentials = xdr.SorobanCredentials.sorobanCredentialsAddress(
+    new xdr.SorobanAddressCredentials({ address: new Address(ACCOUNT).toScAddress(), nonce: xdr.Int64.fromString('1'), signatureExpirationLedger: 100, signature: xdr.ScVal.scvVoid() }),
+  );
+  return xdr.SorobanAuthorizationEntry.fromXDR(
+    new xdr.SorobanAuthorizationEntry({ credentials, rootInvocation: invocation(router, 'swap', args, pulls) }).toXDR('base64'),
+    'base64',
+  );
+}
+
+test('checkAllowed passes a swap through the FX Router with only the router taking what is sold', () => {
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, swapEntry()));
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, swapEntry({ to: G })), 'paying someone else in their currency');
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, swapEntry({ pools: Object.values(net.swapPools) })), 'two pools');
+});
+
+test('checkAllowed refuses a swap the relayer should not carry', () => {
+  const stranger = Keypair.random().publicKey();
+  const cases: Array<[string, ReturnType<typeof entry>]> = [
+    ['another contract’s swap', swapEntry({ router: OTHER_ACCOUNT })],
+    ['another trader’s funds', swapEntry({ trader: OTHER_ACCOUNT })],
+    ['a pool Pappus doesn’t run', swapEntry({ pools: [POOL, OTHER_ACCOUNT] })],
+    ['no pools', swapEntry({ pools: [] })],
+    ['an unknown coin', swapEntry({ sell: OTHER_ACCOUNT, pulls: [invocation(OTHER_ACCOUNT, 'transfer', [addr(ACCOUNT), addr(ROUTER), i128(5_0000000n)])] })],
+    ['no pull', swapEntry({ pulls: [] })],
+    ['a pull of more than is sold', swapEntry({ pulls: [invocation(USDC, 'transfer', [addr(ACCOUNT), addr(ROUTER), i128(6_0000000n)])] })],
+    ['a pull to someone else', swapEntry({ pulls: [invocation(USDC, 'transfer', [addr(ACCOUNT), addr(stranger), i128(5_0000000n)])] })],
+    ['a pull of another coin', swapEntry({ pulls: [invocation(XLM, 'transfer', [addr(ACCOUNT), addr(ROUTER), i128(5_0000000n)])] })],
+    ['an approve instead of a pull', swapEntry({ pulls: [invocation(USDC, 'approve', [addr(ACCOUNT), addr(ROUTER), i128(5_0000000n), nativeToScVal(1, { type: 'u32' })])] })],
+    ['a second nested call', swapEntry({ pulls: [invocation(USDC, 'transfer', [addr(ACCOUNT), addr(ROUTER), i128(5_0000000n)]), invocation(USDC, 'transfer', [addr(ACCOUNT), addr(stranger), i128(1n)])] })],
+    ['a pull that nests again', swapEntry({ pulls: [invocation(USDC, 'transfer', [addr(ACCOUNT), addr(ROUTER), i128(5_0000000n)], [invocation(USDC, 'transfer', [addr(ACCOUNT), addr(stranger), i128(1n)])])] })],
+  ];
+  for (const [label, e] of cases) {
+    assert.throws(() => checkAllowed(net, ACCOUNT, e), code('NOT_ALLOWED'), label);
+  }
+});
+
+test('set_swaps names the FX Router and its pools, and the relayer carries it', () => {
+  const inv = actionToInvocation(net, ACCOUNT, { type: 'set_swaps' });
+  assert.equal(inv.contract, ACCOUNT);
+  assert.equal(inv.fn, 'set_swaps');
+  assert.deepEqual(scValToNative(inv.args[0]), ROUTER);
+  assert.deepEqual(scValToNative(inv.args[1]), Object.values(net.swapPools));
+  assert.doesNotThrow(() => checkAllowed(net, ACCOUNT, entry(ACCOUNT, 'set_swaps', inv.args)));
+  const off = actionToInvocation(net, ACCOUNT, { type: 'set_swaps', disable: true });
+  assert.deepEqual(scValToNative(off.args[1]), []);
+  assert.throws(() => actionToInvocation(net, ACCOUNT, { type: 'set_swaps', pools: [OTHER_ACCOUNT] }), code('INVALID_SWAPS'));
+  assert.throws(() => actionToInvocation(net, ACCOUNT, { type: 'set_swaps', router: OTHER_ACCOUNT }), code('INVALID_SWAPS'));
+  assert.throws(() => checkAllowed(net, ACCOUNT, entry(ACCOUNT, 'set_swaps', [addr(ROUTER), bytes(32)])), code('NOT_ALLOWED'));
+});
+
 // --- actions ----------------------------------------------------------------------
 
 test('revoke_all and remove_agent build calls on the account itself', () => {
@@ -276,6 +354,8 @@ test('every contract error has an API code, and the numbers are stable', () => {
       '9:RECIPIENT_NOT_ALLOWED',
       '10:PER_TX_LIMIT_EXCEEDED',
       '11:NOT_OWN_FUNDS',
+      '12:POOL_NOT_ALLOWED',
+      '13:INVALID_SWAPS',
     ],
   );
 });

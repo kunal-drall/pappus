@@ -597,6 +597,8 @@ const agentInfo = new Map();
 let sinkAddress = '';
 let accountVersion = null;
 let revokeAllArmed = false;
+/** From v4: the router and pools agents may swap through (null: none), or undefined on older accounts. */
+let agentSwaps;
 
 const PERIODS = [
   [1, 'Hour'],
@@ -860,7 +862,9 @@ function renderAccountStep() {
   api(`/v1/accounts/${address}?network=testnet`)
     .then((a) => {
       accountVersion = a.version ?? 1;
+      agentSwaps = a.agentSwaps;
       $('balances').innerHTML = balancesHtml(a.balances);
+      if (accountVersion >= 4) renderAgentsStep();
       if (accountVersion < 2) {
         $('account-version').innerHTML = `<div class="notice"><p><strong>This account runs the first version of the contract.</strong> It has no spending periods, payment caps, recipient lists or kill switch. Send its money out with the form below, then make a new account with the same key.</p>
           <div class="actions"><button class="btn small" type="button" id="account-upgrade">Make a version 2 account</button></div></div>`;
@@ -1068,6 +1072,23 @@ const limitFields = (prefix, defaults) => `
   <div class="field wide"><label for="${prefix}-recipients">Only pay these addresses</label><textarea id="${prefix}-recipients" rows="2" spellcheck="false" placeholder="Anyone. Or list up to 8 G… or C… addresses, one per line"></textarea></div>
   <div class="preview" id="${prefix}-preview" aria-live="polite"></div>`;
 
+/** From v4: whether agents may convert, and the switch for it. Older accounts can't. */
+function swapZone() {
+  if (agentSwaps === undefined) return '';
+  const on = agentSwaps !== null;
+  return `<section class="swap-zone" aria-labelledby="swap-zone-title">
+      <div>
+        <h3 id="swap-zone-title">${on ? 'Agents can convert' : 'Let agents convert'}</h3>
+        <p class="fine">${
+          on
+            ? `Agents may swap this account's coins through the FX Router and its ${agentSwaps.pools.length} pools. What they sell counts against their limits, and what they buy comes here or goes to their listed payees.`
+            : 'Agents can only send the coins the account holds. Allow them to swap through the FX Router too, so one can pay a supplier in pesos or reais out of dollars, still within its limits and to its listed payees.'
+        }</p>
+      </div>
+      <div class="danger-actions"><button class="btn ${on ? 'quiet' : ''} small" type="button" id="agent-swaps">${on ? 'Stop agents converting' : 'Let agents convert'}</button></div>
+    </section>`;
+}
+
 function renderAgentsStep() {
   const address = localStorage.getItem(STORE.address);
   const body = $('agents-body');
@@ -1112,6 +1133,8 @@ function renderAgentsStep() {
       </form>
       <div id="grant-result" aria-live="polite"></div>
     </details>
+
+    ${swapZone()}
 
     <section class="danger-zone" aria-labelledby="danger-title">
       <div>
@@ -1200,6 +1223,29 @@ function bindAgentsStep(address) {
         result.innerHTML = errorBox(error);
       }
     });
+  });
+
+  $('agent-swaps')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    if (!(await requireOwner())) return;
+    const allow = !agentSwaps;
+    try {
+      // The page names the router and pools, from the deployment, and checks the call names them.
+      const markets = allow ? await api('/v1/swaps/markets?network=testnet') : null;
+      const router = allow ? markets.router.contract : agentSwaps.router;
+      const pools = allow ? markets.pools.map((p) => p.contract) : [];
+      await runLogged(button, {
+        who: 'You, owner key',
+        what: (ok) => (ok ? (allow ? 'Let agents convert through the FX Router' : 'Stopped agents converting') : allow ? "Couldn't let agents convert" : "Couldn't stop agents converting"),
+        task: () => call(allow ? { type: 'set_swaps', router, pools } : { type: 'set_swaps', router, disable: true }, { type: 'owner' }),
+        onSuccess: () => {
+          agentSwaps = allow ? { router, pools } : null;
+          renderAgentsStep();
+        },
+      });
+    } catch (error) {
+      button.insertAdjacentHTML('afterend', errorBox(error));
+    }
   });
 
   $('revoke-all')?.addEventListener('click', () => {

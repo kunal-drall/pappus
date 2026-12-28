@@ -889,6 +889,25 @@ input[aria-invalid='true'] {
 .link-box .code {
   margin: 0;
 }
+.swap-zone {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem 2rem;
+  margin-top: 0.5rem;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+}
+.swap-zone > div:first-child {
+  flex: 1 1 360px;
+  display: grid;
+  gap: 0.25rem;
+}
+.swap-zone h3 {
+  font-size: var(--t-ui);
+}
 .danger-zone {
   display: flex;
   flex-wrap: wrap;

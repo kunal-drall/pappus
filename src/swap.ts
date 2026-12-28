@@ -656,6 +656,42 @@ async function trustlineXdr(net: NetworkConfig, account: string, info: AccountIn
   return tx.toXDR();
 }
 
+/**
+ * A Pappus Account's swap: always through the FX Router (the route an owner names for its
+ * agents with set_swaps), on the pools only, since a contract account can't send a path
+ * payment. Returns the router call for the account, or one of its agents, to authorize.
+ */
+export async function accountSwapCall(account: string, input: Record<string, unknown>) {
+  const t = parseTerms({ ...input, network: 'testnet', venue: 'fx_pool' });
+  const { net, pair } = t;
+  if (!net.swapRouter) throw new PappusError('SWAP_UNAVAILABLE', 'account swaps run through the FX Router, which isn’t deployed here yet', 503);
+  const toValue = input.to;
+  const to = toValue === undefined || toValue === null || toValue === '' ? account : String(toValue);
+  if (!StrKey.isValidEd25519PublicKey(to) && !StrKey.isValidContract(to)) throw new PappusError('INVALID_ACCOUNT', 'to must be a G... or C... address');
+  const slippageBps = parseSlippage(input.maxSlippagePercent);
+  const q = await quoteTerms(t);
+  // Buying exactly: the quoted amount in, the whole amount bought as the minimum. Otherwise the quote less slippage.
+  const minOut = t.exact === 'buy' ? t.amount : (q.amountOut * (BPS - BigInt(slippageBps))) / BPS;
+  return {
+    contract: net.swapRouter,
+    fn: 'swap',
+    args: [new Address(account).toScVal(), ...routeArgs(net, pair), nativeToScVal(q.amountIn, { type: 'i128' }), nativeToScVal(minOut, { type: 'i128' }), new Address(to).toScVal()],
+    quote: { ...q.view, contract: net.swapRouter, ...(to !== account ? { to } : {}), minReceived: { asset: pair.buy, amount: fromStroops(minOut) } },
+  };
+}
+
+/** The API error for an FX Pool or FX Router contract error number, if it is one of theirs. */
+export function swapContractError(code: number): PappusError | null {
+  const known = CONTRACT_ERRORS[code];
+  return known ? new PappusError(known[0], known[1], known[2]) : null;
+}
+
+/** The pools and router agents may swap through, for set_swaps. */
+export function swapRoute(net: NetworkConfig): { router: string; pools: string[] } {
+  if (!net.swapRouter || !Object.keys(net.swapPools).length) throw new PappusError('SWAP_UNAVAILABLE', 'no FX Router and pools are deployed here yet', 503);
+  return { router: net.swapRouter, pools: Object.values(net.swapPools) };
+}
+
 export async function buildSwap(input: Record<string, unknown>) {
   const t = parseTerms(input);
   const account = parseAccount(input.account);

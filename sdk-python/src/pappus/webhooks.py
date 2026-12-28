@@ -42,6 +42,8 @@ EVENT_TYPES: FrozenSet[str] = frozenset(
         "agent.added",
         "agent.removed",
         "agent.revoked_all",
+        "account.swaps_set",
+        "swap.succeeded",
         "agent.refused",
         "account.owner_rotated",
         "transfer.succeeded",

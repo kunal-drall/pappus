@@ -65,6 +65,8 @@ EventType = Literal[
     "agent.added",
     "agent.removed",
     "agent.revoked_all",
+    "account.swaps_set",
+    "swap.succeeded",
     "agent.refused",
     "account.owner_rotated",
     "transfer.succeeded",

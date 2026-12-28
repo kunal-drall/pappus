@@ -373,6 +373,8 @@ export const WEBHOOK_EVENT_TYPES = Object.freeze([
   'agent.added',
   'agent.removed',
   'agent.revoked_all',
+  'account.swaps_set',
+  'swap.succeeded',
   'agent.refused',
   'grant.approved',
   'grant.expired',

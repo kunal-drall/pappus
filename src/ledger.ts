@@ -371,11 +371,13 @@ const CALL_EVENTS: Record<string, string> = {
   remove_agent: 'agent.removed',
   revoke_all: 'agent.revoked_all',
   rotate_owner: 'account.owner_rotated',
+  set_swaps: 'account.swaps_set',
+  swap: 'swap.succeeded',
 };
 
 /** Contract refusals of an agent's transfer, which the owner wants to hear about. */
 export const AGENT_REFUSALS = new Set([
-  'UNKNOWN_AGENT', 'AGENT_EXPIRED', 'TOKEN_NOT_ALLOWED', 'LIMIT_EXCEEDED', 'AGENT_REVOKED', 'RECIPIENT_NOT_ALLOWED', 'PER_TX_LIMIT_EXCEEDED', 'NOT_OWN_FUNDS',
+  'UNKNOWN_AGENT', 'AGENT_EXPIRED', 'TOKEN_NOT_ALLOWED', 'LIMIT_EXCEEDED', 'AGENT_REVOKED', 'RECIPIENT_NOT_ALLOWED', 'PER_TX_LIMIT_EXCEEDED', 'NOT_OWN_FUNDS', 'POOL_NOT_ALLOWED',
 ]);
 
 export function trackAccountCall(key: ApiKeyContext, account: string, result: { hash: string; network: string; function?: string; explorer?: string }) {

@@ -156,6 +156,7 @@ class VerifyTest(unittest.TestCase):
             {
                 "payment.succeeded", "payment.failed", "payment.expired", "account.created", "agent.added",
                 "agent.removed", "agent.revoked_all", "agent.refused", "account.owner_rotated",
+                "account.swaps_set", "swap.succeeded",
                 "transfer.succeeded", "grant.approved", "grant.expired", "deposit.completed",
                 "cashout.awaiting_payment", "cashout.completed", "cashout.failed", "ping",
             },

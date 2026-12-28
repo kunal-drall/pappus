@@ -129,3 +129,21 @@ test('anything other than the asked-for action, or a payload for something else,
 
   await refused(checkPrepared(account, addAgent, { ...right, authEntry: 'AAAA' }), /cut short|address/);
 });
+
+test('set_swaps is signed only for the router and pools the page named', async () => {
+  const refused = (promise: Promise<unknown>, pattern: RegExp) =>
+    assert.rejects(promise, (e: Error & { code?: string }) => e.code === 'AUTH_MISMATCH' && pattern.test(e.message));
+  const router = StrKey.encodeContract(Buffer.alloc(32, 11));
+  const pools = [StrKey.encodeContract(Buffer.alloc(32, 12)), StrKey.encodeContract(Buffer.alloc(32, 13))];
+  const addr = (a: string) => new Address(a).toScVal();
+  const setSwaps = (r: string, p: string[]) => invocation(account, 'set_swaps', [addr(r), xdr.ScVal.scvVec(p.map(addr))]);
+  const action = { type: 'set_swaps', router, pools };
+
+  await checkPrepared(account, action, await prepared(entry(setSwaps(router, pools))));
+  await checkPrepared(account, { type: 'set_swaps', router, disable: true }, await prepared(entry(setSwaps(router, []))));
+  const rogue = StrKey.encodeContract(Buffer.alloc(32, 14));
+  await refused(checkPrepared(account, action, await prepared(entry(setSwaps(rogue, pools)))), /router/);
+  await refused(checkPrepared(account, action, await prepared(entry(setSwaps(router, [pools[0], rogue])))), /pools/);
+  await refused(checkPrepared(account, action, await prepared(entry(setSwaps(router, [...pools, rogue])))), /pools/);
+  await refused(checkPrepared(account, { type: 'set_swaps', router, disable: true }, await prepared(entry(setSwaps(router, pools)))), /pools/);
+});

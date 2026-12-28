@@ -587,5 +587,143 @@ fn agent_grant_is_readable() {
     assert_eq!(g.policy.period, DAY);
     assert_eq!(g.start, NOW);
     assert_eq!(g.epoch, 0);
-    assert_eq!(s.client.version(), 3);
+    assert_eq!(s.client.version(), 4);
+}
+
+// --- swaps through the owner's router (v4) ------------------------------------
+
+struct Route {
+    router: Address,
+    pool: Address,
+}
+
+/// The owner names a router and one pool (auth mocked).
+fn allow_swaps(s: &Setup) -> Route {
+    let route = Route { router: Address::generate(&s.env), pool: Address::generate(&s.env) };
+    s.env.mock_all_auths();
+    s.client.set_swaps(&route.router, &vec![&s.env, route.pool.clone()]);
+    s.env.set_auths(&[]);
+    route
+}
+
+/// router.swap(trader, sell, pools, amount_in, min_out, to)
+fn swap(env: &Env, router: &Address, trader: &Address, sell: &Address, pools: Vec<Address>, amount: i128, to: &Address) -> Context {
+    call(
+        env,
+        router,
+        "swap",
+        vec![env, trader.into_val(env), sell.into_val(env), pools.into_val(env), amount.into_val(env), 1i128.into_val(env), to.into_val(env)],
+    )
+}
+
+/// The swap and the router's pull of what it sells, as the auth tree presents them.
+fn swap_and_pull(s: &Setup, r: &Route, amount: i128, to: &Address) -> Vec<Context> {
+    vec![
+        &s.env,
+        swap(&s.env, &r.router, &s.account, &s.usdc, vec![&s.env, r.pool.clone()], amount, to),
+        transfer_to(&s.env, &s.usdc, &s.account, r.router.into_val(&s.env), amount),
+    ]
+}
+
+#[test]
+fn agents_cannot_swap_until_the_owner_names_a_router() {
+    let s = setup();
+    let r = Route { router: Address::generate(&s.env), pool: Address::generate(&s.env) };
+    assert_eq!(as_agent(&s, &s.agent, 40, swap_and_pull(&s, &r, 10_0000000, &s.account)), Err(Ok(Error::NotAllowed)));
+    assert_eq!(s.client.swaps(), None);
+    assert_eq!(s.client.version(), 4);
+}
+
+#[test]
+fn a_swap_counts_what_it_sells_once_and_allows_the_routers_pull() {
+    let s = setup();
+    let r = allow_swaps(&s);
+    assert_eq!(as_agent(&s, &s.agent, 41, swap_and_pull(&s, &r, 10_0000000, &s.account)), Ok(()));
+    assert_eq!(spent(&s), 10_0000000, "the pull is the swap's own, not a second payment");
+    assert_eq!(s.client.swaps(), Some(SwapRoute { router: r.router.clone(), pools: vec![&s.env, r.pool.clone()] }));
+}
+
+#[test]
+fn a_swap_is_held_to_the_limit_and_the_per_payment_cap() {
+    let s = setup();
+    let r = allow_swaps(&s);
+    assert_eq!(as_agent(&s, &s.agent, 42, swap_and_pull(&s, &r, LIMIT + 1, &s.account)), Err(Ok(Error::LimitExceeded)));
+    grant(&s, &s.agent, policy(&s.env, &s.usdc, LIMIT, 5_0000000, DAY, vec![&s.env]));
+    assert_eq!(as_agent(&s, &s.agent, 43, swap_and_pull(&s, &r, 6_0000000, &s.account)), Err(Ok(Error::PerTxLimitExceeded)));
+    assert_eq!(as_agent(&s, &s.agent, 44, swap_and_pull(&s, &r, 5_0000000, &s.account)), Ok(()));
+}
+
+#[test]
+fn a_swap_may_name_only_the_owners_pools() {
+    let s = setup();
+    let r = allow_swaps(&s);
+    let rogue = Address::generate(&s.env);
+    let ctx = vec![&s.env, swap(&s.env, &r.router, &s.account, &s.usdc, vec![&s.env, r.pool.clone(), rogue], 1_0000000, &s.account)];
+    assert_eq!(as_agent(&s, &s.agent, 45, ctx), Err(Ok(Error::PoolNotAllowed)));
+    let none = vec![&s.env, swap(&s.env, &r.router, &s.account, &s.usdc, vec![&s.env], 1_0000000, &s.account)];
+    assert_eq!(as_agent(&s, &s.agent, 46, none), Err(Ok(Error::PoolNotAllowed)));
+    // Another contract's `swap` is just another call an agent may not sign.
+    let elsewhere = vec![&s.env, swap(&s.env, &Address::generate(&s.env), &s.account, &s.usdc, vec![&s.env, r.pool.clone()], 1_0000000, &s.account)];
+    assert_eq!(as_agent(&s, &s.agent, 47, elsewhere), Err(Ok(Error::NotAllowed)));
+}
+
+#[test]
+fn a_swap_sells_only_this_accounts_granted_coins() {
+    let s = setup();
+    let r = allow_swaps(&s);
+    let other = Address::generate(&s.env);
+    let theirs = vec![&s.env, swap(&s.env, &r.router, &other, &s.usdc, vec![&s.env, r.pool.clone()], 1_0000000, &s.account)];
+    assert_eq!(as_agent(&s, &s.agent, 48, theirs), Err(Ok(Error::NotOwnFunds)));
+    let eurc = vec![&s.env, swap(&s.env, &r.router, &s.account, &s.eurc, vec![&s.env, r.pool.clone()], 1_0000000, &s.account)];
+    assert_eq!(as_agent(&s, &s.agent, 49, eurc), Err(Ok(Error::TokenNotAllowed)));
+}
+
+#[test]
+fn what_a_swap_buys_goes_to_the_account_or_a_listed_recipient() {
+    let s = setup();
+    let supplier = Address::generate(&s.env);
+    grant(&s, &s.agent, policy(&s.env, &s.usdc, LIMIT, 0, DAY, vec![&s.env, supplier.clone()]));
+    let r = allow_swaps(&s);
+    assert_eq!(as_agent(&s, &s.agent, 50, swap_and_pull(&s, &r, 1_0000000, &supplier)), Ok(()));
+    assert_eq!(as_agent(&s, &s.agent, 51, swap_and_pull(&s, &r, 1_0000000, &s.account)), Ok(()));
+    let stranger = Address::generate(&s.env);
+    assert_eq!(as_agent(&s, &s.agent, 52, swap_and_pull(&s, &r, 1_0000000, &stranger)), Err(Ok(Error::RecipientNotAllowed)));
+}
+
+#[test]
+fn a_pull_without_its_swap_or_a_second_pull_is_an_ordinary_payment() {
+    let s = setup();
+    let r = allow_swaps(&s);
+    // With no recipient list, a bare payment to the router is allowed, and counted.
+    let bare = vec![&s.env, transfer_to(&s.env, &s.usdc, &s.account, r.router.into_val(&s.env), 2_0000000)];
+    assert_eq!(as_agent(&s, &s.agent, 53, bare), Ok(()));
+    assert_eq!(spent(&s), 2_0000000);
+    let mut twice = swap_and_pull(&s, &r, 3_0000000, &s.account);
+    twice.push_back(transfer_to(&s.env, &s.usdc, &s.account, r.router.into_val(&s.env), 3_0000000));
+    assert_eq!(as_agent(&s, &s.agent, 54, twice), Ok(()));
+    assert_eq!(spent(&s), 2_0000000 + 3_0000000 + 3_0000000, "only one pull rides on the swap");
+    // With a recipient list, a bare pull isn't a payment the agent may make.
+    let supplier = Address::generate(&s.env);
+    grant(&s, &s.agent, policy(&s.env, &s.usdc, LIMIT, 0, DAY, vec![&s.env, supplier]));
+    let bare = vec![&s.env, transfer_to(&s.env, &s.usdc, &s.account, r.router.into_val(&s.env), 1_0000000)];
+    assert_eq!(as_agent(&s, &s.agent, 55, bare), Err(Ok(Error::RecipientNotAllowed)));
+}
+
+#[test]
+fn only_the_owner_sets_swaps_and_the_route_is_checked() {
+    let s = setup();
+    let router = Address::generate(&s.env);
+    let pool = Address::generate(&s.env);
+    assert!(s.client.try_set_swaps(&router, &vec![&s.env, pool.clone()]).is_err(), "needs the owner's authorization");
+    s.env.mock_all_auths();
+    assert_eq!(s.client.try_set_swaps(&router, &vec![&s.env, router.clone()]), Err(Ok(Error::InvalidSwaps.into())));
+    let mut many = vec![&s.env];
+    for _ in 0..=MAX_SWAP_POOLS {
+        many.push_back(Address::generate(&s.env));
+    }
+    assert_eq!(s.client.try_set_swaps(&router, &many), Err(Ok(Error::InvalidSwaps.into())));
+    s.client.set_swaps(&router, &vec![&s.env, pool]);
+    assert!(s.client.swaps().is_some());
+    s.client.set_swaps(&router, &vec![&s.env]);
+    assert_eq!(s.client.swaps(), None, "no pools: agents can't swap");
 }

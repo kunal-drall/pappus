@@ -42,7 +42,9 @@ const AUTH_VALIDITY_LEDGERS = 120; // ~10 minutes to sign
 /** The oldest account contract version with spending periods, caps, recipient lists and revoke_all; see `version()` in the contract. */
 export const ACCOUNT_VERSION = 2;
 /** The version of the account contract new accounts are created from. */
-export const LATEST_ACCOUNT_VERSION = 3;
+export const LATEST_ACCOUNT_VERSION = 4;
+/** The first version whose agents may swap through the owner's router (set_swaps). */
+export const SWAP_VERSION = 4;
 /** The first version whose rotate_owner takes a proof from the new key. */
 export const ROTATION_PROOF_VERSION = 3;
 /** ML-DSA context string of a rotate_owner proof; the contract's ROTATE_CONTEXT. */
@@ -56,7 +58,7 @@ const MAX_PERIOD_HOURS = 366 * 24;
 export const ACCOUNT_ERRORS: Record<number, [string, string]> = {
   1: ['UNKNOWN_AGENT', 'this agent key is not registered on the account'],
   2: ['AGENT_EXPIRED', 'this agent key has expired'],
-  3: ['NOT_ALLOWED', 'agent keys can only transfer tokens or remove themselves'],
+  3: ['NOT_ALLOWED', "agent keys can only transfer tokens, swap through the router the owner set, or remove themselves"],
   4: ['TOKEN_NOT_ALLOWED', 'this agent key may not move that token'],
   5: ['LIMIT_EXCEEDED', "this would take the agent over its limit for the current period"],
   6: ['INVALID_AMOUNT', 'amount must be positive'],
@@ -68,6 +70,8 @@ export const ACCOUNT_ERRORS: Record<number, [string, string]> = {
   9: ['RECIPIENT_NOT_ALLOWED', 'this agent key may only pay the recipients on its list'],
   10: ['PER_TX_LIMIT_EXCEEDED', "this payment is larger than the agent's per-payment cap"],
   11: ['NOT_OWN_FUNDS', "agent keys can only move this account's own funds"],
+  12: ['POOL_NOT_ALLOWED', 'agent keys can only swap through the router and pools the owner set (set_swaps)'],
+  13: ['INVALID_SWAPS', 'set_swaps takes the router and at most 8 pools, not including the router'],
 };
 
 export function relayer(net: NetworkConfig): Keypair {
@@ -197,6 +201,19 @@ async function requireCurrent(net: NetworkConfig, account: string): Promise<void
   }
 }
 
+async function requireSwaps(net: NetworkConfig, account: string): Promise<void> {
+  const version = await accountVersion(net, account);
+  if (version === null) throw new PappusError('NOT_FOUND', `no Pappus account at ${account}`, 404);
+  if (version < SWAP_VERSION) {
+    throw new PappusError(
+      'ACCOUNT_OUTDATED',
+      `this account runs version ${version} of the account contract, which can't swap through the FX Router; an account created now (version ${SWAP_VERSION}) can`,
+      409,
+      { version, current: LATEST_ACCOUNT_VERSION },
+    );
+  }
+}
+
 export async function createAccount(input: { network?: unknown; ownerPublicKey?: unknown }) {
   const net = testnet(input.network);
   if (!net.accountWasmHash) throw new PappusError('NOT_DEPLOYED', 'account contract is not uploaded on this network', 503);
@@ -236,13 +253,28 @@ export async function getAccount(netName: unknown, account: string) {
   const version = await accountVersion(net, account);
   if (version === null) throw new PappusError('NOT_FOUND', `no Pappus account at ${account}`, 404);
   const balances: Record<string, string> = {};
-  await Promise.all(
-    ['XLM', ...Object.keys(net.stablecoins)].map(async (code) => {
-      const raw = await simulateRead(net, tokenContract(net, code), 'balance', [new Address(account).toScVal()]).catch(() => 0n);
-      balances[code] = fromStroops(BigInt(raw as bigint));
-    }),
-  );
-  return { network: net.name, address: account, version, balances, explorer: `${net.explorerUrl}/contract/${account}` };
+  const coins: Array<[string, string]> = [
+    ...['XLM', ...Object.keys(net.stablecoins)].map((code): [string, string] => [code, tokenContract(net, code)]),
+    ...Object.values(net.swapCoins).map((c): [string, string] => [c.code, new Asset(c.code, c.issuer).contractId(net.passphrase)]),
+  ];
+  const [, swaps] = await Promise.all([
+    Promise.all(
+      coins.map(async ([code, contract]) => {
+        const raw = await simulateRead(net, contract, 'balance', [new Address(account).toScVal()]).catch(() => 0n);
+        balances[code] = fromStroops(BigInt(raw as bigint));
+      }),
+    ),
+    // From v4: the router and pools the owner lets agents swap through, or null.
+    version >= SWAP_VERSION ? (simulateRead(net, account, 'swaps').catch(() => null) as Promise<{ router: string; pools: string[] } | null>) : null,
+  ]);
+  return {
+    network: net.name,
+    address: account,
+    version,
+    balances,
+    ...(version >= SWAP_VERSION ? { agentSwaps: swaps ? { router: swaps.router, pools: swaps.pools } : null } : {}),
+    explorer: `${net.explorerUrl}/contract/${account}`,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -485,6 +517,25 @@ export interface Invocation {
 
 /** Actions that only a v2 account understands. */
 const V2_ACTIONS = new Set(['add_agent', 'revoke_all']);
+/** Actions that only a v4 account understands. */
+const V4_ACTIONS = new Set(['set_swaps', 'swap']);
+
+function swapRouterOf(net: NetworkConfig): string {
+  if (!net.swapRouter) throw new PappusError('SWAP_UNAVAILABLE', 'no FX Router is deployed here yet', 503);
+  return net.swapRouter;
+}
+
+/** set_swaps' route: the given router and pools, or the ones Pappus runs. Pools must be among Pappus's. */
+function routeOf(net: NetworkConfig, action: Record<string, unknown>): { router: string; pools: string[] } {
+  const router = action.router === undefined ? swapRouterOf(net) : String(action.router);
+  if (router !== net.swapRouter) throw new PappusError('INVALID_SWAPS', `router must be the FX Router, ${net.swapRouter}`);
+  const known = Object.values(net.swapPools);
+  const pools = action.pools === undefined ? known : Array.isArray(action.pools) ? action.pools.map(String) : null;
+  if (!pools || !pools.length || pools.length > 8 || pools.some((p) => !known.includes(p))) {
+    throw new PappusError('INVALID_SWAPS', `pools must be 1 to 8 of the FX Pools: ${known.join(', ')}`);
+  }
+  return { router, pools: [...new Set(pools)] };
+}
 
 /** What a rotate_owner proof signs: the account's address as ScVal XDR. */
 export const rotationMessage = (account: string): Uint8Array => new Uint8Array(new Address(account).toScVal().toXDR());
@@ -538,6 +589,15 @@ export function actionToInvocation(net: NetworkConfig, account: string, action: 
       return { contract: account, fn: 'remove_agent', args: [xdr.ScVal.scvBytes(agentKeyBytes(action.agent))] };
     case 'revoke_all':
       return { contract: account, fn: 'revoke_all', args: [] };
+    case 'set_swaps': {
+      // Owner only: let agents swap through this router and these pools (by default, the ones Pappus runs).
+      const route = action.disable === true ? { router: swapRouterOf(net), pools: [] as string[] } : routeOf(net, action);
+      return {
+        contract: account,
+        fn: 'set_swaps',
+        args: [new Address(route.router).toScVal(), xdr.ScVal.scvVec(route.pools.map((p) => new Address(p).toScVal()))],
+      };
+    }
     case 'rotate_owner': {
       const newOwner = hexBytes(action.newOwner, OWNER_KEY_BYTES, 'newOwner');
       const proofHex = typeof action.proof === 'string' ? action.proof.replace(/^0x/, '') : '';
@@ -551,7 +611,7 @@ export function actionToInvocation(net: NetworkConfig, account: string, action: 
       return { contract: account, fn: 'rotate_owner', args };
     }
     default:
-      throw new PappusError('INVALID_ACTION', 'type must be transfer, add_agent, remove_agent, revoke_all or rotate_owner');
+      throw new PappusError('INVALID_ACTION', 'type must be transfer, swap, add_agent, remove_agent, revoke_all, rotate_owner or set_swaps');
   }
 }
 
@@ -575,6 +635,7 @@ const OWN_CALLS: Record<string, (args: xdr.ScVal[]) => boolean> = {
   // The owner may remove any agent; the contract lets an agent remove only itself.
   remove_agent: (args) => args.length === 1 && isBytes(args[0], 32),
   revoke_all: (args) => args.length === 0,
+  set_swaps: (args) => args.length === 2 && args[0].type === 'scvAddress' && args[1].type === 'scvVec' && (args[1].vec ?? []).every((v) => v.type === 'scvAddress'),
   // v3 accounts take the new key's proof as a second argument.
   rotate_owner: (args) =>
     (args.length === 1 || (args.length === 2 && isBytes(args[1], OWNER_SIG_BYTES))) && isBytes(args[0], OWNER_KEY_BYTES),
@@ -591,7 +652,11 @@ export function checkAllowed(net: NetworkConfig, account: string, entry: AuthEnt
     throw new PappusError('NOT_ALLOWED', 'authorization is for a different account');
   }
   const root = entry.rootInvocation;
-  if (root.subInvocations.length > 0) throw new PappusError('NOT_ALLOWED', 'nested calls are not allowed');
+  if (root.subInvocations.length > 0) {
+    // The one nested shape allowed: a swap through the FX Router and the router's pull of what it sells.
+    checkRouterSwap(net, account, root);
+    return;
+  }
   const fn = root.function;
   if (fn.type !== 'sorobanAuthorizedFunctionTypeContractFn') throw new PappusError('NOT_ALLOWED', 'only contract calls are allowed');
   const call = fn.contractFn;
@@ -609,6 +674,52 @@ export function checkAllowed(net: NetworkConfig, account: string, entry: AuthEnt
     call.args[0].type === 'scvAddress' &&
     Address.fromScVal(call.args[0]).toString() === account;
   if (!transfer) throw new PappusError('NOT_ALLOWED', `${name} on ${contract} is not an allowed action`);
+}
+
+const addressOf = (v: xdr.ScVal | undefined) => (v?.type === 'scvAddress' ? Address.fromScVal(v).toString() : null);
+
+/** Every coin an account may hold and sell here: the corridor coins, the pool-only coins and XLM. */
+function sellableTokens(net: NetworkConfig): Set<string> {
+  const tokens = new Set(tokenCodes(net).keys());
+  for (const coin of Object.values(net.swapCoins)) tokens.add(new Asset(coin.code, coin.issuer).contractId(net.passphrase));
+  return tokens;
+}
+
+/**
+ * `router.swap(account, sell, pools, amount_in, min_out, to)` on the configured FX Router,
+ * through its pools only, with exactly one nested authorization: `sell.transfer(account,
+ * router, amount_in)`, the router taking what the account sells. Anything else nested is refused.
+ */
+function checkRouterSwap(net: NetworkConfig, account: string, root: xdr.SorobanAuthorizedInvocation): void {
+  const refuse = (why: string): never => {
+    throw new PappusError('NOT_ALLOWED', `nested calls are allowed only for a swap through the FX Router: ${why}`);
+  };
+  const fn = root.function;
+  if (fn.type !== 'sorobanAuthorizedFunctionTypeContractFn') return refuse('not a contract call');
+  const call = fn.contractFn;
+  const router = Address.fromScAddress(call.contractAddress).toString();
+  if (!net.swapRouter || router !== net.swapRouter || text(call.functionName) !== 'swap') return refuse('not the router’s swap');
+  const [trader, sell, pools, amountIn, minOut, to] = call.args;
+  if (call.args.length !== 6 || addressOf(trader) !== account) return refuse('the swap must sell this account’s own funds');
+  const sellToken = addressOf(sell);
+  if (!sellToken || !sellableTokens(net).has(sellToken)) return refuse('it sells a coin Pappus doesn’t trade');
+  const known = new Set(Object.values(net.swapPools));
+  const route = pools?.type === 'scvVec' ? (pools.vec ?? []).map(addressOf) : [];
+  if (!route.length || route.some((p) => !p || !known.has(p))) return refuse('it names a pool that isn’t one of the FX Pools');
+  if (amountIn?.type !== 'scvI128' || minOut?.type !== 'scvI128' || !addressOf(to)) return refuse('malformed amounts or recipient');
+  if (root.subInvocations.length !== 1) return refuse('expected exactly the router’s pull of the coin sold');
+  const pull = root.subInvocations[0];
+  const pullFn = pull.function;
+  if (pull.subInvocations.length > 0 || pullFn.type !== 'sorobanAuthorizedFunctionTypeContractFn') return refuse('the pull may not nest further');
+  const p = pullFn.contractFn;
+  const ok =
+    Address.fromScAddress(p.contractAddress).toString() === sellToken &&
+    text(p.functionName) === 'transfer' &&
+    p.args.length === 3 &&
+    addressOf(p.args[0]) === account &&
+    addressOf(p.args[1]) === router &&
+    p.args[2].toXDR('base64') === amountIn.toXDR('base64');
+  if (!ok) refuse('the nested call must be the router taking exactly the amount sold');
 }
 
 /** Sign `entry` for the account with a signature value produced elsewhere; returns the payload that was signed. */
@@ -657,6 +768,12 @@ function contractErrors(sim: rpc.Api.SimulateTransactionErrorResponse): Array<{ 
   return found;
 }
 
+/** The FX Pool and Router error mapping, loaded with the swap module (which imports this one). */
+let swapError: ((code: number) => PappusError | null) | null = null;
+async function loadSwapErrors() {
+  swapError ??= (await import('./swap.ts')).swapContractError;
+}
+
 /** Turn a failed simulation into the reason the contracts gave. */
 function explainFailure(net: NetworkConfig, account: string, sim: rpc.Api.SimulateTransactionErrorResponse): never {
   const errors = contractErrors(sim);
@@ -665,11 +782,17 @@ function explainFailure(net: NetworkConfig, account: string, sim: rpc.Api.Simula
     const [code, message] = ACCOUNT_ERRORS[fromAccount.code];
     throw new PappusError(code, message, 422, { contract: account, contractError: fromAccount.code });
   }
-  const tokens = tokenCodes(net);
+  const tokens = sellableTokens(net);
   const fromToken = errors.find((e) => tokens.has(e.contract) && TOKEN_ERRORS[e.code]);
   if (fromToken) {
     const [code, message] = TOKEN_ERRORS[fromToken.code];
     throw new PappusError(code, message, 422, { contract: fromToken.contract, contractError: fromToken.code });
+  }
+  const swapContracts = new Set([...Object.values(net.swapPools), ...(net.swapRouter ? [net.swapRouter] : [])]);
+  const fromSwap = errors.find((e) => swapContracts.has(e.contract));
+  if (fromSwap && swapError) {
+    const mapped = swapError(fromSwap.code);
+    if (mapped) throw mapped;
   }
   if (/Error\((Auth|Crypto)/.test(sim.error)) {
     throw new PappusError('INVALID_SIGNATURE', 'the signature does not verify for this account', 422);
@@ -686,10 +809,22 @@ export async function prepareCall(account: string, input: { network?: unknown; a
   // rotate_owner's arguments depend on the account's version.
   const version = action.type === 'rotate_owner' ? await accountVersion(net, account) : LATEST_ACCOUNT_VERSION;
   if (version === null) throw new PappusError('NOT_FOUND', `no Pappus account at ${account}`, 404);
-  const inv = actionToInvocation(net, account, action, version);
+  let quote: Record<string, unknown> | undefined;
+  let inv: Invocation;
+  if (action.type === 'swap') {
+    // Priced now from the pools; the router call carries the minimum the account accepts.
+    const { accountSwapCall } = await import('./swap.ts');
+    const built = await accountSwapCall(account, action);
+    inv = { contract: built.contract, fn: built.fn, args: built.args };
+    quote = built.quote;
+  } else {
+    inv = actionToInvocation(net, account, action, version);
+  }
   const payer = relayer(net);
   if (V2_ACTIONS.has(String(action.type))) await requireCurrent(net, account);
+  if (V4_ACTIONS.has(String(action.type))) await requireSwaps(net, account);
   const server = rpcServer(net);
+  await loadSwapErrors();
 
   const sim = await server.simulateTransaction(invokeTx(net, await server.getAccount(payer.publicKey()), inv, []));
   if (rpc.Api.isSimulationError(sim)) explainFailure(net, account, sim);
@@ -704,10 +839,11 @@ export async function prepareCall(account: string, input: { network?: unknown; a
     network: net.name,
     account,
     action: input.action,
+    ...(quote ? { quote } : {}),
     payload: payload.toString('hex'),
     authEntry: entry.toXDR('base64'),
     validUntilLedger,
-    sign: 'owner: ML-DSA-44 over the 32 payload bytes, empty context; agent: Ed25519 over the 32 payload bytes (agents may sign transfers and remove_agent of their own key)',
+    sign: 'owner: ML-DSA-44 over the 32 payload bytes, empty context; agent: Ed25519 over the 32 payload bytes (agents may sign transfers, swaps through the router the owner set, and remove_agent of their own key)',
   };
 }
 
@@ -757,6 +893,7 @@ export async function submitCall(
   const payer = relayer(net);
   const server = rpcServer(net);
   const tx = invokeTx(net, await server.getAccount(payer.publicKey()), inv, [signed]);
+  await loadSwapErrors();
   const sim = await server.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) explainFailure(net, account, sim);
   const result = await signAndSubmit(net, rpc.assembleTransaction(tx, sim).build(), payer);

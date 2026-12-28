@@ -155,6 +155,14 @@ async function renderProof() {
         pay.tx,
       ]);
     }
+    const agent = p.agentSwaps?.agentPaysSupplier;
+    if (agent?.tx && agent.delivered) {
+      rows.push([
+        `An agent key paid a supplier ${money(agent.delivered.amount)} ${agent.delivered.asset} from ${money(agent.sold.amount)} ${agent.sold.asset}`,
+        'Within the daily limit its owner set, to the one payee on its list. It was refused for anyone else, and for the eleventh dollar of the day.',
+        agent.tx,
+      ]);
+    }
     const refused = p.demo?.guardRefusal;
     if (refused) rows.push([`Refused a payment under its floor`, `The exchange offered less than ${money(refused.floor)} EURC, so Stellar failed it and nothing moved.`, refused.tx]);
     if (p.deployment?.hedge?.create_tx) rows.push(['Deployed rate locks for ARS, BRL, MXN and EUR', 'The FX Hedge contract, settled by a keeper at the oracle’s fixing.', p.deployment.hedge.create_tx]);

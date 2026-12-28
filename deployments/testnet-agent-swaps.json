@@ -1,0 +1,69 @@
+{
+  "network": "testnet",
+  "ranAt": "2026-12-28T17:10:49.716Z",
+  "account": "CA7KRVOBPGAPX33SDPM433KC3E4WBOXV3GI4R26ETOEB5GIMGLWL6WBT",
+  "version": 4,
+  "created": "572d1f3063d4262bd64d6e88b0087e0b48567a61ccedaf83d632ef402403d5a4",
+  "router": "CBLFWJCSQT3EI7PGNKEMP7F4ISOSA6WJAO3EUEHMSCN3SPHSI5XNQ35N",
+  "pools": {
+    "ARS": "CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ",
+    "BRL": "CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP",
+    "MXN": "CATSFEWMSTFLMTJ636F7U5HC5DDMRNE77NPUQ57E5DMXXZ5T4TBTRFWI"
+  },
+  "supplier": "GCZPTTHPUFQBFE2XEUQL3J5NAMGFCH3BQKCHY5P44ZSKLEPWIZPRTROE",
+  "setSwaps": "855c73d0a5af5475492060fd12e0e5b1351c576bef7caf1d669717311107b90e",
+  "addAgent": "fb69d4762b6f2f52eaefcdf0e1610a2c1bc0dbf11f4a944c23e45007616d3bd2",
+  "policy": {
+    "token": "USDC",
+    "perPeriod": "10",
+    "perTx": "4",
+    "recipients": 1,
+    "expiresInDays": 7
+  },
+  "agentConverts": {
+    "tx": "d6ebcd3f7d038bb7e4c2c007111612174cd1781001d4896b34e76950fc30bbe9",
+    "sold": {
+      "asset": "USDC",
+      "amount": "4.0000000"
+    },
+    "bought": {
+      "asset": "ARS",
+      "amount": "6498.4241086"
+    }
+  },
+  "agentPaysSupplier": {
+    "tx": "bcf974468d832e3d251a007f74f011d52bb78798a14ba42cf007522b95840d17",
+    "sold": {
+      "asset": "USDC",
+      "amount": "1.7754944"
+    },
+    "delivered": {
+      "asset": "BRL",
+      "amount": "10.0000004"
+    }
+  },
+  "agentConvertsMore": {
+    "tx": "3b3c838601cf9b8a45e19c75e78493f5cf467ec547372521015c8f0277d6ca67",
+    "sold": {
+      "asset": "USDC",
+      "amount": "4.0000000"
+    },
+    "bought": {
+      "asset": "ARS",
+      "amount": "6498.4682378"
+    }
+  },
+  "agentWrongRecipient": "RECIPIENT_NOT_ALLOWED",
+  "agentOverPerTx": "PER_TX_LIMIT_EXCEEDED",
+  "agentOverLimit": "LIMIT_EXCEEDED",
+  "agentWrongCoin": "TOKEN_NOT_ALLOWED",
+  "agentSpentUsdc": "9.7754944",
+  "finalBalances": {
+    "XLM": "5.0000000",
+    "USDC": "15.2245056",
+    "ARS": "12996.9364756",
+    "EURC": "0.0000000",
+    "NGNC": "0.0000000",
+    "PEN": "0.0000000"
+  }
+}

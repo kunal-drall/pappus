@@ -3,10 +3,10 @@
   "deployedAt": "2026-12-28T09:49:17.424Z",
   "deployer": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
   "fx_guard_upload_tx": "e9c91541332eeec569950c5b24499da8e8b2a35a510b7a78216905b1cdcfede7",
-  "pq_account_upload_tx": "2936866ea6c819283ee55e65f33aad149c933f2452a9440c179ee39de08b2eeb",
+  "pq_account_upload_tx": "1844f9420862403f53238509260f8fec3b51c25b0512b67e0cf3e269c2eb4d85",
   "wasm": {
     "fx_guard": "0a1862eee5bc28af7c289be7d5438d64be4da38c71c80c1d96720fe9c9a3c6cd",
-    "pq_account": "f682749122184649b81b5ed1b8699433cb922ff778216b03f85ed8ffef36f05a",
+    "pq_account": "361b2679d21e317259b99eeddf47f036db5f9bb85448bd1d8ce9e4469e737eea",
     "fx_hedge": "0cefb6c0ff2f0a2303bedb0ffe48a31af47b78b72fe9dec235cf068382121aa2",
     "fx_pool": "2d6732ae9db4515451fe94a3c132d669d53ce7a713e53ba8d0a65c22126bb1dd",
     "fx_router": "177353cefbed301f05f0c2460b461312b18979a837713e562c54bf949f25b883"
@@ -42,9 +42,13 @@
       "healthy NGNC": "57c239dd4b801fd77f820f51ddd12e7149c2a6bf5b6789468421af22424e700a"
     }
   },
-  "pq_account_version": 3,
-  "pq_account_uploaded_at": "2026-12-28T09:49:48.898Z",
+  "pq_account_version": 4,
+  "pq_account_uploaded_at": "2026-12-28T17:00:17.523Z",
   "pq_account_previous": [
+    {
+      "wasm": "f682749122184649b81b5ed1b8699433cb922ff778216b03f85ed8ffef36f05a",
+      "upload_tx": "2936866ea6c819283ee55e65f33aad149c933f2452a9440c179ee39de08b2eeb"
+    },
     {
       "wasm": "b83b65cbc1c9040e3127fa403abc4c03c7de5ff64c49adb250530535a55d9211",
       "upload_tx": "b6b5d91d0e81b982ba202cf903366943a119287f7ff9acc1bc9d63162490332b"
