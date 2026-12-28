@@ -13,6 +13,7 @@ import { getGrant } from './grants.ts';
 import { sweepSessions } from './identity.ts';
 import { checkCashouts } from './cashout.ts';
 import { settleMatured } from './hedge.ts';
+import { renewAccounts } from './renew.ts';
 
 const DAY_MS = 86_400_000;
 const LOG_DAYS = 14;
@@ -505,6 +506,7 @@ export function startWatchers() {
   every(30_000, () => checkGrants());
   every(20_000, () => checkCashouts());
   every(60_000, async () => void (await settleMatured()));
+  every(60 * 60_000, async () => void (await renewAccounts()));
   every(60 * 60_000, () => sweep());
   every(6 * 60 * 60_000, () => void snapshotDatabase());
   const first = setTimeout(() => {

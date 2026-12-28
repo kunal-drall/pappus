@@ -12,6 +12,7 @@ import { buildPayment, envelopeExpiry, getTransaction, submitTransaction } from 
 import { completeDeposit, prepareDeposit, SOURCE_CHAINS } from './cctp.ts';
 import { feedsFor, pairLimits } from './oracle.ts';
 import { createAccount, faucet, getAccount, getAgent, prepareCall, submitCall } from './account.ts';
+import { rememberAccount } from './renew.ts';
 import { createGrant, getGrant } from './grants.ts';
 import { getCorridors, supportedPairs } from './corridors.ts';
 import { getPulse, getProof } from './pulse.ts';
@@ -289,7 +290,12 @@ route('POST', '/v1/deposits/cctp/complete', async (body) => completeDeposit(body
   testnetOnly: true,
   after: (ctx, _body, _params, result) => trackDeposit(ctx.key!, result as Record<string, unknown>),
 });
-route('POST', '/v1/accounts', async (body) => createAccount(body), {
+// Accounts the relayer creates or carries calls for are kept from being archived (src/renew.ts).
+const remembered = <T extends { network: string }>(address: string, result: T): T => {
+  rememberAccount(result.network, address);
+  return result;
+};
+route('POST', '/v1/accounts', async (body) => createAccount(body).then((r) => remembered(r.address, r)), {
   perHour: 10,
   lock: 'relayer',
   testnetOnly: true,
@@ -300,7 +306,7 @@ route('GET', '/v1/accounts/:address/agents/:key', async (_body, params, query) =
   testnetOnly: true,
 });
 route('POST', '/v1/accounts/:address/calls', async (body, params) => prepareCall(params.address, body), { testnetOnly: true });
-route('POST', '/v1/accounts/:address/calls/submit', async (body, params) => submitCall(params.address, body), {
+route('POST', '/v1/accounts/:address/calls/submit', async (body, params) => submitCall(params.address, body).then((r) => remembered(params.address, r)), {
   perHour: 120,
   lock: 'relayer',
   testnetOnly: true,

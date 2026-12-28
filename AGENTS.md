@@ -21,7 +21,8 @@
 
 - `.env` holds the testnet relayer secret. Never print it, log it or commit it.
 - The relayer must only ever submit calls that pass `checkAllowed` in `src/account.ts`. Don't widen that allowlist without a test.
-- The relayer is also the rate-lock pool's operator. Its only unattended call is the keeper's `settle(id)` on the configured hedge contract (`settleMatured` in `src/hedge.ts`), which pays only each hedge's owner.
+- The relayer is also the rate-lock pool's operator. Its only unattended contract call is the keeper's `settle(id)` on the configured hedge contract (`settleMatured` in `src/hedge.ts`), which pays only each hedge's owner.
+- Its one other unattended transaction is `ExtendFootprintTTL` on the Pappus Accounts it created or carried calls for, and the code they run (`renewAccounts` in `src/renew.ts`). That calls no contract and moves no funds.
 - Owner secret keys must never be sent to the server.
 
 ## Environment notes

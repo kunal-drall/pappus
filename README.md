@@ -192,7 +192,7 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 - ARS is priced at its hourly Stellar exchange median, held to a band around the official rate. PEN and NGNC have one price source, the official rate, because no oracle prices those tokens yet.
 - Routing covers the Stellar exchange (order books and AMM pools through Horizon path finding), not Soroban exchanges.
 - Cash-out runs end to end on testnet against Stellar's test anchor. Mainnet anchors (Anclap, Link) are wired in, but no mainnet withdrawal has been completed through Pappus yet.
-- A Pappus Account's own storage isn't renewed by the server yet: an account untouched for months needs its TTL extended (`npm run ttl` covers the deployment's contracts and the demo account).
+- Pappus Accounts from v3 renew their own storage for about 90 days each time they authorize something. The server also renews every account it created or carried calls for once it has under 30 days left. An account made elsewhere and left unused for 90 days must be restored before its next use. `npm run ttl` covers the deployment's own contracts.
 - There is no account recovery yet. An owner key lives in one browser unless the user downloads a backup.
 - A workspace has one member; inviting teammates isn't built yet.
 - The simulator's coins, markets and bank payouts are simulated. Only its transactions, floor and reference rate are real.

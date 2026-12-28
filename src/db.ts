@@ -226,6 +226,31 @@ const MIGRATIONS: string[] = [
   ALTER TABLE payments ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0;
   CREATE INDEX payments_unsettled ON payments(checked_at) WHERE status IN ('created', 'submitted');
   `,
+  // 5: Pappus Accounts the relayer created or carried calls for, so src/renew.ts keeps
+  // them from being archived. Seeded from the account events already recorded.
+  `
+  CREATE TABLE accounts (
+    network TEXT NOT NULL,
+    address TEXT NOT NULL,
+    first_seen INTEGER NOT NULL,
+    last_used INTEGER NOT NULL,
+    checked_at INTEGER NOT NULL DEFAULT 0, -- when the keeper last read its TTL
+    PRIMARY KEY (network, address)
+  );
+  CREATE INDEX accounts_checked ON accounts(network, checked_at);
+  INSERT OR IGNORE INTO accounts (network, address, first_seen, last_used, checked_at)
+    SELECT json_extract(data, '$.network'), json_extract(data, '$.address'), MIN(created_at), MAX(created_at), 0
+    FROM events
+    WHERE type = 'account.created' AND json_valid(data)
+      AND json_extract(data, '$.network') IS NOT NULL AND json_extract(data, '$.address') IS NOT NULL
+    GROUP BY 1, 2;
+  INSERT OR IGNORE INTO accounts (network, address, first_seen, last_used, checked_at)
+    SELECT json_extract(data, '$.network'), json_extract(data, '$.account'), MIN(created_at), MAX(created_at), 0
+    FROM events
+    WHERE type IN ('transfer.succeeded', 'agent.added', 'agent.removed', 'agent.revoked_all', 'account.owner_rotated') AND json_valid(data)
+      AND json_extract(data, '$.network') IS NOT NULL AND json_extract(data, '$.account') IS NOT NULL
+    GROUP BY 1, 2;
+  `,
 ];
 
 export type Database = DatabaseSync;
