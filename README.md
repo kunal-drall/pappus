@@ -1,5 +1,7 @@
 # Pappus
 
+[![CI](https://github.com/kunal-drall/pappus/actions/workflows/ci.yml/badge.svg)](https://github.com/kunal-drall/pappus/actions/workflows/ci.yml) [![Verify on Stellar](https://github.com/kunal-drall/pappus/actions/workflows/verify.yml/badge.svg)](https://github.com/kunal-drall/pappus/actions/workflows/verify.yml)
+
 Foreign exchange for stablecoin money, on Stellar. A business holds dollars, converts to pesos and reais at the oracle's rate, pays a supplier exactly what they invoiced in the supplier's own currency, and locks next month's rate today. Every price comes from one oracle rate, and the contracts hold each move to it.
 
 One network, three ways in:
@@ -14,7 +16,7 @@ The site is designed for **pappus.dev**, and the Node server serves it with the 
 
 ## For judges: check it in five minutes
 
-1. **Check the record against Stellar, with no key:** `npm install && npm run verify`.
+1. **Check the record against Stellar, with no key:** `npm install && npm run verify`. It also runs daily in CI; the badge above shows the latest result.
    - It confirms that each contract above runs the wasm `deployments/testnet.json` names.
    - It checks that all 72 recorded transactions succeeded, and that the one meant to fail (a payment under the guard's floor) was refused by the network.
    - It reads the reserve's backing and its locked issuer, quotes through the pools, the router and the reserve, and asks the mainnet guard for a live quote.

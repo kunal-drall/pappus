@@ -1,0 +1,30 @@
+name: Verify on Stellar
+
+# Checks the deployment record against the chain with no key: each contract's wasm, every
+# recorded transaction's outcome, the reserve's backing and locked issuer, live quotes, and a
+# mainnet guard quote. Runs daily so the badge says whether the record still matches the chain.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deployments/**', 'scripts/verify.ts', 'src/**']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Record matches the chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
