@@ -14,11 +14,14 @@ const POOL = 'CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ';
 const BRL_POOL = 'CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP';
 /** The test BRL's asset contract, as deployed on testnet. */
 const BRL_TOKEN = 'CB6HSQRS3U3YHQX5FVOIC7E5MWY3HXTQG7BJ576QHVOZPCQJEQARM66Y';
+const ROUTER = 'CB4OSEFTMQA2BWH5SV5APBBJWS6MRAJHTHRHYKBJ5EG5BFRHMJZYCUEJ';
 process.env.PAPPUS_TESTNET_SWAP_POOLS = `ARS=${POOL},BRL=${BRL_POOL}`;
+process.env.PAPPUS_TESTNET_SWAP_ROUTER = ROUTER;
 
 const { chain, fill, isWeekend, poolStatus, rateOf, formatRate } = await import('../src/swap.ts');
 const { network } = await import('../src/config.ts');
 const { startServer } = await import('../src/server.ts');
+const { SimulationError } = await import('../src/soroban.ts');
 const { openDatabase, useDatabase } = await import('../src/db.ts');
 const { tokenContract } = await import('../src/account.ts');
 
@@ -26,6 +29,9 @@ const { tokenContract } = await import('../src/account.ts');
 type Loose = any;
 
 const priceFor = (perUsd: bigint) => ONE / perUsd;
+/** The oracle's BRL: 5.50 reais per dollar. */
+const BRL_PRICE = (ONE * 100n) / 550n;
+const BRL_RATE = (ONE * ONE) / BRL_PRICE;
 /** Wednesday 2027-01-13 08:00 UTC, as in the contract's tests. */
 const NOW = 1_799_827_200;
 
@@ -79,6 +85,7 @@ let config: Loose;
 let last: Loose;
 let account: Loose;
 let prepared: Array<{ source: string; contract: string; method: string; args: unknown[] }> = [];
+let prepareFails: string | null = null;
 
 const post = async (path: string, body: unknown) => {
   const res = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -92,27 +99,38 @@ const get = async (path: string) => {
 before(async () => {
   useDatabase(openDatabase(':memory:'));
   chain.now = () => NOW;
+  /** Each pool's leg as the contract prices it: pesos at 1,600 and reais at 5.50 per dollar. */
+  const leg = (pool: string, usdIn: boolean, amount: bigint) => {
+    const rate = pool === BRL_POOL ? BRL_RATE : 1_600n * ONE;
+    const r = fill(usdIn, amount, rate, 30);
+    return { rate, rate_at: BigInt(NOW), spread_bps: 30, amount_out: r.out, fee: r.fee };
+  };
   chain.read = (async (_net: unknown, contract: string, method: string, args: xdr.ScVal[] = []) => {
     if (contract === net.oracles.fx) {
-      if (method === 'lastprice') return last;
-      if (method === 'price') return { price: priceFor(1_600n), timestamp: BigInt(scValToNative(args[1])) };
+      const brl = (scValToNative(args[0]) as string[])[1] === 'BRL';
+      if (method === 'lastprice') return brl ? { ...last, price: BRL_PRICE } : last;
+      if (method === 'price') return { price: brl ? BRL_PRICE : priceFor(1_600n), timestamp: BigInt(scValToNative(args[1])) };
+    }
+    if (contract === ROUTER && method === 'quote') {
+      const [poolIn, poolOut, amount] = args.map((a) => scValToNative(a)) as [string, string, bigint];
+      const first = leg(poolIn, false, amount);
+      const second = leg(poolOut, true, first.amount_out);
+      return { first, second, amount_out: second.amount_out };
     }
     switch (method) {
       case 'config':
         return config;
       case 'reserves':
         return { ...reserves, ...flows };
-      case 'quote': {
-        const usdIn = scValToNative(args[0]) === tokenContract(net, 'USDC');
-        const r = fill(usdIn, BigInt(scValToNative(args[1])), 1_600n * ONE, 30);
-        return { rate: 1_600n * ONE, rate_at: BigInt(NOW), spread_bps: 30, amount_out: r.out, fee: r.fee };
-      }
+      case 'quote':
+        return leg(contract, scValToNative(args[0]) === tokenContract(net, 'USDC'), BigInt(scValToNative(args[1])));
       default:
         throw new Error(`unexpected read ${method}`);
     }
   }) as typeof chain.read;
   chain.account = (async () => account) as typeof chain.account;
   chain.prepare = (async (_net: unknown, source: string, contract: string, method: string, args: xdr.ScVal[]) => {
+    if (prepareFails) throw new SimulationError(prepareFails);
     prepared.push({ source, contract, method, args: args.map((a) => scValToNative(a)) });
     return { toXDR: () => 'AAAA-unsigned' };
   }) as unknown as typeof chain.prepare;
@@ -135,6 +153,7 @@ beforeEach(() => {
     ],
   };
   prepared = [];
+  prepareFails = null;
 });
 
 test('markets show the rate, what a dollar buys and costs, reserves, limits and breakers', async () => {
@@ -242,4 +261,70 @@ test('a pool-only coin swaps like the others, but quotes and the relayer leave i
   const selling = await post('/v1/swaps', { ...buying, sell: 'BRL', buy: 'USDC', amount: '20' });
   assert.equal(selling.status, 200, JSON.stringify(selling.body));
   assert.deepEqual(prepared.at(-1)?.args.slice(0, 2), [trader, BRL_TOKEN]);
+});
+
+test('two currencies swap through the router in one transaction, each pool pricing its own leg', async () => {
+  const markets = await get('/v1/swaps/markets?network=testnet');
+  assert.deepEqual(markets.body.router, { contract: ROUTER, name: 'FX Router' });
+
+  // 10 reais: 1.81 dollars at 5.50 less 0.3%, then 1,600 pesos each less 0.3%.
+  const dollars = fill(false, 10n * UNIT, BRL_RATE, 30).out;
+  const pesos = fill(true, dollars, 1_600n * ONE, 30).out;
+  const { status, body } = await post('/v1/swaps/quote', { network: 'testnet', sell: 'brl', buy: 'ars', amount: '10' });
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.contract, ROUTER);
+  assert.equal(body.via.asset, 'USDC');
+  assert.equal(body.via.amount, `${dollars / UNIT}.${String(dollars % UNIT).padStart(7, '0')}`);
+  assert.equal(body.buy.amount, `${pesos / UNIT}.${String(pesos % UNIT).padStart(7, '0')}`);
+  assert.deepEqual(
+    body.route.map((l: Loose) => [l.pool, l.sell.asset, l.buy.asset]),
+    [
+      [BRL_POOL, 'BRL', 'USDC'],
+      [POOL, 'USDC', 'ARS'],
+    ],
+  );
+  assert.equal(body.rateUnit, 'ARS per BRL');
+  assert.equal(body.rate, formatRate((1_600n * ONE * ONE) / BRL_RATE));
+  assert.equal(body.spreadPercent, '0.6');
+  assert.ok(Number(body.effectiveRate) < Number(body.rate) * 0.995 && Number(body.effectiveRate) > Number(body.rate) * 0.993);
+
+  // The account holds reais and can hold pesos; it needs no USDC for the dollars in the middle.
+  account.balances = [
+    { asset_type: 'credit_alphanum4', asset_code: 'BRL', asset_issuer: net.swapCoins.BRL.issuer, balance: '20.0000000' },
+    { asset_type: 'credit_alphanum4', asset_code: 'ARS', asset_issuer: ars?.issuer, balance: '0' },
+  ];
+  const built = await post('/v1/swaps', { network: 'testnet', sell: 'BRL', buy: 'ARS', amount: '10', account: trader, maxSlippagePercent: '1' });
+  assert.equal(built.status, 200, JSON.stringify(built.body));
+  const minOut = (pesos * 9_900n) / 10_000n;
+  assert.deepEqual(prepared.at(-1), { source: trader, contract: ROUTER, method: 'swap', args: [trader, BRL_POOL, POOL, 10n * UNIT, minOut] });
+
+  // The other way round, the pools swap places.
+  const back = await post('/v1/swaps/quote', { network: 'testnet', sell: 'ARS', buy: 'BRL', amount: '1600' });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.deepEqual(back.body.route.map((l: Loose) => l.pool), [POOL, BRL_POOL]);
+  assert.equal(back.body.rateUnit, 'BRL per ARS');
+});
+
+test('a route is held to both pools\' limits, and the router\'s refusals read plainly', async () => {
+  // Selling reais takes dollars out of the real pool, which has 49 of its 50 left to go out.
+  flows.window.net = -49n * UNIT;
+  const limited = await post('/v1/swaps/quote', { network: 'testnet', sell: 'BRL', buy: 'ARS', amount: '10' });
+  assert.equal(limited.status, 409);
+  assert.equal(limited.body.error.code, 'TRADING_LIMIT');
+  assert.equal(limited.body.error.details.pool, 'BRL');
+  assert.match(limited.body.error.message, /the BRL pool/);
+  flows.window.net = 0n;
+  config.active = false;
+  const paused = await post('/v1/swaps/quote', { network: 'testnet', sell: 'BRL', buy: 'ARS', amount: '10' });
+  assert.equal(paused.body.error.code, 'POOL_CLOSED');
+  config.active = true;
+
+  account.balances.push({ asset_type: 'credit_alphanum4', asset_code: 'BRL', asset_issuer: net.swapCoins.BRL.issuer, balance: '20.0000000' });
+  prepareFails = 'HostError: Error(Contract, #104)';
+  const moved = await post('/v1/swaps', { network: 'testnet', sell: 'BRL', buy: 'ARS', amount: '10', account: trader });
+  assert.equal(moved.status, 409);
+  assert.equal(moved.body.error.code, 'RATE_MOVED');
+  const unknown = await post('/v1/swaps/quote', { network: 'testnet', sell: 'BRL', buy: 'EURC', amount: '10' });
+  assert.equal(unknown.body.error.code, 'UNSUPPORTED_PAIR');
+  assert.match(unknown.body.error.message, /any two of USDC, ARS, BRL/);
 });

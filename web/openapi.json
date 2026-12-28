@@ -3159,7 +3159,7 @@
           "Swaps"
         ],
         "summary": "List swap pools",
-        "description": "Each FX Pool: the oracle's rate, what one USDC buys and costs after the spread, reserves, what the 5-minute and daily trading limits still allow, and whether the circuit breakers have stopped it.",
+        "description": "Each FX Pool: the oracle's rate, what one USDC buys and costs after the spread, reserves, what the 5-minute and daily trading limits still allow, and whether the circuit breakers have stopped it. And the FX Router, through which any two pool currencies swap.",
         "parameters": [
           {
             "name": "network",
@@ -3214,7 +3214,7 @@
           "Swaps"
         ],
         "summary": "Quote a swap",
-        "description": "What the pool gives right now for selling amount of sell, priced by the contract at the oracle's rate less the spread. Checks the pool's inventory and trading limits too, so a quote that would fail at signing fails here.",
+        "description": "What the pools give right now for selling amount of sell, priced by the contracts at the oracle's rate less the spread: one pool against USDC, or between two currencies the FX Router's two legs, the first pool then the second. Checks each pool's inventory and trading limits too, so a quote that would fail at signing fails here.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3280,7 +3280,7 @@
           "Swaps"
         ],
         "summary": "Build a swap",
-        "description": "An unsigned transaction calling the pool's swap for the account, with the least it accepts (the quote less maxSlippagePercent) written into the call: if the rate moves further before it lands, the contract refuses with RATE_MOVED. An account that can't hold what it buys gets TRUSTLINE_REQUIRED with an unsigned trustline in details.xdr to sign first.",
+        "description": "An unsigned transaction calling the pool's swap, or between two currencies the FX Router's, for the account, with the least it accepts (the quote less maxSlippagePercent) written into the call: if the rate moves further before it lands, the contract refuses with RATE_MOVED. An account that can't hold what it buys gets TRUSTLINE_REQUIRED with an unsigned trustline in details.xdr to sign first. Between two currencies the account needs no USDC trustline: the dollars stay between the pools.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -9472,6 +9472,7 @@
           "network",
           "oracle",
           "settlementAsset",
+          "router",
           "pools"
         ],
         "properties": {
@@ -9511,6 +9512,19 @@
             "items": {
               "$ref": "#/components/schemas/SwapPool"
             }
+          },
+          "router": {
+            "type": "object",
+            "nullable": true,
+            "description": "The FX Router: swaps between two pool currencies run through it, the first pool then the second, in one transaction",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
           }
         }
       },
@@ -9537,7 +9551,7 @@
           },
           "buy": {
             "type": "string",
-            "description": "The other side: a pool currency or USDC",
+            "description": "USDC or another pool currency. Two pool currencies swap through USDC, in one transaction",
             "example": "ARS"
           },
           "amount": {
@@ -9556,12 +9570,14 @@
           "sell",
           "buy",
           "rate",
+          "rateUnit",
           "rateAt",
           "spreadPercent",
           "fee",
           "effectiveRate",
           "weekend",
-          "simulated"
+          "simulated",
+          "route"
         ],
         "properties": {
           "network": {
@@ -9571,7 +9587,8 @@
             ]
           },
           "contract": {
-            "type": "string"
+            "type": "string",
+            "description": "The pool, or the FX Router for a swap between two currencies"
           },
           "sell": {
             "type": "object",
@@ -9609,16 +9626,41 @@
               }
             }
           },
+          "via": {
+            "type": "object",
+            "required": [
+              "asset",
+              "amount"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "description": "USDC"
+              },
+              "amount": {
+                "type": "string",
+                "description": "7 decimals",
+                "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+              }
+            },
+            "description": "Between two currencies: the USDC that passes from the first pool to the second, never through the account"
+          },
           "rate": {
             "type": "string",
-            "description": "The oracle rate the swap fills at, before the spread"
+            "description": "The oracle rate the swap fills at, before the spread, in rateUnit: units of the currency per USDC, or between two currencies units bought per unit sold"
+          },
+          "rateUnit": {
+            "type": "string",
+            "example": "ARS per USDC"
           },
           "rateAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When the oracle published the rate; the older of the two between currencies"
           },
           "spreadPercent": {
-            "type": "string"
+            "type": "string",
+            "description": "Between two currencies, the two pools' spreads added together: each takes its own on its leg"
           },
           "fee": {
             "type": "object",
@@ -9640,13 +9682,20 @@
           },
           "effectiveRate": {
             "type": "string",
-            "description": "Units of the currency per USDC this swap gets or pays, after the spread"
+            "description": "The rate this swap gets, in rateUnit, after the spread"
           },
           "weekend": {
             "type": "boolean"
           },
           "simulated": {
             "type": "boolean"
+          },
+          "route": {
+            "type": "array",
+            "description": "Each pool's leg: one against USDC, two between currencies",
+            "items": {
+              "$ref": "#/components/schemas/SwapLeg"
+            }
           }
         }
       },
@@ -9723,6 +9772,90 @@
             }
           }
         ]
+      },
+      "SwapLeg": {
+        "type": "object",
+        "description": "One pool's part of a swap",
+        "required": [
+          "pool",
+          "sell",
+          "buy",
+          "rate",
+          "rateAt",
+          "spreadPercent",
+          "fee"
+        ],
+        "properties": {
+          "pool": {
+            "type": "string",
+            "description": "The FX Pool contract"
+          },
+          "sell": {
+            "type": "object",
+            "required": [
+              "asset",
+              "amount"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "description": "USDC or the currency code"
+              },
+              "amount": {
+                "type": "string",
+                "description": "7 decimals",
+                "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+              }
+            }
+          },
+          "buy": {
+            "type": "object",
+            "required": [
+              "asset",
+              "amount"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "description": "USDC or the currency code"
+              },
+              "amount": {
+                "type": "string",
+                "description": "7 decimals",
+                "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+              }
+            }
+          },
+          "rate": {
+            "type": "string",
+            "description": "The oracle rate: units of the pool's currency per US dollar"
+          },
+          "rateAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "spreadPercent": {
+            "type": "string"
+          },
+          "fee": {
+            "type": "object",
+            "required": [
+              "asset",
+              "amount"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "description": "What the pool's spread kept, in the coin this leg gives"
+              },
+              "amount": {
+                "type": "string",
+                "description": "7 decimals",
+                "pattern": "^-?[0-9]+\\.[0-9]{7}$"
+              }
+            }
+          }
+        }
       }
     },
     "parameters": {

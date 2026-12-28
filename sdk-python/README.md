@@ -262,7 +262,7 @@ Requests send `User-Agent: pappus-python/<version>`.
 | `hedges.settle(id, account=)` | `POST /v1/hedges/:id/settle`: unsigned XDR settling a matured lock at the fixing |
 | `hedges.claim(account=)` | `POST /v1/hedges/claim`: unsigned XDR sending a payout the contract held for the account |
 | `swaps.markets()` | `GET /v1/swaps/markets`: each pool's oracle rate, spread, reserves, remaining trading limits and breaker state (testnet) |
-| `swaps.quote(sell=, buy=, amount=)` | `POST /v1/swaps/quote`: what the pool gives at the oracle's rate after the spread |
+| `swaps.quote(sell=, buy=, amount=)` | `POST /v1/swaps/quote`: what the pools give at the oracle's rate after the spread: USDC against a currency, or one currency for another through the FX Router |
 | `swaps.create(account=, sell=, buy=, amount=, max_slippage_percent=)` | `POST /v1/swaps`: unsigned XDR with the minimum written in; `TRUSTLINE_REQUIRED` carries a trustline to sign first |
 | `status.get()` | `GET /v1/status`: Pappus and the Stellar services it depends on |
 | `simulations.get()` | `GET /v1/simulations` |

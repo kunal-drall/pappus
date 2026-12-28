@@ -1521,31 +1521,57 @@ export interface SwapMarkets {
   network: 'testnet';
   oracle: { contract: string; name: string; resolutionSec: number };
   settlementAsset: { code: 'USDC'; contract: string };
+  /** The FX Router: swaps between two pool currencies run through it in one transaction. */
+  router: { contract: string; name: string } | null;
   pools: SwapPool[];
 }
 
 export interface SwapQuoteParams extends NetworkParams {
-  /** "USDC" or the pool's currency code; buy is the other one. */
+  /** "USDC" or a pool's currency code; buy is another. Two pool currencies swap through USDC. */
   sell: string;
   buy: string;
   /** Of the asset sold, as a decimal string. */
   amount: string;
 }
 
-export interface SwapQuote {
-  network: 'testnet';
-  contract: string;
+/** One pool's part of a swap. */
+export interface SwapLeg {
+  pool: string;
   sell: { asset: string; amount: string };
   buy: { asset: string; amount: string };
-  /** The oracle's rate, units of the currency per US dollar. */
+  /** The oracle's rate, units of the pool's currency per US dollar. */
   rate: string;
   rateAt: string;
   spreadPercent: string;
   fee: { asset: string; amount: string };
-  /** Units of the currency per dollar this swap gets (or pays), after the spread. */
+}
+
+export interface SwapQuote {
+  network: 'testnet';
+  /** The pool, or the FX Router for a swap between two currencies. */
+  contract: string;
+  sell: { asset: string; amount: string };
+  buy: { asset: string; amount: string };
+  /**
+   * The oracle's rate in `rateUnit`: units of the currency per US dollar against USDC, or units of
+   * the coin bought per unit sold between two currencies.
+   */
+  rate: string;
+  /** "ARS per USDC", or "ARS per BRL". */
+  rateUnit: string;
+  /** The older oracle rate the swap uses. */
+  rateAt: string;
+  /** Between two currencies, the two pools' spreads added together. */
+  spreadPercent: string;
+  fee: { asset: string; amount: string };
+  /** The rate this swap gets, in `rateUnit`, after the spread. */
   effectiveRate: string;
   weekend: boolean;
   simulated: boolean;
+  /** Between two currencies: the USDC that passes from the first pool to the second. */
+  via?: { asset: 'USDC'; amount: string };
+  /** Each pool's leg: one against USDC, two between currencies. */
+  route: SwapLeg[];
 }
 
 export interface SwapCreateParams extends SwapQuoteParams {
@@ -1622,7 +1648,7 @@ export declare class Pappus {
   readonly grants: GrantsResource;
   /** Rate locks: cash-settled FX forwards against the US dollar. Testnet only. */
   readonly hedges: HedgesResource;
-  /** Swaps at the oracle's rate through an FX Pool contract. Testnet only. */
+  /** Swaps at the oracle's rate through the FX Pool contracts, and between currencies through the FX Router. Testnet only. */
   readonly swaps: SwapsResource;
   readonly status: StatusResource;
   readonly simulations: SimulationsResource;

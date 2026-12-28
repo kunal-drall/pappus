@@ -51,6 +51,7 @@ The site is designed for **pappus.dev**. It has a landing page, a developer cons
 - **Operator limits:** the operator sets terms within fixed bounds and manages inventory; the oracle and the two coins are fixed at deployment.
 - **Where:** `/app#swap` signs with Varial and adds the trustline first if needed. The same flow is at `/v1/swaps`, in both SDKs and as MCP tools.
 - **Currencies:** one pool per currency, each with its own reserves and limits: the Argentine peso, Brazilian real and Mexican peso on testnet. Rate locks cover the same three plus the euro.
+- **Between currencies:** `contracts/fx-router` swaps reais for pesos, or any two of the three, in one transaction. It sells the first coin to its pool for USDC, then the USDC to the second pool. Each pool prices its own leg and applies its own breakers and limits. The trader's minimum covers the whole route. The trader signs for the route and the coin they sell, and the router authorizes its own transfers to the pools, so the USDC in the middle never touches the trader's account. The router has no owner, no settings and no storage.
 - **Testnet only:** the testnet pools trade test coins from the Pappus test issuer. A mainnet pool needs an anchor partner to supply each local coin.
 
 **Rate locks for small businesses** at [app.pappus.dev](https://app.pappus.dev/#lock). A business that will pay or be paid in dollars later fixes today's exchange rate for ARS, BRL, MXN or EUR, from 10 minutes to 90 days.
@@ -110,6 +111,8 @@ npm run deploy:hedge          # deploys the FX Hedge contract with the relayer a
                               # --retire withdraws the previous contract's free pool first
 npm run deploy:pool           # deploys an FX Pool for a simulated currency (--currency ARS) and stocks
                               # it with 60 test USDC and 100,000 of the test coin
+npm run deploy:router         # deploys the FX Router (no owner or settings) and quotes every route
+                              # between the recorded pools
 npm run ttl                   # how long each contract, wasm and pair has before Soroban archives it;
                               # --extend renews whatever has under 60 days (run it every month or two)
 ```
@@ -133,8 +136,10 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 | FX Guard contract | [`CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L`](https://stellar.expert/explorer/testnet/contract/CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L) |
 | FX Hedge contract (rate locks) | [`CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K`](https://stellar.expert/explorer/testnet/contract/CAIXA3FUIT5MSNKPTZ6TRLRRFWJ6CH2VEPZPLY6DOIJNAUX64SXGUO6K) |
 | FX Pool contracts (swaps) | USDC/ARS [`CBRD7235…RAXQ`](https://stellar.expert/explorer/testnet/contract/CBRD7235BBUCYNZIQQS6PJGETJPFQYLQLQWWYLX4D35BTZ3OGH57RAXQ), USDC/BRL [`CCY2ENIV…5CLP`](https://stellar.expert/explorer/testnet/contract/CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP), USDC/MXN [`CATSFEWM…RFWI`](https://stellar.expert/explorer/testnet/contract/CATSFEWMSTFLMTJ636F7U5HC5DDMRNE77NPUQ57E5DMXXZ5T4TBTRFWI) |
+| FX Router contract (swaps between currencies) | [`CB4OSEFTMQA2BWH5SV5APBBJWS6MRAJHTHRHYKBJ5EG5BFRHMJZYCUEJ`](https://stellar.expert/explorer/testnet/contract/CB4OSEFTMQA2BWH5SV5APBBJWS6MRAJHTHRHYKBJ5EG5BFRHMJZYCUEJ) |
 | A swap: 10 USDC for 16,251.37 test ARS | [`8bc44a97…fbca1`](https://stellar.expert/explorer/testnet/tx/8bc44a973438bb39b660972b8f07109adfb4aceb48ff96d0a032ec7d8e8fbca1) |
 | A BRL round trip: 2 USDC for 11.26 test BRL, then back for 1.99 USDC | [buy `bcac803b…4a52`](https://stellar.expert/explorer/testnet/tx/bcac803b99d1afa5d5242645b13b265f0a2b24403e83adb520e474413f974a52), [sell `a47f62c3…1739`](https://stellar.expert/explorer/testnet/tx/a47f62c32452aca166e6852b84650481dd8ac9eb411eaff6ba243bcd37f61739) |
+| Reais to pesos through the router: 20 test BRL for 5,735.92 test ARS (via 3.53 USDC), then back for 19.76 BRL, from an account with no USDC trustline | [there `81a4edcc…8869`](https://stellar.expert/explorer/testnet/tx/81a4edccbdd80ae5c2c539c7ac43451497543e85bf62572176dfcf8da8d08869), [back `3fa31f23…b7b4`](https://stellar.expert/explorer/testnet/tx/3fa31f2333a2b7fb925c2060533467259e6685f62946ec4faa85d4088cf9b7b4) |
 | A rate lock opened and settled | [open `dc75239d…71be9d`](https://stellar.expert/explorer/testnet/tx/dc75239d3ecd442d7d305464779b9f0a33a36512854ce62024aab1b0fa71be9d) |
 | Pappus Account wasm v3 (sha-256) | `f682749122184649b81b5ed1b8699433cb922ff778216b03f85ed8ffef36f05a` ([upload](https://stellar.expert/explorer/testnet/tx/2936866ea6c819283ee55e65f33aad149c933f2452a9440c179ee39de08b2eeb)) |
 | Owner key rotated with the new key's proof (v3) | [`de1d2741…ff54`](https://stellar.expert/explorer/testnet/tx/de1d27416ffdb788e5d41f1e237da5eb60930fa5b15a70282ee14a392f43ff54) |
@@ -168,7 +173,7 @@ src/account.ts       account creation, prepare/sign/submit calls, relayer allowl
 src/cctp.ts          CCTP V2 calls and mint completion
 src/simulation.ts    testnet simulator: test assets, scripted order books, guarded remittances
 src/hedge.ts         rate locks: the contract's maths mirrored, quotes, open/settle/claim calls, the settlement keeper
-src/swap.ts          swaps: the pool's fill mirrored, breaker and limit state, quotes, swap calls with trustline checks
+src/swap.ts          swaps: the pool's fill mirrored, breaker and limit state, one- and two-pool quotes, swap calls with trustline checks
 web/app.html         /app (or PAPPUS_APP_HOST): the FX desk, swaps and rate locks, signed with the business's wallet
 src/limits.ts        per-client rate limits and the relayer's one-at-a-time lock
 src/db.ts            SQLite (node:sqlite) with migrations; PAPPUS_DATA_DIR or PAPPUS_DB_PATH
@@ -183,6 +188,7 @@ sdk-python/          Python SDK, standard library only
 contracts/fx-guard   Soroban: market reference bounded by the official rate, hourly medians, jump/spread/age limits, min-out
 contracts/fx-hedge   Soroban: cash-settled FX forwards against Reflector, margins capped both ways, a reserved pool
 contracts/fx-pool    Soroban: swaps at Reflector's rate plus a spread, circuit breakers, 5-minute and daily net-flow limits
+contracts/fx-router  Soroban: one currency for another through two pools in one call, a floor on the whole route, no owner or storage
 contracts/pq-account Soroban custom account: ML-DSA-44 owner, Ed25519 agents with period and per-payment limits, payee lists, revoke_all
 src/grants.ts        approval links: signed agent-key requests and their on-chain status
 ```

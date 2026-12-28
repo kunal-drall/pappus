@@ -202,12 +202,16 @@ curl -X POST https://pappus.dev/v1/deposits/cctp \
         <div>
           <span class="status testnet">Testnet</span>
           <h2 id="swaps-title">Swap at the oracle's rate, not the order book's</h2>
-          <p class="lead-sm">On a thin corridor a large order walks the book and pays for it. The FX Pool contract swaps USDC and a local coin at Reflector's rate plus a fixed 0.3% spread, whatever the size. It stops on a stale or jumping price, caps net dollars in and out every five minutes and every day, and widens the spread at the weekend instead of closing.</p>
+          <p class="lead-sm">On a thin corridor a large order walks the book and pays for it. The FX Pool contracts swap USDC and local coins at Reflector's rate plus a fixed 0.3% spread, whatever the size, and the FX Router swaps one local currency straight into another in a single transaction. Each pool stops on a stale or jumping price, caps net dollars in and out every five minutes and every day, and widens the spread at the weekend instead of closing.</p>
           <p><a class="btn accent" href="/app#swap">Open swaps</a></p>
         </div>
-<pre class="code" aria-label="Swap quote"><span class="c"># the oracle's rate, the spread, and what 25 USDC buys</span>
+<pre class="code" aria-label="Swap quotes"><span class="c"># the oracle's rate, the spread, and what 25 USDC buys</span>
 curl -X POST https://pappus.dev/v1/swaps/quote \
-  -d '{"sell":"USDC","buy":"ARS","amount":"25"}'</pre>
+  -d '{"sell":"USDC","buy":"ARS","amount":"25"}'
+
+<span class="c"># reais straight into pesos: two pools, one transaction</span>
+curl -X POST https://pappus.dev/v1/swaps/quote \
+  -d '{"sell":"BRL","buy":"ARS","amount":"100"}'</pre>
       </div>
     </section>
 

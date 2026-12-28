@@ -1038,7 +1038,8 @@ const TOOLS: ToolDef[] = [
     description:
       'The testnet FX Pools: contracts that swap USDC and a local-currency coin at Reflector\'s FX rate plus a fixed spread, however thin ' +
       'the order book. For each: status (open, or paused, stale or breaker when a circuit breaker has stopped it), the oracle rate, what ' +
-      'one USDC buys and costs after the spread, reserves, and what the 5-minute and daily trading limits still allow. Read-only.',
+      'one USDC buys and costs after the spread, reserves, and what the 5-minute and daily trading limits still allow. Two local ' +
+      'currencies swap through the FX Router, which runs both pools in one transaction. Read-only.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     outputSchema: object({ network: text(), pools: { type: 'array', items: { type: 'object' } } }, ['network', 'pools']),
     annotations: READ,
@@ -1058,14 +1059,15 @@ const TOOLS: ToolDef[] = [
     name: 'quote_swap',
     title: 'Price a swap',
     description:
-      'What an FX Pool gives right now for selling an amount of USDC for a local-currency coin, or the reverse, at the oracle\'s rate less ' +
-      'the spread. Checks the pool\'s inventory and trading limits, so a swap that would fail fails here (INSUFFICIENT_LIQUIDITY, ' +
+      'What the FX Pools give right now for selling an amount of one coin for another, at the oracle\'s rate less the spread: USDC for a ' +
+      'local-currency coin or the reverse, or one local currency for another through USDC in one transaction (each pool takes its spread ' +
+      'on its leg). Checks each pool\'s inventory and trading limits, so a swap that would fail fails here (INSUFFICIENT_LIQUIDITY, ' +
       'TRADING_LIMIT, BREAKER_OPEN, PRICE_STALE). Testnet, with test coins (ARS, BRL, MXN). Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
         sell: { type: 'string', description: 'What to sell: "USDC" or a pool currency such as "ARS".' },
-        buy: { type: 'string', description: 'What to buy: the other side.' },
+        buy: { type: 'string', description: 'What to buy: "USDC" or another pool currency such as "BRL".' },
         amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'How much of sell, as a decimal string.' },
       },
       required: ['sell', 'buy', 'amount'],
@@ -1081,8 +1083,10 @@ const TOOLS: ToolDef[] = [
       const q = toJson(await quoteSwap({ ...a, network: 'testnet' })) as SwapQuoteView;
       return {
         summary:
-          `Selling ${trim(q.sell.amount)} ${q.sell.asset} gives ${trim(q.buy.amount)} ${q.buy.asset} now: the oracle rate ${trim(q.rate)} per dollar ` +
-          `less a ${q.spreadPercent}% spread (${trim(q.fee.amount)} ${q.fee.asset}). Testnet. To swap, build_swap with the account; it signs in its own wallet.`,
+          `Selling ${trim(q.sell.amount)} ${q.sell.asset} gives ${trim(q.buy.amount)} ${q.buy.asset} now` +
+          (q.via ? `, through ${trim(q.via.amount)} USDC between the two pools` : '') +
+          `: the oracle rate ${trim(q.rate)} ${q.rateUnit} less ${q.via ? 'a spread on each leg, ' : 'a '}${q.spreadPercent}% in all (${trim(q.fee.amount)} ${q.fee.asset}). ` +
+          'Testnet. To swap, build_swap with the account; it signs in its own wallet.',
         data: q,
       };
     },
@@ -1099,7 +1103,7 @@ const TOOLS: ToolDef[] = [
       type: 'object',
       properties: {
         sell: { type: 'string', description: '"USDC" or a pool currency such as "ARS".' },
-        buy: { type: 'string', description: 'The other side.' },
+        buy: { type: 'string', description: '"USDC" or another pool currency such as "BRL".' },
         amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]{1,7})?$', description: 'How much of sell.' },
         account: accountProp('The Stellar account (G...) that sells, signs and receives.'),
         maxSlippagePercent: { type: 'string', pattern: '^[0-9](\\.[0-9]{1,2})?$', description: 'How far below the quote it may fill, 0 to 3. Default "0.5".' },
@@ -1238,9 +1242,12 @@ interface SwapQuoteView {
   sell: { asset: string; amount: string };
   buy: { asset: string; amount: string };
   rate: string;
+  rateUnit: string;
   spreadPercent: string;
   fee: { asset: string; amount: string };
   effectiveRate: string;
+  /** The dollars between the two pools, when one local currency is swapped for another. */
+  via?: { asset: string; amount: string };
 }
 
 interface HedgeQuoteView {

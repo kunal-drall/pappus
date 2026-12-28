@@ -82,6 +82,8 @@ export interface NetworkConfig {
   hedgeContract: string | null;
   /** Deployed FX Pool contracts (oracle-priced swaps against USDC), by currency code. */
   swapPools: Record<string, string>;
+  /** Deployed FX Router (swaps between two local currencies through their pools), if any. */
+  swapRouter: string | null;
   stablecoins: Record<string, Stablecoin>;
   /** Coins the FX pools trade that aren't in `stablecoins`: no quotes, links or relayed transfers. */
   swapCoins: Record<string, Stablecoin>;
@@ -117,6 +119,7 @@ interface Deployment {
   simulation?: { issuer?: string };
   hedge?: { contract?: string };
   pools?: Record<string, { contract?: string }>;
+  router?: { contract?: string };
 }
 
 /** FX Pool contracts by currency: PAPPUS_<NET>_SWAP_POOLS ("ARS=C…,PEN=C…"), else those scripts/deploy-pool.ts recorded. */
@@ -170,6 +173,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     previousAccountWasm: (deployment('testnet').pq_account_previous ?? []).flatMap((p) => (p.wasm ? [p.wasm] : [])),
     hedgeContract: env('PAPPUS_TESTNET_HEDGE') ?? deployment('testnet').hedge?.contract ?? null,
     swapPools: swapPools('testnet'),
+    swapRouter: env('PAPPUS_TESTNET_SWAP_ROUTER') ?? deployment('testnet').router?.contract ?? null,
     stablecoins: {
       USDC: {
         code: 'USDC',
@@ -211,6 +215,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     hedgeContract: null,
     // Swaps against simulated coins are testnet-only; mainnet pools need real anchor inventory.
     swapPools: {},
+    swapRouter: null,
     swapCoins: {},
     stablecoins: {
       USDC: {
