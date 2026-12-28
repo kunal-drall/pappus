@@ -12,7 +12,8 @@ import { openDatabase, run, useDatabase } from '../src/db.ts';
 import { startServer } from '../src/server.ts';
 import { BACKOFF_SEC, deliverDue, emit, isPrivateAddress, signatureHeader, validateUrl } from '../src/webhooks.ts';
 import { decodeCbor } from '../src/webauthn.ts';
-import { settle, trackBuiltPayment } from '../src/ledger.ts';
+import { settle, trackBuiltPayment, trackSubmission } from '../src/ledger.ts';
+import { signQuote } from '../src/tokens.ts';
 
 useDatabase(openDatabase(':memory:'));
 process.env.PAPPUS_WEBHOOK_ALLOW_PRIVATE = '1';
@@ -430,6 +431,82 @@ test('a payment built with a key is followed to its outcome and announced', asyn
   assert.equal(viaApi.body.status, 'succeeded');
   const list = await call('/v1/events?type=payment.succeeded', { auth: body.firstKey.secret });
   assert.equal(list.body.data.length, 1);
+});
+
+test('a Horizon error is not an outcome, and two checks racing announce a payment once', async (t) => {
+  const { cookie, body } = await signUp(new Authenticator(), 'Race shop');
+  const key = { id: body.firstKey.key.id, workspaceId: body.workspace.id, mode: 'test' as const, kind: 'secret' as const };
+  const fixtures = JSON.parse(readFileSync(new URL('./fixtures/testnet-payments.json', import.meta.url), 'utf8'));
+  const hash = 'ab'.repeat(32);
+  let horizon: () => Response = () => new Response(JSON.stringify({ status: 429, title: 'Rate Limit Exceeded' }), { status: 429 });
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
+    if (String(input).includes(`/transactions/${hash}`)) return horizon();
+    return realFetch(input, init);
+  });
+  trackBuiltPayment(
+    key,
+    { hash, network: 'testnet', destMin: '1.0', expectedOut: '2.0', expiresAt: new Date(Date.now() + 60_000).toISOString(), quote: { from: { code: 'USDC' }, to: { code: 'ARS' }, amount: '5' } },
+    { source: 'GA...', destination: 'GB...' },
+  );
+  await assert.rejects(settle(hash), /Horizon answered 429/);
+  assert.equal((await call('/console/api/payments?mode=test', { cookie })).body.data[0].status, 'created');
+
+  horizon = () => new Response(JSON.stringify(fixtures.settled), { status: 200 });
+  const outcomes = await Promise.all([settle(hash), settle(hash), settle(hash)]);
+  assert.deepEqual(outcomes, ['succeeded', 'succeeded', 'succeeded']);
+  const events = await call('/console/api/events?mode=test', { cookie });
+  assert.equal(events.body.data.filter((e: { type: string }) => e.type === 'payment.succeeded').length, 1);
+});
+
+test('a submitted transaction that never lands expires after its time bound', async (t) => {
+  const { cookie, body } = await signUp(new Authenticator(), 'Lost shop');
+  const key = { id: body.firstKey.key.id, workspaceId: body.workspace.id, mode: 'test' as const, kind: 'secret' as const };
+  const hash = 'cd'.repeat(32);
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
+    if (String(input).includes(`/transactions/${hash}`)) return new Response('{}', { status: 404 });
+    return realFetch(input, init);
+  });
+  const now = Date.now();
+  trackSubmission(key, 'testnet', hash, now - 10 * 60_000, now);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(await settle(hash, now), 'expired');
+  const events = await call('/console/api/events?mode=test', { cookie });
+  assert.deepEqual(events.body.data.map((e: { type: string }) => e.type), ['payment.expired']);
+});
+
+test('removing a passkey signs out every other session', async () => {
+  const { cookie: first, body } = await signUp(new Authenticator(), 'Two devices');
+  const laptop = new Authenticator('EdDSA');
+  const options = await call('/console/api/passkeys/options', { body: {}, cookie: first });
+  assert.equal((await call('/console/api/passkeys/verify', { body: { credential: laptop.create(options.body as never) }, cookie: first })).status, 200);
+  const signin = await call('/console/api/auth/signin/options', { body: {} });
+  const second = await call('/console/api/auth/signin/verify', { body: { credential: laptop.get(signin.body as never) } });
+  const laptopCookie = cookieOf(second.headers);
+  assert.equal((await call('/console/api/session', { cookie: laptopCookie })).body.signedIn, true);
+  // The laptop is lost: from the first device, its passkey is removed.
+  const laptopKey = (await call('/console/api/session', { cookie: first })).body.passkeys.find((p: { id: string }) => p.id !== body.passkeys[0].id).id;
+  assert.equal((await call(`/console/api/passkeys/${laptopKey}`, { method: 'DELETE', cookie: first })).status, 200);
+  assert.deepEqual((await call('/console/api/session', { cookie: laptopCookie })).body, { signedIn: false });
+  assert.equal((await call('/console/api/session', { cookie: first })).body.signedIn, true);
+});
+
+test('a quote id decides which network a key is checked against', async () => {
+  const { cookie } = await signUp(new Authenticator(), 'Mode shop');
+  const live = (await call('/console/api/keys', { body: { name: 'Prod', mode: 'live' }, cookie })).body.secret as string;
+  const quoteId = signQuote({ network: 'testnet', from: 'USDC', to: 'EURC', amountIn: 10_000_000n, feeBps: 0, toleranceBps: 50, minOut: 9_000_000n, expiresAt: Math.floor(Date.now() / 1000) + 60 });
+  const account = 'GAHK7EEG2WWHVKDNT4CEQFZGKF2LGDSW2IVM4S5DP42RBW3K6BTODB4A';
+  // A live key can't spend a testnet quote, whether or not the body names a network.
+  const bare = await call('/v1/payments', { body: { quoteId, source: account, destination: account }, auth: live });
+  assert.equal(bare.status, 403, JSON.stringify(bare.body));
+  assert.equal(bare.body.error.code, 'KEY_MODE_MISMATCH');
+  const named = await call('/v1/payments', { body: { quoteId, source: account, destination: account, network: 'mainnet' }, auth: live });
+  assert.equal(named.status, 400, JSON.stringify(named.body));
+  assert.equal(named.body.error.code, 'INVALID_NETWORK');
+  const test = (await call('/console/api/keys', { body: { name: 'Dev', mode: 'test' }, cookie })).body.secret as string;
+  const odd = await call('/v1/payments', { body: { quoteId, source: account, destination: account, network: 'mainnet' }, auth: test });
+  assert.equal(odd.body.error.code, 'INVALID_NETWORK');
 });
 
 test('CBOR decoding rejects what attestation objects never contain', () => {

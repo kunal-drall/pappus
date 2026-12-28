@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_POLICY, isNetworkName, network } from './config.ts';
 import { isUpstreamFailure, PappusError } from './errors.ts';
 import { defaultTolerance, getQuote, quoteJson, MAX_FEE_BPS } from './quote.ts';
-import { buildPayment, getTransaction, submitTransaction } from './payments.ts';
+import { buildPayment, envelopeExpiry, getTransaction, submitTransaction } from './payments.ts';
 import { completeDeposit, prepareDeposit, SOURCE_CHAINS } from './cctp.ts';
 import { feedsFor, pairLimits } from './oracle.ts';
 import { createAccount, faucet, getAccount, getAgent, prepareCall, submitCall } from './account.ts';
@@ -24,7 +24,7 @@ import { authenticateKey } from './apikeys.ts';
 import { checkConsoleOrigin, readSession, requireSession } from './identity.ts';
 import { consoleRoutes } from './console.ts';
 import { db, get as dbGet, run as dbRun, closeDatabase } from './db.ts';
-import { getEvent, listEvents, resealAll, startWebhookWorker, stopWebhookWorker } from './webhooks.ts';
+import { getEvent, listEvents, resealAll, seal, startWebhookWorker, stopWebhookWorker, unseal } from './webhooks.ts';
 import { cashoutChallenge, cashoutTransaction, createCashout, getCashout, listAnchors, listCashouts } from './cashout.ts';
 import { createLink, getLink, linkPayment, listLinks, updateLink } from './links.ts';
 import { buildHedge, buildSettle, getHedge, hedgeMarkets, listHedges, quoteHedge } from './hedge.ts';
@@ -222,13 +222,15 @@ route('POST', '/v1/transactions', async (body) => submitTransaction(body), {
   perHour: 300,
   network: 'body',
   publishable: true,
-  after: (ctx, _body, _params, result) => {
+  after: (ctx, body, _params, result) => {
     const r = result as { network: string; hash: string };
-    trackSubmission(ctx.key!, r.network, r.hash);
+    trackSubmission(ctx.key!, r.network, r.hash, envelopeExpiry(r.network, body.xdr));
   },
   failed: (ctx, body, _params, error) => {
     const hash = (error.details as { hash?: string } | undefined)?.hash;
-    if (hash && (error.code === 'TRANSACTION_FAILED' || error.code === 'SUBMISSION_PENDING')) trackSubmission(ctx.key!, String(body.network), hash);
+    if (hash && (error.code === 'TRANSACTION_FAILED' || error.code === 'SUBMISSION_PENDING')) {
+      trackSubmission(ctx.key!, String(body.network), hash, envelopeExpiry(body.network, body.xdr));
+    }
   },
 });
 route('GET', '/v1/transactions/:hash', async (_body, params, query) => getTransaction(query.get('network') ?? 'testnet', params.hash), {
@@ -446,13 +448,19 @@ function applyKeyRules(r: RouteDef, ctx: RequestContext, body: Record<string, un
   if (!o.network) return;
   const want = networkOfMode(key.mode);
   let given: unknown = o.network === 'body' ? body.network : query.get('network');
-  const fromQuote = o.network === 'body' && (given === undefined || given === null) && typeof body.quoteId === 'string';
-  if (fromQuote) {
+  // A quote id carries its own network, and the payment is built on it whatever
+  // the body says, so the key is checked against the quote's network.
+  if (o.network === 'body' && typeof body.quoteId === 'string') {
+    let quoted: string;
     try {
-      given = readQuote(body.quoteId).network;
+      quoted = readQuote(body.quoteId).network;
     } catch {
       return; // the handler explains what's wrong with the quote id
     }
+    if (given !== undefined && given !== null && given !== '' && given !== quoted) {
+      throw new PappusError('INVALID_NETWORK', `the quote is for ${quoted}, and this request names ${String(given)}; leave network out or use the quote's`);
+    }
+    given = quoted;
   }
   if (given === undefined || given === null || given === '') {
     if (o.network === 'body') body.network = want;
@@ -485,14 +493,23 @@ function storedResult(scope: string): { fingerprint: string; result: Result } | 
   try {
     const row = dbGet<{ fingerprint: string; status: number; body: string; headers: string; created_at: number }>('SELECT * FROM idempotency WHERE scope = ?', scope);
     if (!row || Date.now() - row.created_at > IDEMPOTENCY_TTL_MS) return null;
-    return { fingerprint: row.fingerprint, result: { status: row.status, body: JSON.parse(row.body), headers: JSON.parse(row.headers) } };
+    const body = row.body.startsWith(SEALED) ? unseal(row.body.slice(SEALED.length)) : row.body;
+    return { fingerprint: row.fingerprint, result: { status: row.status, body: JSON.parse(body), headers: JSON.parse(row.headers) } };
   } catch {
     return null;
   }
 }
 
-function remember(scope: string, fingerprint: string, result: Promise<Result>) {
-  if (inFlight.size >= IDEMPOTENCY_MAX) inFlight.clear();
+const SEALED = 'sealed:';
+
+/** `sensitive` results (an anchor's session URL) are kept encrypted, like other secrets at rest. */
+function remember(scope: string, fingerprint: string, result: Promise<Result>, sensitive = false) {
+  // Full: drop only the oldest entries (a Map keeps insertion order), so a burst
+  // can't wipe every running request and let their retries run twice.
+  for (const k of inFlight.keys()) {
+    if (inFlight.size < IDEMPOTENCY_MAX) break;
+    inFlight.delete(k);
+  }
   inFlight.set(scope, { at: Date.now(), fingerprint, result });
   void result.then((r) => {
     inFlight.delete(scope);
@@ -504,7 +521,7 @@ function remember(scope: string, fingerprint: string, result: Promise<Result>) {
         scope,
         fingerprint,
         r.status,
-        json(r.body),
+        sensitive ? `${SEALED}${seal(json(r.body))}` : json(r.body),
         JSON.stringify(r.headers),
         Date.now(),
       );
@@ -722,14 +739,21 @@ async function serveMcp(req: IncomingMessage, res: ServerResponse) {
   }
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) return send(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'request body over 64 KB' } });
-    chunks.push(chunk as Buffer);
+  try {
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      if (size > MAX_BODY_BYTES) return send(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'request body over 64 KB' } });
+      chunks.push(chunk as Buffer);
+    }
+  } catch {
+    return res.destroy(); // the client hung up mid-body
   }
   const key = ctx.key;
+  // The same client identity and hourly budget as the REST API, charged per tool call.
+  const client = key ? (key.kind === 'secret' ? `key:${key.id}` : `pk:${key.id}:${ctx.ip}`) : ctx.ip;
   const result = await handleMcp(Buffer.concat(chunks).toString('utf8'), req.headers, {
-    client: key ? `key:${key.id}` : ctx.ip,
+    client,
+    charge: () => globalLimiter.take(client, Date.now(), key ? GLOBAL_LIMIT[key.kind] : GLOBAL_LIMIT.keyless),
     key,
     record: (call) =>
       recordRequest(
@@ -802,6 +826,14 @@ function canonicalRedirect(req: IncomingMessage, url: URL, res: ServerResponse):
   return true;
 }
 
+function decodeParam(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new PappusError('NOT_FOUND', `"${value}" is not a valid path segment`, 404);
+  }
+}
+
 function accessLog(entry: Record<string, unknown>) {
   if (process.env.PAPPUS_ACCESS_LOG === '0') return;
   console.log(JSON.stringify({ level: 'info', msg: 'request', ...entry }));
@@ -809,7 +841,14 @@ function accessLog(entry: Record<string, unknown>) {
 
 export async function handle(req: IncomingMessage, res: ServerResponse) {
   const started = performance.now();
-  const url = new URL(req.url ?? '/', 'http://localhost');
+  let url: URL;
+  try {
+    url = new URL(req.url ?? '/', 'http://localhost');
+  } catch {
+    // A request target such as "//" or "//[" is not a URL: refuse it rather than throw.
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    return res.end('Bad request\n');
+  }
   if (canonicalRedirect(req, url, res)) return;
   if (req.method === 'OPTIONS') {
     if (url.pathname.startsWith('/console/')) {
@@ -857,11 +896,11 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     if (!match) throw new PappusError('NOT_FOUND', `${req.method} ${url.pathname} is not an endpoint`, 404);
     const { r, m } = match;
-    const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
+    const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeParam(m[i + 1])]));
 
     if (r.options.console) {
       checkConsoleOrigin(req, ctx);
-      ctx.session = readSession(req);
+      ctx.session = readSession(req, ctx.secure);
       if (r.options.console === 'session') requireSession(ctx);
     } else {
       ctx.key = authenticateKey(req.headers.authorization, ctx.origin);
@@ -874,7 +913,12 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
     const run = async (): Promise<Result> => {
       try {
         globalLimiter.take(ctx.client, Date.now(), ctx.key ? GLOBAL_LIMIT[ctx.key.kind] : GLOBAL_LIMIT.keyless);
-        if (r.limiter) r.limiter.take(ctx.client, Date.now(), r.limiter.limit * factor);
+        if (r.limiter) {
+          r.limiter.take(ctx.client, Date.now(), r.limiter.limit * factor);
+          // Routes that spend the relayer's funds are also capped per address, so many
+          // free keys from one place get no more than one secret key would.
+          if (ctx.key && r.options.lock === 'relayer') r.limiter.take(`ip:${ctx.ip}`, Date.now(), r.limiter.limit * 10);
+        }
         const call = () => Promise.resolve(r.handler(body, params, url.searchParams, ctx));
         const value = await (r.options.lock ? withLock(r.options.lock, call) : call());
         if (ctx.key && r.options.after) quietly(() => r.options.after!(ctx, body, params, value));
@@ -887,7 +931,8 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
     const idem = req.method === 'POST' && !r.options.console ? idempotencyKey(req) : null;
     if (!idem) return respond(await run());
 
-    const scope = ctx.key ? `${ctx.key.workspaceId}:${ctx.key.mode}:${idem}` : `${ctx.ip}:${idem}`;
+    // A publishable key is public, so its retries are kept apart from the secret key's.
+    const scope = ctx.key ? `${ctx.key.workspaceId}:${ctx.key.mode}:${ctx.key.kind === 'publishable' ? `${ctx.key.id}:` : ''}${idem}` : `${ctx.ip}:${idem}`;
     const fingerprint = createHash('sha256').update(`${req.method} ${url.pathname} `).update(json(body)).digest('hex');
     const running = inFlight.get(scope);
     if (running && running.fingerprint === fingerprint) {
@@ -901,7 +946,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       if (prior.result) return respond(prior.result, { 'idempotent-replayed': 'true' });
     }
     const result = run();
-    remember(scope, fingerprint, result);
+    remember(scope, fingerprint, result, r.path === '/v1/cashouts');
     respond(await result);
   } catch (error) {
     respond(errorResult(error, id));
@@ -929,7 +974,17 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
 
 export function startServer(port: number) {
   return new Promise<Server>((resolve) => {
-    const server = createServer((req, res) => void handle(req, res));
+    const server = createServer((req, res) => {
+      handle(req, res).catch((error) => {
+        // A client that hangs up mid-request is routine, not an error.
+        const aborted = (error as NodeJS.ErrnoException)?.code === 'ECONNRESET' || (error as Error)?.message === 'aborted';
+        if (!aborted) console.error(JSON.stringify({ level: 'error', msg: 'request failed', error: String((error as Error)?.stack ?? error) }));
+        if (!res.headersSent && !res.destroyed) {
+          res.writeHead(aborted ? 400 : 500, { 'content-type': 'text/plain; charset=utf-8' });
+          res.end(aborted ? 'Bad request\n' : 'Internal error\n');
+        } else res.destroy();
+      });
+    });
     // Longer than the proxy's idle timeout, so it never reuses a socket we just closed.
     server.keepAliveTimeout = 65_000;
     server.headersTimeout = 66_000;
@@ -962,6 +1017,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     closeDatabase();
     process.exit(0);
   };
+  // A rejection nothing handled is logged, not fatal: one bad request must not take the service down.
+  process.on('unhandledRejection', (reason) => {
+    console.error(JSON.stringify({ level: 'error', msg: 'unhandled rejection', error: String((reason as Error)?.stack ?? reason) }));
+  });
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 }

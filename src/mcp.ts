@@ -1031,7 +1031,9 @@ const TOOLS: ToolDef[] = [
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
-const LIMITERS = new Map(TOOLS.filter((t) => t.perHour).map((t) => [t.name, new RateLimiter(t.perHour!, HOUR_MS)]));
+/** Hourly calls per client for a tool that sets no limit of its own (reads). */
+const DEFAULT_PER_HOUR = 600;
+const LIMITERS = new Map(TOOLS.map((t) => [t.name, new RateLimiter(t.perHour ?? DEFAULT_PER_HOUR, HOUR_MS)]));
 
 const toolDefinition = (t: ToolDef) => ({
   name: t.name,
@@ -1479,6 +1481,7 @@ async function callTool(params: Args | undefined, caller: Caller) {
   try {
     const clean = validateArguments(tool, args);
     if (tool.secretKey) requireSecretKey(tool, caller.key);
+    caller.charge?.();
     LIMITERS.get(tool.name)?.take(caller.client);
     const { summary, data } = await tool.run(clean, { key: caller.key });
     record(200, null, data);
@@ -1521,12 +1524,15 @@ export interface McpContext {
   key?: ApiKeyContext | null;
   /** Called after each tool call made with a key. */
   record?: (call: ToolCallRecord) => void;
+  /** Counts each tool call against the caller's overall hourly budget; throws RATE_LIMITED. */
+  charge?: () => void;
 }
 
 interface Caller {
   client: string;
   key: ApiKeyContext | null;
   record?: (call: ToolCallRecord) => void;
+  charge?: () => void;
 }
 
 /** A JSON-RPC error with the HTTP status it is sent with. */
@@ -1724,7 +1730,7 @@ export async function handleMcp(body: unknown, headers: HeaderMap, context: McpC
   } catch {
     return { status: 400, body: errorBody(undefined, PARSE_ERROR, 'Parse error: the body must be one JSON-RPC message'), headers: JSON_HEADERS };
   }
-  const caller: Caller = { client: context.client ?? 'mcp', key: context.key ?? null, record: context.record };
+  const caller: Caller = { client: context.client ?? 'mcp', key: context.key ?? null, record: context.record, charge: context.charge };
   if (Array.isArray(message)) return handleBatch(message, h, caller);
   const out = await handleMessage(message, h, caller, false);
   return out ? { status: out.status, body: out.body, headers: JSON_HEADERS } : { status: 202, body: null };
