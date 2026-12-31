@@ -361,11 +361,11 @@ The short version is on the landing page (`/#next-title`).
 - **Pools stocked by licensed anchors.** The anchor that issues a currency (Anclap for ARS and PEN, Link for NGNC) is its pool's operator: it deposits both sides and keeps the spread. When a side runs low it mints or redeems through its own SEP-24 rails, which Pappus already drives for cash-outs. The pool contract already separates the operator's inventory moves from swaps, and its oracle and coins are fixed at deployment.
 - **Mainnet cash-outs** with Anclap and Link: the SEP-10 and SEP-24 flow runs end to end against Stellar's test anchor today. SEP-6 follows for anchors without an interactive page.
 - **Rate locks with real money**, through a licensed partner that holds the pool: a forward is a regulated derivative.
-- **Paying from real USDY.** The FX Feed in Oracle mode reading RedStone's SEP-40 contract on mainnet, with no keeper. A Treasury pool stocked by a partner that holds USDC and redeems USDY in bulk. Checks that the business is eligible to hold USDY.
 
 - **One FX book.** A second oracle for the reserve with a breaker when the two disagree, and rate locks priced by what they do to the reserve's net exposure: a lock that offsets it costs less. Then pBRL. Plan: [docs/coins-and-reserve.md](docs/coins-and-reserve.md).
 
 **Next (Q2 2027)**
+- **Paying from real USDY.** The FX Feed in Oracle mode reading RedStone's SEP-40 contract on mainnet, with no keeper. A Treasury pool stocked by a partner that holds USDC and redeems USDY in bulk. Checks that the business is eligible to hold USDY.
 - **Pappus coins on mainnet** with a licensed issuing partner per country as issuer of record, small caps, and part of the reserve in tokenized Treasury funds.
 - **Deliverable rate locks.** Today a lock pays the difference from the oracle's rate in USDC. A deliverable lock would, at maturity, swap the business's dollars through the router with `min_out` set at the locked rate, covering any gap from the margin. The hedge contract would authorize the router's pull of its funds with `authorize_as_current_contract`, as the router already does with the pools.
 - **Agent limits in any coin.** Agents can sell only the coins the API names for limits today (USDC, EURC, XLM and the corridor coins). Limits in the pool-only test coins (BRL, MXN) need the API to map them to their contracts; the account contract already takes any token.

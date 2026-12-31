@@ -478,7 +478,6 @@
   margin: 0;
   color: var(--on-ink);
   font-size: 0.92rem;
-  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 30rem) {
   .receipt-rows div {
