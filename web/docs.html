@@ -48,6 +48,7 @@
         <li><a href="#guide-sim">Try a corridor in the simulator</a></li>
         <li><a href="#guide-hedge">Lock an exchange rate</a></li>
         <li><a href="#guide-swap">Swap at the reference rate</a></li>
+        <li><a href="#guide-treasury">Pay from a Treasury fund</a></li>
       </ul>
       <p class="toc-heading">Concepts</p>
       <ul>
@@ -69,6 +70,7 @@
         <li><a href="#ref-hedges">Rate locks</a></li>
         <li><a href="#ref-swaps">Swaps</a></li>
         <li><a href="#ref-reserves">Reserves</a></li>
+        <li><a href="#ref-treasury">Treasury</a></li>
         <li><a href="#ref-wallets">Wallets</a></li>
         <li><a href="#ref-errors">Error codes</a></li>
         <li><a href="#limits">Limits of this release</a></li>
@@ -496,6 +498,28 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
         <p>On testnet the pools trade coins issued by the Pappus test issuer, not real stablecoins. A mainnet pool needs an anchor partner to supply the currency side of its inventory.</p>
       </section>
 
+      <section id="guide-treasury">
+        <h2>Pay from a Treasury fund <span class="status testnet">Testnet</span></h2>
+        <p>A business that holds dollars in a prefunded account earns nothing on them. The Stellar Development Foundation's <a href="https://stellar.org/blog/foundation-news/welcoming-ondo-s-usdy-to-the-stellar-network">post welcoming Ondo's USDY</a> suggests holding a tokenized Treasury fund instead and converting when needed. Pappus does the converting: the business pays an invoice in reais from the fund's coin, with one signature, and the supplier receives reais.</p>
+        <p>On testnet the coin is <code>tUSDY</code>, a test coin from the Pappus test issuer that stands in for USDY, which has no testnet issuer. It earns nothing and redeems for nothing. Its price is real: RedStone's USDY/USD record on Stellar mainnet. <a href="#ref-accounts">Get test money</a> sends 10.</p>
+        <table class="ruled kv">
+          <tbody>
+            <tr><th scope="row">Price source</th><td>RedStone's SEP-40 contract on mainnet (<code>CBMGLKUQ…WYRF</code>), which publishes USDY/USD on a 0.5% move or every 12 hours. Every 10 minutes Pappus copies a newer record into the testnet feed, with RedStone's own price and timestamp.</td></tr>
+            <tr><th scope="row">FX Feed</th><td><a href="https://stellar.expert/explorer/testnet/contract/CDXKMQXYQTSJFFJUOBFDKRSTIQRGEMPVBGJML3BDBXAA4NOHIQMKQD2H">An adapter contract</a> that serves SEP-40 to the pool. An FX Pool wants a price under 10 minutes old and the record one step earlier for its breaker; RedStone publishes twice a day. So the feed republishes the latest record at each 5-minute mark, until the record is 13 hours old, and then publishes nothing, which stops the pool. A pushed record must be newer than the last and within 2% of it. In Oracle mode the same contract reads a SEP-40 source such as RedStone's directly, with no one pushing; that mode is built and tested, not deployed.</td></tr>
+            <tr><th scope="row">Pool</th><td><a href="https://stellar.expert/explorer/testnet/contract/CCHY2E6C4EJZGRBXDEU6SBGBJTSVVIDXAB2VUYDATVWX7CNOVCCFBNK3">An FX Pool</a> of USDC and <code>tUSDY</code> at the feed's price less 0.1%, with a 1% breaker and the same trading limits as the currency pools. <code>GET /v1/swaps/markets</code> lists it with <code>kind: "treasury"</code>; its <code>rate</code> is coins per dollar, so the coin's price is <code>1 ÷ rate</code>.</td></tr>
+            <tr><th scope="row">Paying</th><td>The FX Router sells the coin to its pool for dollars, then the dollars to the pool of the currency the supplier uses. The supplier receives exactly the invoice, or nothing moves. The business never holds the dollars.</td></tr>
+          </tbody>
+        </table>
+<pre class="code"><span class="c"># the coin, RedStone's latest record, and what the feed publishes</span>
+curl https://pappus.dev/v1/treasury
+
+<span class="c"># pay an invoice of exactly 10 reais from the Treasury coin</span>
+curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
+  -d '{"sell":"tUSDY","buy":"BRL","buyAmount":"10","account":"G…","to":"G…supplier"}'</pre>
+        <p>In <a href="/app#pay">the app</a>, <strong>Pay from it</strong> on the Pay screen sets the coin, and the receipt shows what was sold, at what price, and what arrived.</p>
+        <p>Real USDY needs more than the testnet version. RedStone's 0.5% deviation threshold means a pool's price can trail USDY's by up to 0.5%. USDY redeems on Stellar by hand through Ondo's support, with a $5,000 minimum, for eligible investors outside the US, so a mainnet pool needs a partner that holds USDC and redeems in bulk.</p>
+      </section>
+
       <section id="guard">
         <h2>How the guard sets a floor</h2>
         <p>For each pair the guard reads two kinds of price from <a href="https://reflector.network">Reflector</a> oracles on Stellar. <strong>Market prices</strong> are what the coins trade at: Reflector's exchange feed, and for coins traded on the Stellar exchange, the median of its last hour of prices there. The <strong>official rate</strong> is the exchange rate between the currencies the coins track. The reference is the market price, kept honest by the official rate:</p>
@@ -532,11 +556,12 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
         <p>On testnet, Pappus pays network fees with its own key so users need no XLM. That key never has authority over an account. For every call the server:</p>
         <ul class="doc-list">
           <li>rebuilds the transaction itself instead of signing one the client sent;</li>
-          <li>allows only a token <code>transfer</code> from the account, or the account's own <code>add_agent</code>, <code>remove_agent</code> and <code>rotate_owner</code>;</li>
-          <li>attaches exactly one authorization: the account's, for that call, with no nested calls;</li>
+          <li>allows only a token <code>transfer</code> from the account, the account's own <code>add_agent</code>, <code>remove_agent</code>, <code>revoke_all</code>, <code>rotate_owner</code> and <code>set_swaps</code>, or the FX Router's <code>swap</code> of the account's own funds through the FX Pools;</li>
+          <li>attaches exactly one authorization: the account's, for that call, whose only nested call is the router taking exactly the amount the swap sells;</li>
           <li>sets the authorization to expire about 10 minutes (120 ledgers) after it is prepared.</li>
         </ul>
-        <p>The worst a compromised relayer can do is refuse to submit.</p>
+        <p>The worst a compromised relayer can do with an account is refuse to submit.</p>
+        <p>The same key operates the testnet pools, the rate-lock pool and the Treasury coin's FX Feed. It makes two calls on its own: <code>settle</code> on rate locks that have matured, which pays each lock's owner, and <code>push</code> on the FX Feed with RedStone's latest USDY record, which the contract accepts only if it is newer than the last and within 2% of it. Neither moves anyone's funds to Pappus.</p>
       </section>
 
       <section id="ref-quotes" class="ref">
@@ -651,7 +676,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
         <p><code>{"network":"testnet","account":"G… or C…"}</code>, once per account per hour. Dollars are Circle's testnet USDC from what the relayer holds; pesos and reais are Pappus's own test coins, minted on the spot.</p>
         <ul>
           <li>A Pappus Account (C…) gets 25 USDC, 5 XLM and 40,000 test ARS.</li>
-          <li>A wallet (G…) is opened with Friendbot if it's new. If it can't hold the coins yet, the answer is <code>TRUSTLINE_REQUIRED</code> (409) with <code>details.xdr</code>, one transaction adding every trustline it lacks: sign it, send it to <code>/v1/transactions</code>, and ask again. It then gets 10 USDC, 20,000 ARS, 60 BRL and 200 MXN in one transaction.</li>
+          <li>A wallet (G…) is opened with Friendbot if it's new. If it can't hold the coins yet, the answer is <code>TRUSTLINE_REQUIRED</code> (409) with <code>details.xdr</code>, one transaction adding every trustline it lacks: sign it, send it to <code>/v1/transactions</code>, and ask again. It then gets 10 USDC, 20,000 ARS, 60 BRL, 200 MXN and 10 tUSDY (the test Treasury coin) in one transaction.</li>
         </ul>
         <p>Returns <code>sent</code> (each <code>asset</code> and <code>amount</code>), <code>hash</code> and <code>explorer</code>, and a <code>note</code> when the relayer is out of test USDC and sent only the minted coins.</p>
         <h3 class="endpoint"><span class="method">POST</span> /v1/grants</h3>
@@ -716,7 +741,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
       <section id="ref-swaps" class="ref">
         <h2>Swaps <span class="status testnet">Testnet</span></h2>
         <h3 class="endpoint"><span class="method">GET</span> /v1/swaps/markets</h3>
-        <p>The oracle and each pool: its <code>contract</code> and coin, <code>status</code> (<code>open</code>, <code>paused</code>, <code>stale</code>, <code>breaker</code> or <code>no_price</code>) with <code>statusText</code>, the oracle <code>rate</code> and <code>rateAt</code>, the <code>spreadPercent</code> now, <code>dollarBuys</code> and <code>dollarCosts</code> (units of the currency one USDC buys or costs after the spread), <code>reserves</code>, and <code>limits.window</code> and <code>limits.day</code>: the <code>limit</code>, the <code>net</code> flow so far, <code>dollarsInLeft</code>, <code>dollarsOutLeft</code> and <code>resetsAt</code>. Also the <code>router</code> (its <code>contract</code>), through which two pool currencies swap, or <code>null</code>.</p>
+        <p>The oracle and each pool: its <code>contract</code> and coin, <code>kind</code> (<code>pool</code>, <code>reserve</code> or <code>treasury</code>), the <code>oracle</code> that prices it (Reflector's FX feed, or the Treasury coin's FX Feed), <code>status</code> (<code>open</code>, <code>paused</code>, <code>stale</code>, <code>breaker</code> or <code>no_price</code>) with <code>statusText</code>, the oracle <code>rate</code> and <code>rateAt</code>, the <code>spreadPercent</code> now, <code>dollarBuys</code> and <code>dollarCosts</code> (units of the currency one USDC buys or costs after the spread), <code>reserves</code>, and <code>limits.window</code> and <code>limits.day</code>: the <code>limit</code>, the <code>net</code> flow so far, <code>dollarsInLeft</code>, <code>dollarsOutLeft</code> and <code>resetsAt</code>. Also the <code>router</code> (its <code>contract</code>), through which two pool currencies swap, or <code>null</code>.</p>
         <h3 class="endpoint"><span class="method">POST</span> /v1/swaps/quote</h3>
         <p><code>sell</code> and <code>buy</code> (any two of <code>USDC</code> and the pools' currencies), <code>amount</code> of <code>sell</code> or instead <code>buyAmount</code>, exactly how much of <code>buy</code> (as for an invoice), and optional <code>venue</code>: <code>best</code> (the default), <code>fx_pool</code> or <code>stellar_dex</code>. Returns <code>exact</code> (<code>sell</code> or <code>buy</code>, the side the request fixed); <code>venue</code>, the one that fills; <code>sell</code> and <code>buy</code> as <code>{asset, amount}</code>; the oracle <code>rate</code> in <code>rateUnit</code> and <code>rateAt</code>; <code>spreadPercent</code> (<code>null</code> on the order book); the <code>fee</code>, what the swap gives up against the oracle's rate; <code>effectiveRate</code>; <code>weekend</code>; <code>route</code>, each pool's leg with its own rate, spread and fee (empty on the order book), or <code>path</code>, the assets an order book fill passes through; and <code>compared</code>: <code>fxPool</code> and <code>stellarDex</code>, each <code>{asset, amount, available, reason?}</code>, what each gives for the amount sold or, buying exactly, what each charges in the coin sold. Between two currencies, <code>contract</code> is the router and <code>via</code> is the USDC that passes between the pools. Checks each pool's inventory and trading limits, so a swap that would fail fails here, naming the pool in <code>details.pool</code> and what the order book offered in <code>details.orderBook</code>. 1,200 per client per hour.</p>
         <h3 class="endpoint"><span class="method">POST</span> /v1/swaps</h3>
@@ -731,6 +756,13 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
         <h3 class="endpoint"><span class="method">GET</span> /v1/reserves</h3>
         <p>Proof of reserve, read from the chain rather than Pappus's records. For each reserve: <code>code</code>, <code>currency</code>, <code>contract</code> and <code>coin</code>; <code>backing</code> with the <code>usd</code> held, coin <code>supply</code>, <code>liabilities</code> (that coin in dollars at the oracle's latest <code>rate</code>), <code>ratioPercent</code>, <code>floorPercent</code> and <code>canMint</code>, what could still be minted before the floor or a trading limit stops it; <code>issuer</code>, with <code>locked</code> true only when the issuing account's master key weight is 0 and it has no other signer; and <code>exposure</code>.</p>
         <p><code>exposure</code> puts the reserve next to the <a href="#guide-hedge">rate locks</a> in the same currency. The reserve owes pesos and holds dollars, so it loses when the peso strengthens; so does a lock that will pay a business dollars' worth in that move (<code>sell_usd</code>). A lock for a business that will pay dollars later (<code>buy_usd</code>) gains in it. <code>short</code>, <code>long</code>, <code>net</code> and <code>offsetPercent</code> show how far the two books cover each other; each lock counts at its full amount until its cap binds.</p>
+      </section>
+
+      <section id="ref-treasury" class="ref">
+        <h2>Treasury <span class="status testnet">Testnet</span></h2>
+        <p>The test Treasury coin and its price, for <a href="#guide-treasury">paying from a Treasury fund</a>.</p>
+        <h3 class="endpoint"><span class="method">GET</span> /v1/treasury</h3>
+        <p>Returns <code>coin</code> (<code>code</code>, <code>issuer</code>, <code>name</code>, <code>simulated</code> and <code>standsInFor</code>, the mainnet asset it stands in for); <code>source</code>, RedStone's latest record read from mainnet now (<code>contract</code>, <code>price</code> in dollars per USDY, <code>publishedAt</code>, <code>ageSec</code>, <code>heartbeatSec</code> and <code>deviationPercent</code>), or <code>null</code> if mainnet didn't answer; <code>feed</code>, the FX Feed's <code>contract</code>, <code>status</code> (<code>live</code>, <code>stale</code> once the record is older than <code>maxAgeSec</code>, or <code>empty</code>), the <code>price</code> and <code>publishedAt</code> it holds, <code>copiedLatest</code>, <code>gridAt</code> (the 5-minute mark the pool reads it at), <code>stopsAt</code>, <code>maxAgeSec</code> and <code>maxStepPercent</code>; and <code>pool</code>, the FX Pool that trades the coin. Pay from it with <a href="#ref-swaps"><code>POST /v1/swaps</code></a>. <code>SWAP_UNAVAILABLE</code> (503) when no Treasury coin is deployed.</p>
       </section>
 
       <section id="ref-wallets" class="ref">
@@ -802,7 +834,7 @@ curl -X POST https://pappus.dev/v1/swaps -H 'content-type: application/json' \
             <tr><td><code>PRICE_STALE</code>, <code>RATE_MOVED</code></td><td>The oracle's latest rate is too old to lock or swap at: over 6 minutes for a rate lock, over 10 for a swap (503); or the rate moved past your limit between the quote and the signature (409). Quote again.</td></tr>
             <tr><td><code>POOL_EXHAUSTED</code></td><td>The pool doesn't have enough free USDC to match the margin (409). Try a smaller amount or a lower <code>capPercent</code>.</td></tr>
             <tr><td><code>HEDGE_NOT_FOUND</code>, <code>HEDGE_CLOSED</code>, <code>HEDGE_NOT_MATURED</code>, <code>FIXING_PENDING</code></td><td>No such rate lock (404); it's already settled or voided (409); its date hasn't come (409); or the oracle hasn't published the price for that five-minute mark yet: try again in a few minutes (409).</td></tr>
-            <tr><td><code>SWAP_UNAVAILABLE</code>, <code>POOL_CLOSED</code></td><td>No swap pool is deployed on this network (503); or its operator has paused it (409).</td></tr>
+            <tr><td><code>SWAP_UNAVAILABLE</code>, <code>POOL_CLOSED</code></td><td>No swap pool is deployed on this network, or for <code>/v1/treasury</code> no Treasury coin (503); or its operator has paused it (409).</td></tr>
             <tr><td><code>BREAKER_OPEN</code></td><td>The oracle's rate moved more than the pool allows from its previous record, or that record is missing. Swaps resume when the next record agrees, within minutes (503).</td></tr>
             <tr><td><code>INSUFFICIENT_LIQUIDITY</code>, <code>TRADING_LIMIT</code></td><td>The pool holds too little of what you're buying; or the swap would take its net flow for the 5-minute window or the day past the limit, with <code>details.resetsAt</code> (409). Try a smaller amount.</td></tr>
             <tr><td><code>TRUSTLINE_REQUIRED</code></td><td>The account can't hold what it's buying, or what the faucet sends. <code>details.xdr</code> is an unsigned transaction adding the trustlines: sign and submit it, then ask again (409).</td></tr>

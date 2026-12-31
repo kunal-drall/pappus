@@ -4,11 +4,13 @@
 
 Foreign exchange for stablecoin money, on Stellar. A business holds dollars, converts to pesos and reais at the oracle's rate, pays a supplier exactly what they invoiced in the supplier's own currency, and locks next month's rate today. Every price comes from one oracle rate, and the contracts hold each move to it.
 
+**Pay from a Treasury fund.** The Stellar Development Foundation's post welcoming Ondo's USDY suggests that "rather than holding non-interest-bearing pre-funded accounts, businesses can hold value in USDY and convert it when needed" ([SDF](https://stellar.org/blog/foundation-news/welcoming-ondo-s-usdy-to-the-stellar-network)). Pappus does the converting. A business holds the Treasury coin, asks to pay 10 BRL and signs once, and the supplier receives reais. On testnet the coin is tUSDY, a test stand-in priced at USDY's real price from RedStone's feed on Stellar mainnet.
+
 One network, three ways in:
 
 - **The app** ([app.pappus.dev](https://app.pappus.dev)) for finance teams: Home (balances valued at the oracle's rate, live rates, recent activity), Convert, Pay, Rate locks and Activity. The user's wallet keeps the keys and signs every move.
 - **The API** ([pappus.dev/docs](https://pappus.dev/docs)) for platforms, wallets and AI agents: REST, JavaScript and Python SDKs, an MCP server, OpenAPI, a `<pappus-pay>` widget and a developer console.
-- **The protocol** (`contracts/`): FX Pools, the FX Reserve, the FX Router, the FX Guard, FX Hedge and the Pappus Account, Soroban contracts anyone can call.
+- **The protocol** (`contracts/`): FX Pools, the FX Reserve, the FX Router, the FX Guard, FX Hedge, the FX Feed and the Pappus Account, Soroban contracts anyone can call.
 
 **Try it:** [app.pappus.dev](https://app.pappus.dev) on Stellar testnet (connect a testnet wallet, tap **Get test money**), or run it yourself with `npm install && npm start` ([How to run](#how-to-run)). [What's real and what's simulated](#whats-real-and-whats-simulated) is spelled out below.
 
@@ -18,17 +20,21 @@ The site is designed for **pappus.dev**, and the Node server serves it with the 
 
 1. **Check the record against Stellar, with no key:** `npm install && npm run verify`. It also runs daily in CI; the badge above shows the latest result.
    - It confirms that each contract above runs the wasm `deployments/testnet.json` names.
-   - It checks that all 72 recorded transactions succeeded, and that the one meant to fail (a payment under the guard's floor) was refused by the network.
-   - It reads the reserve's backing and its locked issuer, quotes through the pools, the router and the reserve, and asks the mainnet guard for a live quote.
+   - It checks all 86 recorded transactions. Every one succeeded except the two meant to fail: a payment under the guard's floor, refused by the network, and a Treasury payment asking more reais than the rates allow, refused by the FX Router.
+   - It reads the reserve's backing and its locked issuer, and checks the Treasury coin's feed against RedStone's record on mainnet. It quotes through the pools, the router and the reserve, and asks the mainnet guard for a live quote.
 2. **Pay a supplier in their currency.**
    - Open [app.pappus.dev](https://app.pappus.dev) and connect a Stellar testnet wallet (Varial/Freighter, or paste an address).
    - Tap **Get test money**. The first time, sign the trustlines it asks for.
    - In **Pay**, send someone exactly 10 BRL from USDC and sign once. No second account? **Use Pappus's test recipient** fills in a testnet account that holds every test coin. The link opens the transaction on stellar.expert.
-3. **Mint and burn reserve-issued pesos.**
+3. **Pay from a Treasury fund.**
+   - **Get test money** also gives 10 tUSDY, the test Treasury coin. A wallet that got test money before 31 December signs one more trustline.
+   - In **Pay**, tap **Pay from it** under what you pay, ask for 10 BRL, and sign once. The receipt shows the tUSDY sold, the price from RedStone's USDY/USD feed, the dollars that passed between the pools, and the reais delivered.
+   - [`/v1/treasury?network=testnet`](https://pappus.dev/v1/treasury?network=testnet) shows RedStone's latest record on mainnet and the record the FX Feed publishes.
+4. **Mint and burn reserve-issued pesos.**
    - In **Convert**, sell 5 USDC for pMXN, then sell it back.
    - [`/v1/reserves?network=testnet`](https://pappus.dev/v1/reserves?network=testnet) shows the supply and backing move.
-4. **Lock a rate.** **Rate locks** fixes next month's BRL or MXN rate against a capped margin. The default, $50 with a 10% margin, puts up 5 USDC, so it fits in the 10 that **Get test money** gives.
-5. **See the guard refuse on mainnet.** Run:
+5. **Lock a rate.** **Rate locks** fixes next month's BRL or MXN rate against a capped margin. The default, $50 with a 10% margin, puts up 5 USDC, so it fits in the 10 that **Get test money** gives.
+6. **See the guard refuse on mainnet.** Run:
 
    ```sh
    curl -s https://pappus.dev/v1/quotes -H 'content-type: application/json' \
@@ -37,7 +43,7 @@ The site is designed for **pappus.dev**, and the Node server serves it with the 
 
    The response has `verdict: "no_safe_route"`, the floor, and `maxSafe`, the most the real order book can take right now (a few hundred dollars). With `"amount":"100"` the verdict is `ok`, and `POST /v1/payments` builds a payment that carries the floor as `destMin`.
 
-Every commit in this repository was made between 27 and 29 December 2026, after submissions opened on 14 December; `git log` shows each date.
+Every commit in this repository was made from 27 December 2026 on, after submissions opened on 14 December; `git log` shows each date.
 
 ## What's different
 
@@ -46,6 +52,7 @@ Oracle-priced FX pools are where Mento started, and Pappus has them too. What Pa
 - **Payments that refuse a bad price.** The guard's floor is the path payment's `destMin`, so the network itself rejects a conversion below it. Live on mainnet.
 - **Best execution, floored.** A swap fills on the Stellar order book when the book pays more than the FX Pools, or when the pools can't fill (paused, short of inventory, at a trading limit). It never fills below the pools' price, because that price is the path payment's minimum. The pools backstop thin books, and a thin or manipulated book can't undercut them.
 - **Pay in their currency.** The FX Router delivers to any account: one signature turns a payer's reais or dollars into a supplier's pesos. Neither side holds the dollars in between.
+- **Pay from a Treasury fund.** A business keeps its float in a tokenized Treasury fund instead of idle dollars, and pays in reais from it with one signature. The router sells the fund's coin for dollars at RedStone's price, then the dollars for reais. RedStone publishes USDY at least every 12 hours, too seldom for a pool that wants a price under 10 minutes old. So an adapter (`contracts/fx-feed`) republishes each record on the pool's 5-minute grid until it is 13 hours old, and limits how far one record can move from the last.
 - **Rate locks.** Cash-settled FX forwards (`contracts/fx-hedge`) fix today's rate for a payment up to 90 days out, settled at the oracle's fixing, with the margin as the most either side can lose. As far as Mento's own pages describe it, it offers spot swaps, not hedging.
 - **Accounts for AI agents.** Post-quantum (ML-DSA-44) smart accounts whose agent keys spend within on-chain limits, and an MCP server whose tools quote and build all of the above.
 - **Coins a contract issues, netted against the rate locks.** Mento issues its own stablecoins: USDm and EURm against a reserve, most other currencies as CDP-backed synthetics. Pappus's FX Reserve issues pMXN against USDC on testnet. The coin's issuer key is locked, so the contract is the only minter, and it never mints below a 120% backing floor. Redemptions pay pro rata below full backing, so no holder gains by leaving first. The reserve owes pesos, while a business's rate lock to pay dollars leaves the lock pool long pesos; `GET /v1/reserves` shows how far the two books offset. The plan for coins, the reserve and other chains is in [docs/coins-and-reserve.md](docs/coins-and-reserve.md).
@@ -120,6 +127,14 @@ Figures as of December 2026, with sources:
 - **Best execution:** every quote also asks the Stellar order book for the same amount. The book fills when it gives more than the pools, or when they can't fill, as a path payment whose `destMin` is never below the pools' price. With no fresh, steady oracle rate nothing fills. `venue` says which fills and `compared` shows both figures; `venue: "fx_pool"` or `"stellar_dex"` allows only one.
 - **Testnet only:** the testnet pools trade test coins from the Pappus test issuer. A mainnet pool needs an anchor partner to supply each local coin.
 
+**Paying from a Treasury fund (testnet).** A business holds a tokenized Treasury fund instead of an idle prefunded account, and converts only when it pays.
+- **The coin:** tUSDY, a test coin from the Pappus test issuer that stands in for Ondo's USDY, which has no testnet issuer. **Get test money** gives 10.
+- **The price:** RedStone's USDY/USD feed on Stellar mainnet (`CBMGLKUQ…WYRF`), which publishes on a 0.5% move or every 12 hours. Every 10 minutes the keeper copies a newer record into the testnet FX Feed, with RedStone's own price and timestamp.
+- **The adapter:** `contracts/fx-feed` serves SEP-40 to the FX Pool. It republishes the latest record at each 5-minute mark, so the pool's freshness rule and its breaker (which compares with the record one step earlier) work on a twice-daily feed. It stops publishing once the record is 13 hours old, so the pool stops trading rather than use a stale price. A pushed record must be newer than the last and within 2% of it. In Oracle mode the same contract reads a SEP-40 source such as RedStone's directly, with no keeper; that mode is built and tested, not deployed.
+- **The pool:** an FX Pool holds USDC and tUSDY at the feed's price less 0.1%, with a 1% breaker, the currency pools' 5-minute and daily limits, and about 70 USDC.
+- **Paying:** in **Pay**, tap **Pay from it**. The FX Router sells the tUSDY to its pool for dollars, then the dollars to the real's pool. The supplier receives exactly what was asked, or nothing moves. The receipt shows what was sold, at what price, and what arrived.
+- **Where:** `/app#pay`, `GET /v1/treasury`, and `POST /v1/swaps` with `sell: "tUSDY"` and `to` set to the payee.
+
 **Rate locks for small businesses** at [app.pappus.dev](https://app.pappus.dev/#lock). A business that will pay or be paid in dollars later fixes today's exchange rate for ARS, BRL, MXN or EUR, from 10 minutes to 90 days.
 - **The contract:** `contracts/fx-hedge` is a cash-settled forward. The locked rate is the Reflector FX rate carried to the date plus a spread. The business pays a margin (5 to 50% of the amount) and the pool reserves the same, so the payout is capped at the margin both ways.
 - **Settlement:** at maturity the contract reads the oracle's price for that exact five-minute mark, or the first record within an hour after it, and pays the difference in USDC. Pappus settles matured locks within minutes; anyone else can too. If the owner can't receive USDC then, the contract holds the payout for them to claim. If no fixing exists, both margins go back.
@@ -137,6 +152,7 @@ Figures as of December 2026, with sources:
 | Swaps at the oracle's rate (FX Pool contract, `/app#swap`) | Testnet |
 | Best execution against the order book, floored at the pools' price | Testnet |
 | Paying another account in its currency (FX Router) | Testnet |
+| Paying from a Treasury fund (FX Feed, tUSDY pool, RedStone's mainnet USDY price) | Testnet |
 | Rate locks (FX Hedge contract, `/app#lock`) | Testnet |
 | JavaScript SDK, web component, MCP server, OpenAPI spec, receipts | Live |
 
@@ -147,9 +163,9 @@ The live demo is [app.pappus.dev](https://app.pappus.dev) (testnet) and [pappus.
 ```sh
 npm install
 npm start         # the one command: http://localhost:8787 (site), /app (the app), /docs, /v1 (API)
-npm test          # 249 tests, no network: guard maths, pool and reserve maths, quotes, the relayer's allowlist, HTTP
+npm test          # 257 tests, no network: guard maths, pool and reserve maths, quotes, the feed keeper, the relayer's allowlist, HTTP
 npm run typecheck
-npm run verify    # no key: each contract's wasm, all 72 recorded transactions, live reserve and pool state, a mainnet quote
+npm run verify    # no key: each contract's wasm, all 86 recorded transactions, live reserve, feed and pool state, a mainnet quote
 ```
 
 With no `.env`, the site, the app's rates, quotes, swap quotes, corridors and payment building all work against the contracts already deployed on testnet and against mainnet. Anything the relayer pays for also needs a testnet relayer key: test money, Pappus Accounts, CCTP relaying and the simulator. `npm run deploy` creates one in `.env` (next section).
@@ -159,7 +175,7 @@ Environment variables. All are optional for local use, and none are secrets in t
 | Variable | What it does |
 | --- | --- |
 | `PORT` | Port to listen on. Default 8787. |
-| `PAPPUS_RELAYER_SECRET` | Testnet account that pays fees for accounts, the faucet and the simulator, and operates the testnet pools, reserve and rate-lock pool. Also the default root for derived secrets. Kept in `.env`, which git ignores. |
+| `PAPPUS_RELAYER_SECRET` | Testnet account that pays fees for accounts, the faucet and the simulator, and operates the testnet pools, reserve, rate-lock pool and the Treasury coin's feed. Also the default root for derived secrets. Kept in `.env`, which git ignores. |
 | `PAPPUS_DATA_DIR`, `PAPPUS_DB_PATH` | Where the SQLite database lives. Default `data/pappus.db`; on Railway, a volume at `/data`. |
 | `PAPPUS_DATA_KEY` | Key that seals webhook secrets at rest. Defaults to one derived from the relayer secret. |
 | `PAPPUS_PUBLIC_URL` | Origin used in receipt and approval links. Default `https://pappus.dev`. |
@@ -174,7 +190,7 @@ Environment variables. All are optional for local use, and none are secrets in t
 
 ```sh
 cd contracts
-cargo test                    # 122 tests: 22 fx-guard, 22 fx-hedge, 14 fx-pool, 13 fx-reserve, 10 fx-router, 41 pq-account
+cargo test                    # 137 tests: 15 fx-feed, 22 fx-guard, 22 fx-hedge, 14 fx-pool, 13 fx-reserve, 10 fx-router, 41 pq-account
 stellar contract build        # needs stellar-cli 30 or newer (Protocol 30)
 cd ..
 npm run deploy                # creates and funds a testnet relayer in .env, uploads both contracts,
@@ -200,6 +216,11 @@ npm run deploy:router         # deploys the FX Router (no owner or settings) and
                               # between the recorded pools
 npm run deploy:reserve        # creates a coin issuer, deploys the FX Reserve as the coin's only minter,
                               # locks the issuer, adds a 100 USDC buffer, then mints and redeems once
+npm run deploy:treasury       # creates the test Treasury coin (tUSDY) and its FX Feed, with the relayer
+                              # as operator, and pushes RedStone's latest USDY record from mainnet
+npm run deploy:pool -- --currency tUSDY   # the coin's FX Pool, at the feed's price less 0.1%
+npm run demo:treasury         # a business pays a supplier 10 BRL from tUSDY, then a payment the router
+                              # refuses; writes deployments/testnet-treasury.json
 npm run ttl                   # how long each contract, wasm and pair has before Soroban archives it;
                               # --extend renews whatever has under 60 days (run it every month or two)
 ```
@@ -234,6 +255,10 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 | Best execution: 10 USDC filled on the order book for 16,261.93 test ARS because it beat the pool's 16,250.38, which was the payment's `destMin` | [`49b3207b…bde1`](https://stellar.expert/explorer/testnet/tx/49b3207bded0fc6c73541d821847040a808326dcfbae7f94e0288f79780ebde1) |
 | Paying a supplier in reais (v2): 2 USDC became 11.26 BRL in the supplier's account; then 5,000 test ARS became 17.23 BRL there through both pools. The payer never held reais | [from dollars `a9f61395…4e3e`](https://stellar.expert/explorer/testnet/tx/a9f613957c817379ea48e6a5c3252e140b7023e097c0380b261c3bf15bcf4e3e), [from pesos `5cd9fce1…f479`](https://stellar.expert/explorer/testnet/tx/5cd9fce18e42b90c5fcd10a0ff0badbde59a3ee6c6cbad97857b46181219f479) |
 | A rate lock opened and settled | [open `dc75239d…71be9d`](https://stellar.expert/explorer/testnet/tx/dc75239d3ecd442d7d305464779b9f0a33a36512854ce62024aab1b0fa71be9d) |
+| FX Feed contract: the Treasury coin's price, copied from RedStone's USDY/USD on mainnet | [`CDXKMQXYQTSJFFJUOBFDKRSTIQRGEMPVBGJML3BDBXAA4NOHIQMKQD2H`](https://stellar.expert/explorer/testnet/contract/CDXKMQXYQTSJFFJUOBFDKRSTIQRGEMPVBGJML3BDBXAA4NOHIQMKQD2H); its first record, $1.15864728 from RedStone's 00:37:50 UTC publication on 31 December: [`1b3ae101…d482`](https://stellar.expert/explorer/testnet/tx/1b3ae1018ba8fd18290a4fdbeeb59b773f0f4238b95bf2da6d71767b75e5d482) |
+| Treasury coin tUSDY (test stand-in for USDY) and its FX Pool | coin contract [`CCSF3SK5…NZ22`](https://stellar.expert/explorer/testnet/contract/CCSF3SK5KLVG4KWTRNTIW3J3PXMFHWJUYCBSPPHF7SJVZHELDD7QNZ22), USDC/tUSDY pool [`CCHY2E6C…BNK3`](https://stellar.expert/explorer/testnet/contract/CCHY2E6C4EJZGRBXDEU6SBGBJTSVVIDXAB2VUYDATVWX7CNOVCCFBNK3) |
+| Paying a supplier 10 BRL from a Treasury fund: 1.52 tUSDY sold at $1.1586, 1.76 USDC between the pools, 10.0000005 BRL delivered | [`730cb1a9…72e0`](https://stellar.expert/explorer/testnet/tx/730cb1a9486ffd55bfd55b9c076f0e3eeb2635220b9599df15e75026851b72e0) |
+| The same payment asking 10.5 BRL from the same tUSDY, refused by the FX Router (`Error(Contract, #104)`, below the minimum) | [`8ef537c4…465f`](https://stellar.expert/explorer/testnet/tx/8ef537c4ccb82e7228e9102f5091b0e0230c8f095d45159543f8ced52932465f) |
 | Pappus Account wasm v3 (sha-256) | `f682749122184649b81b5ed1b8699433cb922ff778216b03f85ed8ffef36f05a` ([upload](https://stellar.expert/explorer/testnet/tx/2936866ea6c819283ee55e65f33aad149c933f2452a9440c179ee39de08b2eeb)) |
 | Pappus Account wasm v4: agents that convert (sha-256) | `361b2679d21e317259b99eeddf47f036db5f9bb85448bd1d8ce9e4469e737eea` ([upload](https://stellar.expert/explorer/testnet/tx/1844f9420862403f53238509260f8fec3b51c25b0512b67e0cf3e269c2eb4d85)) |
 | An agent key converts 4 USDC to 6,498.42 test ARS through the FX Router, inside its 10 USDC a day | [`d6ebcd3f…bbe9`](https://stellar.expert/explorer/testnet/tx/d6ebcd3f7d038bb7e4c2c007111612174cd1781001d4896b34e76950fc30bbe9) |
@@ -246,7 +271,7 @@ Endpoints that spend the relayer's testnet funds are limited per client per hour
 
 | Simulator test-asset issuer (home domain pappus.dev) | [`GB3YACMM…UV72`](https://stellar.expert/explorer/testnet/account/GB3YACMMNOG3BSSJAMHBKRHVNBOJG3NF443RZPSIODWEIKUDOAZJUV72) |
 
-Every transaction is listed in `deployments/testnet.json`, `deployments/testnet-demo.json` and `deployments/testnet-swaps.json` (`npm run demo:swaps` makes a fresh run).
+Every transaction is listed in `deployments/testnet.json`, `deployments/testnet-demo.json`, `deployments/testnet-swaps.json`, `deployments/testnet-agent-swaps.json` and `deployments/testnet-treasury.json` (`npm run demo:swaps` and `npm run demo:treasury` make fresh runs).
 
 ## How it fits together
 
@@ -272,6 +297,7 @@ src/simulation.ts    testnet simulator: test assets, scripted order books, guard
 src/hedge.ts         rate locks: the contract's maths mirrored, quotes, open/settle/claim calls, the settlement keeper
 src/reserve.ts       proof of reserve: backing, the issuer's lock read from the ledger, exposure netted against rate locks
 src/swap.ts          swaps: the pool's fill mirrored, breaker and limit state, best execution against the order book, routes paid to any account
+src/feed.ts          the Treasury coin's price: RedStone's mainnet USDY record, the keeper that copies it to the FX Feed, /v1/treasury
 web/app.html         /app (or PAPPUS_APP_HOST): the FX desk, swaps and rate locks, signed with the business's wallet
 src/limits.ts        per-client rate limits and the relayer's one-at-a-time lock
 src/db.ts            SQLite (node:sqlite) with migrations; PAPPUS_DATA_DIR or PAPPUS_DB_PATH
@@ -283,6 +309,7 @@ src/webhooks.ts      events, signed deliveries with retries, SSRF-safe sending, 
 src/status.ts        live checks behind /status
 src/console.ts       the console's routes (/console/api/*)
 sdk-python/          Python SDK, standard library only
+contracts/fx-feed    Soroban: a SEP-40 adapter that republishes a slow feed on a 5-minute grid until max_age, with a bounded step per record
 contracts/fx-guard   Soroban: market reference bounded by the official rate, hourly medians, jump/spread/age limits, min-out
 contracts/fx-hedge   Soroban: cash-settled FX forwards against Reflector, margins capped both ways, a reserved pool
 contracts/fx-pool    Soroban: swaps at Reflector's rate plus a spread, circuit breakers, 5-minute and daily net-flow limits
@@ -299,10 +326,10 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 | | |
 |---|---|
 | **Live on mainnet** | Guarded quotes and payments (the floor written as `destMin`), corridor depth and anchor discovery, read-only wallets. No mainnet pools, reserve, rate locks or CCTP relaying; those run on testnet. |
-| **Real contracts on testnet** | FX Guard, FX Pools, FX Reserve, FX Router, FX Hedge and Pappus Accounts, called by the app, the API and the scripts; every transaction above can be opened on stellar.expert. |
-| **Test assets** | USDC is Circle's testnet USDC. ARS, BRL and MXN in the pools are test coins issued by Pappus's simulator issuer (`GB3YACMM…UV72`), and pMXN is minted by the FX Reserve, so none of them is redeemable at a bank. The oracle rates are Reflector's real testnet FX feed. |
+| **Real contracts on testnet** | FX Guard, FX Pools, FX Reserve, FX Router, FX Hedge, FX Feed and Pappus Accounts, called by the app, the API and the scripts; every transaction above can be opened on stellar.expert. |
+| **Test assets** | USDC is Circle's testnet USDC. ARS, BRL and MXN in the pools are test coins issued by Pappus's simulator issuer (`GB3YACMM…UV72`), and pMXN is minted by the FX Reserve, so none of them is redeemable at a bank. The oracle rates are Reflector's real testnet FX feed. tUSDY is a test coin from the same issuer standing in for Ondo's USDY: it earns nothing and redeems for nothing, but its price is RedStone's real USDY/USD record, copied from mainnet. |
 | **Simulated** | The simulator's markets, market maker and bank payouts; the test anchor behind testnet cash-outs (Stellar's own). The rate-lock pool's carry and spread are illustrative. |
-| **Not built yet** | Account recovery, team workspaces, mainnet cash-outs through Anclap and Link, a second oracle, using the reserve's netting in rate-lock prices. See the roadmap. |
+| **Not built yet** | Account recovery, team workspaces, mainnet cash-outs through Anclap and Link, a second oracle, using the reserve's netting in rate-lock prices, payments from real USDY (the FX Feed reading RedStone on mainnet, a pool partner, eligibility checks). See the roadmap. |
 
 ## Limits of this release
 
@@ -320,6 +347,9 @@ src/grants.ts        approval links: signed agent-key requests and their on-chai
 - A guarded payment the order book can't make at the floor goes through the FX Pools on testnet, at the floor or better. On mainnet it is still refused, since there are no pools there yet; payments with a memo or an integrator fee also stay on the order book, because a contract call can't carry them.
 - A swap is one venue or the other. Splitting one order between the order book and the pools needs a Soroban venue, because a transaction makes one contract call and no classic operations beside it (see the roadmap).
 - The FX Reserve runs on testnet only, with one coin (pMXN) and the relayer as its operator. It reports its exposure netted against rate locks but doesn't yet price locks by it. Its issuer key is derived from the relayer secret, but that key's weight is zero, so it can't sign.
+- The Treasury coin is a test stand-in. Real USDY raises two problems the testnet version doesn't:
+  - **Price cadence.** RedStone publishes USDY on a 0.5% move or every 12 hours, so the price a pool reads can trail USDY's by up to 0.5%. The FX Feed handles the cadence (a record lasts 13 hours, the breaker compares it with the one before), but not that lag.
+  - **Redemption.** On Stellar, USDY redeems by hand through Ondo's support, paired with USDC, with a $5,000 minimum, for eligible investors outside the US. A mainnet Treasury pool therefore needs a partner that holds USDC and redeems USDY in bulk, not a redemption for each payment.
 - Rate locks run on testnet only. The pool's carry and spread are illustrative, and Reflector's testnet FX feed has four currencies; mainnet adds PEN, COP, NGN, KES and more.
 
 ## Roadmap, and how each part gets built
@@ -331,6 +361,7 @@ The short version is on the landing page (`/#next-title`).
 - **Pools stocked by licensed anchors.** The anchor that issues a currency (Anclap for ARS and PEN, Link for NGNC) is its pool's operator: it deposits both sides and keeps the spread. When a side runs low it mints or redeems through its own SEP-24 rails, which Pappus already drives for cash-outs. The pool contract already separates the operator's inventory moves from swaps, and its oracle and coins are fixed at deployment.
 - **Mainnet cash-outs** with Anclap and Link: the SEP-10 and SEP-24 flow runs end to end against Stellar's test anchor today. SEP-6 follows for anchors without an interactive page.
 - **Rate locks with real money**, through a licensed partner that holds the pool: a forward is a regulated derivative.
+- **Paying from real USDY.** The FX Feed in Oracle mode reading RedStone's SEP-40 contract on mainnet, with no keeper. A Treasury pool stocked by a partner that holds USDC and redeems USDY in bulk. Checks that the business is eligible to hold USDY.
 
 - **One FX book.** A second oracle for the reserve with a breaker when the two disagree, and rate locks priced by what they do to the reserve's net exposure: a lock that offsets it costs less. Then pBRL. Plan: [docs/coins-and-reserve.md](docs/coins-and-reserve.md).
 

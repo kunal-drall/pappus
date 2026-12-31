@@ -5154,6 +5154,14 @@
             "type": "string",
             "description": "Explorer base URL for testnet.",
             "format": "uri"
+          },
+          "treasury": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "deployments/testnet-treasury.json: a supplier paid 10 BRL from the test Treasury coin, and the same payment asking more, refused by the FX Router. Null if absent."
           }
         }
       },

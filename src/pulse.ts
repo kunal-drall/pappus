@@ -69,6 +69,7 @@ export function getProof() {
     demo: readJson('testnet-demo.json'),
     swaps: readJson('testnet-swaps.json'),
     agentSwaps: readJson('testnet-agent-swaps.json'),
+    treasury: readJson('testnet-treasury.json'),
     explorer: 'https://stellar.expert/explorer/testnet',
   };
 }

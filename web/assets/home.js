@@ -127,6 +127,7 @@ function linkContracts(d, account) {
     'FX Router': d.router?.contract,
     'FX Guard': d.guard?.contract,
     'FX Hedge': d.hedge?.contract,
+    'FX Feed': d.treasury?.feed?.contract,
     'Pappus Account': account,
   };
   for (const b of $('contracts').querySelectorAll('b')) {
@@ -174,6 +175,14 @@ async function renderProof() {
         `Paid a supplier ${money(pay.delivered)} BRL from ${money(pay.sold.amount)} ${pay.sold.asset}`,
         pay.via ? 'Through both pools in one transaction: pesos to dollars to reais.' : 'Converted and paid in one transaction.',
         pay.tx,
+      ]);
+    }
+    const fromTreasury = p.treasury?.paid;
+    if (fromTreasury?.tx) {
+      rows.push([
+        `Paid a supplier ${money(fromTreasury.delivered)} BRL from ${money(fromTreasury.sold.amount)} ${fromTreasury.sold.asset}, a Treasury coin`,
+        `Sold at ${'$'}${money(fromTreasury.price.tUSDY)} each, RedStone’s USDY price from mainnet, then the dollars for reais, in one transaction.`,
+        fromTreasury.tx,
       ]);
     }
     const agent = p.agentSwaps?.agentPaysSupplier;

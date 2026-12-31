@@ -239,6 +239,10 @@
           "usd": "97e471ed2298d85f441e61fba77a1b4ec9b1248946993de8e6c65c4374a8ba6f",
           "tUSDY": "5000",
           "local": "b3a2b4fa3deda0f5137bfe2406378b37cab20dba8d1872f856be3a6c302fcca5"
+        },
+        {
+          "usd": "ce23a901d533d13edc38f68ebc5b7019c5ace814fb449e2a3e600077d90f3944",
+          "tUSDY": "0"
         }
       ]
     }

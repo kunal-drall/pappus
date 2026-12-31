@@ -116,7 +116,7 @@
           <div class="way-copy">
             <h3 id="app-title">The app</h3>
             <p class="for">For finance teams paying and getting paid across borders</p>
-            <p>Hold dollars and local currencies in one account and see them valued at the oracle's rate. Convert, pay a supplier exactly what they invoiced in their currency, and lock the rate on a payment that's due next month. Your wallet keeps the keys and signs every move.</p>
+            <p>Hold dollars, local currencies or a tokenized Treasury fund in one account and see them valued at the oracle's rate. Convert, pay a supplier exactly what they invoiced in their currency, and lock the rate on a payment that's due next month. Your wallet keeps the keys and signs every move.</p>
             <a class="go" href="/app">Open the app</a>
           </div>
           <figure class="way-show mini" aria-label="The app's home screen for the testnet demo account">
@@ -154,7 +154,7 @@
           <div class="way-copy">
             <h3 id="protocol-title">The protocol</h3>
             <p class="for">For anyone building FX on Stellar</p>
-            <p>The pools, the reserve, the router, the guard, the rate locks and the smart account are Soroban contracts with public interfaces. Anyone can call them; the Pappus app and API are two of their clients.</p>
+            <p>The pools, the reserve, the router, the guard, the rate locks, the price feed and the smart account are Soroban contracts with public interfaces. Anyone can call them; the Pappus app and API are two of their clients.</p>
             <a class="go" href="https://github.com/kunal-drall/pappus/tree/main/contracts" rel="noopener">Read the contracts</a>
           </div>
           <figure class="way-show contracts" aria-label="Pappus contracts on Stellar testnet">
@@ -164,6 +164,7 @@
               <li><b>FX Router</b><span>Runs one or two pools in one transaction, and pays the result to any account.</span></li>
               <li><b>FX Guard</b><span>Turns the oracle's rate into the minimum a payment must deliver.</span></li>
               <li><b>FX Hedge</b><span>Rate locks: margin in, settlement at the oracle's fixing, paid to the owner only.</span></li>
+              <li><b>FX Feed</b><span>Republishes a slow price feed, such as RedStone's USDY, on the pools' 5-minute grid, and stops when the price goes stale.</span></li>
               <li><b>Pappus Account</b><span>A smart account with post-quantum owner keys and agent keys that can't spend past their limits.</span></li>
             </ul>
           </figure>
