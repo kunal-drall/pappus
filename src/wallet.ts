@@ -72,14 +72,17 @@ const assetCode = (a: HorizonAssetFields) => (a.asset_type === 'native' ? 'XLM' 
 
 const rateCache = new Map<string, { at: number; perUsd: bigint | null }>();
 
-/** Units of `fiat` per US dollar from Reflector's FX oracle (14 decimals), cached for a minute. Null without a rate. */
-async function perUsd(net: NetworkConfig, fiat: string): Promise<bigint | null> {
+/**
+ * Units of `fiat` per US dollar (14 decimals), cached for a minute. Null without a rate. From
+ * Reflector's FX oracle, or the coin's own feed: a Treasury coin's FX Feed prices it in dollars.
+ */
+async function perUsd(net: NetworkConfig, fiat: string, oracle = net.oracles.fx): Promise<bigint | null> {
   if (fiat === 'USD') return 10n ** 14n;
-  const key = `${net.name}:${fiat}`;
+  const key = `${net.name}:${oracle}:${fiat}`;
   const hit = rateCache.get(key);
   if (hit && walletChain.now() - hit.at < RATE_TTL_MS) return hit.perUsd;
   const asset = [xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Other'), xdr.ScVal.scvSymbol(fiat)])];
-  const lastPrice = () => walletChain.read(net, net.oracles.fx, 'lastprice', asset) as Promise<{ price: bigint } | null>;
+  const lastPrice = () => walletChain.read(net, oracle, 'lastprice', asset) as Promise<{ price: bigint } | null>;
   let last: { price: bigint } | null;
   try {
     // A dropped read is tried once more; one that fails twice leaves the coin unpriced this time, uncached.
@@ -204,7 +207,7 @@ export async function walletOverview(accountValue: string, query: { network?: un
       const code = assetCode(b);
       const coin = b.asset_type === 'native' ? null : (coins.get(`${b.asset_code}:${b.asset_issuer}`) ?? null);
       const amount = parseStroops(b.balance);
-      const rate = coin ? await perUsd(net, fiatOf(coin)) : null;
+      const rate = coin ? await perUsd(net, fiatOf(coin), coin.oracle) : null;
       // Dollars at the oracle's rate: amount ÷ (units per dollar), in stroops.
       const usd = rate ? (amount * 10n ** 14n) / rate : null;
       return {
@@ -244,6 +247,7 @@ const NAMES: Record<string, string> = {
   BRL: 'Brazilian real',
   MXN: 'Mexican peso',
   pMXN: 'Mexican peso, reserve-issued',
+  tUSDY: 'Treasury coin (test USDY)',
   PEN: 'Peruvian sol',
   NGNC: 'Nigerian naira',
   COP: 'Colombian peso',

@@ -3490,6 +3490,61 @@
           }
         }
       }
+    },
+    "/v1/treasury": {
+      "get": {
+        "operationId": "getTreasury",
+        "tags": [
+          "Swaps"
+        ],
+        "summary": "The Treasury coin and its price",
+        "description": "The test Treasury coin (tUSDY), what RedStone's USDY/USD feed on Stellar mainnet says now, what the FX Feed publishes for the pool, and the pool that buys and sells the coin. Pay from it with POST /v1/swaps: sell tUSDY, buy the currency the payee uses, with to set to the payee.",
+        "parameters": [
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "testnet"
+              ],
+              "default": "testnet"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The coin and its price.",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Treasury"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "INVALID_NETWORK or TESTNET_ONLY."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": "SWAP_UNAVAILABLE: no Treasury coin is deployed."
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9664,6 +9719,27 @@
                 "type": "string"
               }
             }
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "pool",
+              "reserve",
+              "treasury"
+            ],
+            "description": "pool: an FX Pool; reserve: an FX Reserve that mints the coin; treasury: the pool of the Treasury coin, priced by its FX Feed"
+          },
+          "oracle": {
+            "type": "object",
+            "description": "The SEP-40 contract that prices the coin: Reflector's FX feed, or the Treasury coin's FX Feed",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
           }
         }
       },
@@ -10668,6 +10744,174 @@
             "items": {
               "$ref": "#/components/schemas/Reserve"
             }
+          }
+        }
+      },
+      "Treasury": {
+        "type": "object",
+        "description": "The test Treasury coin and its price. tUSDY stands in on testnet for Ondo's USDY. The FX Feed re-publishes RedStone's USDY/USD record from Stellar mainnet on the pools' 5-minute grid, and stops once the record is older than max_age.",
+        "required": [
+          "network",
+          "coin",
+          "source",
+          "feed",
+          "pool"
+        ],
+        "properties": {
+          "network": {
+            "type": "string",
+            "enum": [
+              "testnet"
+            ]
+          },
+          "coin": {
+            "type": "object",
+            "required": [
+              "code",
+              "issuer",
+              "name",
+              "simulated",
+              "standsInFor"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "example": "tUSDY"
+              },
+              "issuer": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "simulated": {
+                "type": "boolean"
+              },
+              "standsInFor": {
+                "type": "object",
+                "description": "The real asset it stands in for",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "example": "USDY"
+                  },
+                  "issuer": {
+                    "type": "string"
+                  },
+                  "network": {
+                    "type": "string",
+                    "enum": [
+                      "mainnet"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "source": {
+            "type": "object",
+            "nullable": true,
+            "description": "RedStone's latest USDY/USD record on Stellar mainnet, read now; null if mainnet didn't answer",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "network": {
+                "type": "string",
+                "enum": [
+                  "mainnet"
+                ]
+              },
+              "contract": {
+                "type": "string"
+              },
+              "price": {
+                "type": "string",
+                "description": "US dollars per USDY"
+              },
+              "publishedAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When RedStone published it"
+              },
+              "ageSec": {
+                "type": "integer"
+              },
+              "heartbeatSec": {
+                "type": "integer",
+                "description": "RedStone publishes at least this often"
+              },
+              "deviationPercent": {
+                "type": "string",
+                "description": "and on a move of more than this"
+              }
+            }
+          },
+          "feed": {
+            "type": "object",
+            "required": [
+              "contract",
+              "name",
+              "status",
+              "maxAgeSec",
+              "maxStepPercent"
+            ],
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "stale",
+                  "empty"
+                ],
+                "description": "live: the pool can trade; stale: its record is older than maxAgeSec; empty: no record yet"
+              },
+              "price": {
+                "type": "string",
+                "nullable": true,
+                "description": "The record it holds, copied from RedStone"
+              },
+              "publishedAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true,
+                "description": "RedStone's timestamp for that record"
+              },
+              "copiedLatest": {
+                "type": "boolean",
+                "description": "Whether it holds RedStone's latest record"
+              },
+              "gridAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true,
+                "description": "The grid time the pool reads it at"
+              },
+              "stopsAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true,
+                "description": "When the record becomes too old to publish"
+              },
+              "maxAgeSec": {
+                "type": "integer"
+              },
+              "maxStepPercent": {
+                "type": "string",
+                "description": "The largest move between two pushed records"
+              }
+            }
+          },
+          "pool": {
+            "type": "string",
+            "nullable": true,
+            "description": "The FX Pool that buys and sells the coin against USDC"
           }
         }
       }

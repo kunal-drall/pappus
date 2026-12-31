@@ -1,0 +1,73 @@
+{
+  "network": "testnet",
+  "ranAt": "2026-12-31T12:14:24.606Z",
+  "business": "GCPH7JA76GM57G2KYAQFENHGHNIBOUNNAPJD7PT4YIUDCJQVH6JHRQ5B",
+  "supplier": "GBO4IFSNEYNBIZJODACMQTXNMFYPTVURDHV2VKV2MQYZ6KUBJ3RV2L4J",
+  "setup": {
+    "trustlines": "5f2247275b18d0559fd1f9e6763473c91529405d864b1f0f5149a41f999c8f15",
+    "supplierTrustline": "7ce29d6e1992084a941e136b6c4ac616dd76d3662e8d08622d2cc59904376960",
+    "funded": "69c4f9e41917c0b10c7bd6db5de705236475c0aa41b36a566aa3a8aa4a5a82df"
+  },
+  "paid": {
+    "tx": "730cb1a9486ffd55bfd55b9c076f0e3eeb2635220b9599df15e75026851b72e0",
+    "contract": "CBLFWJCSQT3EI7PGNKEMP7F4ISOSA6WJAO3EUEHMSCN3SPHSI5XNQ35N",
+    "sold": {
+      "asset": "tUSDY",
+      "amount": "1.5182522"
+    },
+    "via": {
+      "asset": "USDC",
+      "amount": "1.7573595"
+    },
+    "delivered": "10.0000005",
+    "price": {
+      "tUSDY": "1.15864728",
+      "source": "RedStone USDY/USD, Stellar mainnet",
+      "publishedAt": "2026-12-31T00:37:50.000Z"
+    },
+    "route": [
+      {
+        "pool": "CCHY2E6C4EJZGRBXDEU6SBGBJTSVVIDXAB2VUYDATVWX7CNOVCCFBNK3",
+        "sell": {
+          "asset": "tUSDY",
+          "amount": "1.5182522"
+        },
+        "buy": {
+          "asset": "USDC",
+          "amount": "1.7573595"
+        },
+        "rate": "0.8630754305141"
+      },
+      {
+        "pool": "CCY2ENIV72K2RZJZGVQRKJ4BBTR7M35EQT3XU2L4FUCLFLCY5DFZ5CLP",
+        "sell": {
+          "asset": "USDC",
+          "amount": "1.7573595"
+        },
+        "buy": {
+          "asset": "BRL",
+          "amount": "10.0000005"
+        },
+        "rate": "5.70747810596957"
+      }
+    ]
+  },
+  "treasuryRefusal": {
+    "tx": "8ef537c4ccb82e7228e9102f5091b0e0230c8f095d45159543f8ced52932465f",
+    "asked": {
+      "asset": "BRL",
+      "amount": "10.5"
+    },
+    "offered": {
+      "asset": "tUSDY",
+      "amount": "1.5182522"
+    },
+    "quoted": {
+      "asset": "BRL",
+      "amount": "10.0000005"
+    },
+    "outcome": "Error(Contract, #104): SlippageExceeded, the FX Router could not deliver the minimum",
+    "heldBefore": "8.4817478",
+    "heldAfter": "8.4817478"
+  }
+}

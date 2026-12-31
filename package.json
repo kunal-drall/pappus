@@ -15,11 +15,13 @@
     "deploy:pool": "node --env-file-if-exists=.env scripts/deploy-pool.ts",
     "deploy:reserve": "node --env-file-if-exists=.env scripts/deploy-reserve.ts",
     "deploy:router": "node --env-file-if-exists=.env scripts/deploy-router.ts",
+    "deploy:treasury": "node --env-file-if-exists=.env scripts/deploy-treasury.ts",
     "ttl": "node --env-file-if-exists=.env scripts/extend-ttl.ts",
     "demo": "node --env-file-if-exists=.env scripts/demo.ts",
     "verify": "node --disable-warning=ExperimentalWarning scripts/verify.ts",
     "demo:swaps": "node --env-file-if-exists=.env scripts/demo-swaps.ts",
     "demo:agent-swaps": "node --env-file-if-exists=.env scripts/demo-agent-swaps.ts",
+    "demo:treasury": "node --env-file-if-exists=.env scripts/demo-treasury.ts",
     "test": "PAPPUS_DB_PATH=:memory: PAPPUS_ACCESS_LOG=0 node --disable-warning=ExperimentalWarning --test 'test/**/*.test.ts'",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit -p .",
     "sim:setup": "node --env-file-if-exists=.env scripts/sim-setup.ts"

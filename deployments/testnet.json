@@ -10,7 +10,8 @@
     "fx_hedge": "0cefb6c0ff2f0a2303bedb0ffe48a31af47b78b72fe9dec235cf068382121aa2",
     "fx_pool": "2d6732ae9db4515451fe94a3c132d669d53ce7a713e53ba8d0a65c22126bb1dd",
     "fx_router": "177353cefbed301f05f0c2460b461312b18979a837713e562c54bf949f25b883",
-    "fx_reserve": "ec214836da248c000b7ebd1acdc436cc62deb4b79c0117dfde89ebe1987f9879"
+    "fx_reserve": "ec214836da248c000b7ebd1acdc436cc62deb4b79c0117dfde89ebe1987f9879",
+    "fx_feed": "b05166318f91770489d024472e9f8678fb6cb061c9ddcbf7a626bf2a1504ac96"
   },
   "guard": {
     "contract": "CBQT7VXAG776VU4QVIQVZAJTLTBXMKPOV2BQ7LKELMLOCTHLXXM5YY3L",
@@ -214,6 +215,32 @@
           "local": "410a5ed071aec0d85cdafeea2c1142ef5c106bdf38c16cab2866f16c74d97f0c"
         }
       ]
+    },
+    "tUSDY": {
+      "contract": "CCHY2E6C4EJZGRBXDEU6SBGBJTSVVIDXAB2VUYDATVWX7CNOVCCFBNK3",
+      "operator": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
+      "usd": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "local": "CCSF3SK5KLVG4KWTRNTIW3J3PXMFHWJUYCBSPPHF7SJVZHELDD7QNZ22",
+      "symbol": "USDY",
+      "oracle": "CDXKMQXYQTSJFFJUOBFDKRSTIQRGEMPVBGJML3BDBXAA4NOHIQMKQD2H",
+      "config": {
+        "spreadBps": 10,
+        "weekendSpreadBps": 10,
+        "maxAgeSec": 600,
+        "maxJumpBps": 100,
+        "limitWindow": "50",
+        "limitDay": "250"
+      },
+      "upload_tx": "f291f22707ffa1a39de9c568a8ce3f5c35c165209bda796cdd5af1caf3d4876d",
+      "create_tx": "45194354ad0ea75877a85d498a814fcc58129718357589e165f9c7cc5db7c5c4",
+      "deployedAt": "2026-12-31T12:00:08.736Z",
+      "stock_txs": [
+        {
+          "usd": "97e471ed2298d85f441e61fba77a1b4ec9b1248946993de8e6c65c4374a8ba6f",
+          "tUSDY": "5000",
+          "local": "b3a2b4fa3deda0f5137bfe2406378b37cab20dba8d1872f856be3a6c302fcca5"
+        }
+      ]
     }
   },
   "router_previous": [
@@ -274,6 +301,41 @@
         "pMXN": "50",
         "USDC": "2.5037493"
       }
+    }
+  },
+  "treasury": {
+    "coin": {
+      "code": "tUSDY",
+      "issuer": "GB3YACMMNOG3BSSJAMHBKRHVNBOJG3NF443RZPSIODWEIKUDOAZJUV72",
+      "contract": "CCSF3SK5KLVG4KWTRNTIW3J3PXMFHWJUYCBSPPHF7SJVZHELDD7QNZ22",
+      "stands_in_for": {
+        "code": "USDY",
+        "issuer": "GAJMPX5NBOG6TQFPQGRABJEEB2YE7RFRLUKJDZAZGAD5GFX4J7TADAZ6",
+        "network": "mainnet"
+      },
+      "asset_contract_tx": "30c3b2088b33c68793f47db7e5f1c5437294a13a27b81a495e1f0924977e5aa4"
+    },
+    "feed": {
+      "contract": "CDXKMQXYQTSJFFJUOBFDKRSTIQRGEMPVBGJML3BDBXAA4NOHIQMKQD2H",
+      "operator": "GCEMUL5H6FQYVNFLECMH3XM77M5VSHDC3HJXRD5P43C5GT476DIP2MQI",
+      "symbol": "USDY",
+      "decimals": 14,
+      "source": {
+        "name": "RedStone USDY/USD",
+        "network": "mainnet",
+        "contract": "CBMGLKUQZVSAIL5CPDDAWSUY7MAKXISHMOZEVLMBUWBMFGHRJSR4WYRF",
+        "asset": "CB3YA656OYIHU57657I5KGSBRHE5I3OZU4VFC22PYAOANFZHEWNYGAGP",
+        "mode": "Pushed"
+      },
+      "config": {
+        "resolutionSec": 300,
+        "maxAgeSec": 46800,
+        "maxStepBps": 200
+      },
+      "upload_tx": "d04e220290e1cc374e2d1ce40ab6d3b2f4bccd063da0553721ceda44c3b27515",
+      "create_tx": "d642e40d942359166fb2a8c6d5d833b292e036a9ed00876aae041ca1bd70acd3",
+      "deployedAt": "2026-12-31T11:59:44.223Z",
+      "first_push_tx": "1b3ae1018ba8fd18290a4fdbeeb59b773f0f4238b95bf2da6d71767b75e5d482"
     }
   }
 }

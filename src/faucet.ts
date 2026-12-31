@@ -1,13 +1,13 @@
 // Testnet faucet: money to try Pappus with, in one click.
 //
 // Dollars are Circle's testnet USDC, which Pappus can't mint: the relayer sends from
-// what it holds and keeps a reserve. Pesos and reais are Pappus's own test coins (ARS,
-// BRL, MXN), minted on the spot by the simulator's test issuer, so the faucet never
-// waits on a DEX or Circle's faucet to have something to give.
+// what it holds and keeps a reserve. Pesos, reais and the Treasury coin are Pappus's own
+// test coins (ARS, BRL, MXN, tUSDY), minted on the spot by the simulator's test issuer, so
+// the faucet never waits on a DEX or Circle's faucet to have something to give.
 //
 //   a Stellar wallet (G...)   opened with Friendbot if it's new; asked once to sign the
-//                             trustlines it lacks; then sent 10 USDC, 20,000 ARS, 60 BRL
-//                             and 200 MXN in one transaction
+//                             trustlines it lacks; then sent 10 USDC, 20,000 ARS, 60 BRL,
+//                             200 MXN and 10 tUSDY (the test Treasury coin) in one transaction
 //   a Pappus Account (C...)   25 USDC, 5 XLM and 40,000 ARS (contracts need no trustlines)
 
 import { Account, Address, Asset, Operation, StrKey, TransactionBuilder, nativeToScVal, type Transaction } from '@stellar/stellar-sdk';
@@ -27,6 +27,8 @@ export const WALLET_MINT: Array<[string, string]> = [
   ['ARS', '20000'],
   ['BRL', '60'],
   ['MXN', '200'],
+  // The Treasury coin, about $11.60: what a business holds instead of idle dollars, and pays from.
+  ['tUSDY', '10'],
 ];
 const WALLET_USDC = '10';
 const ACCOUNT_USDC = '25';

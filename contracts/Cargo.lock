@@ -787,6 +787,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-feed"
+version = "0.1.0"
+dependencies = [
+ "fx-pool",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "fx-guard"
 version = "0.1.0"
 dependencies = [

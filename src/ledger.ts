@@ -14,6 +14,7 @@ import { sweepSessions } from './identity.ts';
 import { checkCashouts } from './cashout.ts';
 import { settleMatured } from './hedge.ts';
 import { renewAccounts } from './renew.ts';
+import { mirrorTreasuryPrice } from './feed.ts';
 
 const DAY_MS = 86_400_000;
 const LOG_DAYS = 14;
@@ -509,6 +510,8 @@ export function startWatchers() {
   every(20_000, () => checkCashouts());
   every(60_000, async () => void (await settleMatured()));
   every(60 * 60_000, async () => void (await renewAccounts()));
+  // RedStone publishes USDY on a 0.5% move or every 12 hours; a new record reaches the testnet feed within 10 minutes.
+  every(10 * 60_000, async () => void (await mirrorTreasuryPrice()));
   every(60 * 60_000, () => sweep());
   every(6 * 60 * 60_000, () => void snapshotDatabase());
   const first = setTimeout(() => {

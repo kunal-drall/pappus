@@ -422,6 +422,8 @@
 .c-mxn { background: var(--amber-wash); color: var(--amber-ink); }
 /* Reserve-issued: the peso's amber, ringed to set it apart from an anchor's coin. */
 .c-pmxn { background: var(--amber-wash); color: var(--amber-ink); box-shadow: inset 0 0 0 1.5px var(--amber-ink); }
+/* The Treasury coin: ringed, like the reserve-issued peso, as a fund rather than cash. */
+.c-tusdy { background: var(--settle-wash); color: var(--settle); box-shadow: inset 0 0 0 1.5px var(--settle); }
 .c-pen { background: var(--serial-wash); color: var(--serial); }
 .c-ngnc { background: var(--settle-wash); color: var(--settle); }
 .c-xlm { background: #eceef1; color: var(--ink); }

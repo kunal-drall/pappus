@@ -26,12 +26,17 @@ const state = {
   found: {},
   wallet: null,
   account: '',
+  /** The Treasury coin's price: RedStone's record and what the FX Feed publishes (GET /v1/treasury). */
+  treasury: null,
   phase: 'idle', // idle | building | trustline | signing | submitting | confirming | done
   done: null,
   actionError: null,
 };
 
 const poolFor = (code) => state.pools.find((p) => p.currency === code) ?? null;
+/** The pool of the Treasury coin, a tokenized Treasury fund held instead of idle dollars. */
+const treasuryPool = () => state.pools.find((p) => p.kind === 'treasury') ?? null;
+const isTreasury = (code) => poolFor(code)?.kind === 'treasury';
 /** The pools a swap runs through: one against USDC, or the sold coin's then the bought coin's. */
 const legs = () =>
   [state.sell, state.buy]
@@ -52,8 +57,11 @@ const amount = (value) => {
 const rate = (value) => formatAmount(value, { max: Number(value) >= 100 ? 2 : Number(value) >= 1 ? 4 : 6, min: 2 });
 const ago = (iso) => {
   const sec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  return sec < 90 ? `${sec} s ago` : `${Math.round(sec / 60)} min ago`;
+  return sec < 90 ? `${sec} s ago` : sec < 5400 ? `${Math.round(sec / 60)} min ago` : `${Math.round(sec / 3600)} h ago`;
 };
+/** Dollars for one unit of a coin priced per dollar: a Treasury coin's price. */
+const dollarsEach = (perUsd) => (Number(perUsd) ? 1 / Number(perUsd) : null);
+const dollars = (value) => (value === null ? '–' : `$${formatAmount(String(value), { max: 4, min: 4 })}`);
 
 // --- API --------------------------------------------------------------------------------
 
@@ -80,7 +88,7 @@ async function retried(task, stillWanted = () => true) {
 function problem(error) {
   if (!error) return '';
   const hints = {
-    INSUFFICIENT_BALANCE: 'Get test money on <a href="#home">Home</a> (dollars, pesos and reais), or swap a smaller amount.',
+    INSUFFICIENT_BALANCE: 'Get test money on <a href="#home">Home</a> (dollars, pesos, reais and the Treasury coin), or swap a smaller amount.',
     SOURCE_NOT_FOUND: 'This account isn’t on testnet yet. <a href="#home">Get test money</a> on Home opens it.',
     TRADING_LIMIT: 'The pool caps how many dollars move in or out per 5 minutes and per day. Try a smaller amount, or wait for the window to reset.',
     INSUFFICIENT_LIQUIDITY: 'Try a smaller amount.',
@@ -121,11 +129,36 @@ async function loadPool() {
     if (state.sell !== 'USDC' && !poolFor(state.sell)) state.sell = 'USDC';
     if (state.buy !== 'USDC' && !poolFor(state.buy)) state.buy = state.sell === 'USDC' ? (state.pools[0]?.currency ?? 'USDC') : 'USDC';
     if (state.sell !== 'USDC' && state.buy !== 'USDC' && !state.router) state.sell = 'USDC';
+    if (treasuryPool()) state.treasury = await api(`/v1/treasury?network=${NETWORK}`).catch(() => state.treasury);
   } catch (error) {
     state.poolError = error;
   }
   renderCoins();
   renderPool();
+  renderTreasury();
+}
+
+/**
+ * Under what you pay: when paying, an offer to pay from the Treasury coin; once it's chosen,
+ * the price it sells at and where that price comes from.
+ */
+function renderTreasury() {
+  const box = $('swap-treasury');
+  const pool = treasuryPool();
+  const paying = $('swap-form').dataset.purpose === 'pay';
+  if (!pool || (!paying && state.sell !== pool.currency)) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  if (state.sell === pool.currency) {
+    const t = state.treasury;
+    const source = t?.feed?.publishedAt ? `RedStone’s USDY price, published ${esc(ago(t.feed.publishedAt))}` : 'RedStone’s USDY price';
+    box.innerHTML = `Sold at ${esc(dollars(dollarsEach(pool.rate)))} each (${source}), less the pool’s ${esc(pool.spreadPercent)}%.`;
+  } else {
+    box.innerHTML = `Holding the Treasury coin? <button class="inline-link" type="button" data-swap="treasury">Pay from it</button>: it’s sold for dollars, and the dollars for what they receive, in one transaction.`;
+  }
+  bind();
 }
 
 /** Both pickers list USDC and every pool's currency; built once, then only kept in step. */
@@ -164,6 +197,7 @@ function choose(side, code) {
   state.quote = null;
   renderCoins();
   renderPool();
+  renderTreasury();
   requote();
 }
 
@@ -176,6 +210,7 @@ function flip() {
   state.quote = null;
   renderCoins();
   renderPool();
+  renderTreasury();
   requote();
 }
 
@@ -209,7 +244,7 @@ function renderPool() {
   }
   const status = (p, named) =>
     `<p class="pool-status ${p.status === 'open' ? 'open' : 'held'}"><span class="dot" aria-hidden="true"></span>${
-      named ? `${esc(p.currency)} pool, ${p.rate ? `${esc(rate(p.rate))} per dollar` : 'no rate'}. ` : ''
+      named ? `${esc(p.currency)} pool, ${!p.rate ? 'no rate' : p.kind === 'treasury' ? `${esc(dollars(dollarsEach(p.rate)))} each` : `${esc(rate(p.rate))} per dollar`}. ` : ''
     }${esc(p.statusText)}${p.weekend ? ' Weekend spread.' : ''}</p>`;
   if (route.length === 1) {
     const { pool: p, dollarsIn } = route[0];
@@ -422,6 +457,26 @@ function walletChoices() {
     </form>`;
 }
 
+/** A payment from the Treasury coin, line by line: what was sold, at what price, and what arrived. */
+function receipt(d) {
+  const route = d.route ?? [];
+  if (!route.length || !isTreasury(d.sell.asset)) return '';
+  const [first, second] = route;
+  const rows = [
+    ['Treasury sold', `${amount(d.sell.amount)} ${d.sell.asset} at ${dollars(dollarsEach(first.rate))} each`],
+    ['Price from', 'RedStone’s USDY/USD feed, through the FX Feed'],
+  ];
+  if (second) {
+    rows.push(['Dollars between', `${amount(first.buy.amount)} USDC, pool to pool, never in your account`]);
+    rows.push([d.to ? 'Delivered' : 'Bought', `${amount(d.buy.amount)} ${d.buy.asset} at ${rate(second.rate)} per dollar`]);
+  } else {
+    rows.push([d.to ? 'Delivered' : 'Bought', `${amount(d.buy.amount)} ${d.buy.asset}`]);
+  }
+  rows.push(['Spreads', route.map((leg) => `${leg.spreadPercent}%`).join(' and ')]);
+  return `<dl class="receipt-rows">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+    <p class="hint">Amounts as quoted. The transaction shows each transfer exactly.</p>`;
+}
+
 function renderAct() {
   const box = $('swap-act');
   const q = current();
@@ -432,6 +487,7 @@ function renderAct() {
         ? `<strong>Paid.</strong> ${esc(short(d.to))} gets about ${esc(amount(d.buy.amount))} ${esc(d.buy.asset)} for your ${esc(amount(d.sell.amount))} ${esc(d.sell.asset)}.`
         : `<strong>Swapped.</strong> ${esc(amount(d.sell.amount))} ${esc(d.sell.asset)} for about ${esc(amount(d.buy.amount))} ${esc(d.buy.asset)}.`
     }</p>
+      ${receipt(d)}
       <p class="hint"><a href="${esc(d.explorer)}" target="_blank" rel="noopener">See the transaction</a>.</p>
       <button class="btn quiet" type="button" data-swap="again">Swap again</button></div>`;
     return bind();
@@ -533,6 +589,7 @@ async function act(what, el) {
     loadPool();
     return requote();
   }
+  if (what === 'treasury') return choose('sell', treasuryPool()?.currency ?? state.sell);
   if (what === 'swap') return swap();
 }
 
@@ -644,6 +701,7 @@ export function setPurpose(purpose) {
     $('swap-out').value = got >= 1 ? String(Math.round(got)) : '100';
   }
   state.actionError = null;
+  renderTreasury();
   requote();
 }
 

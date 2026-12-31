@@ -4,6 +4,7 @@
 //   stellar contract build --package fx-pool           (in contracts/)
 //   npm run deploy:pool                                 ARS: deploy, stock 60 USDC and 100,000 ARS
 //   npm run deploy:pool -- --currency BRL               another test coin the oracle prices (BRL, MXN)
+//   npm run deploy:pool -- --currency tUSDY             the Treasury coin, priced by its FX Feed (npm run deploy:treasury)
 //   npm run deploy:pool -- --config                     re-apply POOL_CONFIG to the recorded pool
 //   npm run deploy:pool -- --stock 20 50000             add 20 USDC and 50,000 of the currency
 //
@@ -26,7 +27,7 @@ import { rpcServer, signAndSubmit, simulateRead } from '../src/soroban.ts';
  * period plus its publishing delay; a jump of more than 3% between consecutive
  * records halts swaps until the next record agrees. Limits are in USDC.
  */
-const POOL_CONFIG = {
+const FX_CONFIG = {
   spreadBps: 30,
   weekendSpreadBps: 100,
   maxAgeSec: 600,
@@ -34,6 +35,11 @@ const POOL_CONFIG = {
   limitWindow: '50',
   limitDay: '250',
 };
+/**
+ * A Treasury coin trades every day against a price that moves about 0.01% a day: a
+ * narrow spread, no weekend widening, and a breaker at 1% between feed records.
+ */
+const TREASURY_CONFIG = { ...FX_CONFIG, spreadBps: 10, weekendSpreadBps: 10, maxJumpBps: 100 };
 
 const net = network('testnet');
 const secret = process.env.PAPPUS_RELAYER_SECRET?.trim();
@@ -45,7 +51,9 @@ const operator = Keypair.fromSecret(secret);
 const { issuer } = simKeys(secret);
 const args = process.argv.slice(2);
 const flag = (name: string) => args.indexOf(name);
-const currency = (flag('--currency') >= 0 ? args[flag('--currency') + 1] : 'ARS').toUpperCase();
+const given = (flag('--currency') >= 0 ? args[flag('--currency') + 1] : 'ARS').toUpperCase();
+// Codes are matched without regard to case, then spelled as the network spells them (tUSDY).
+const currency = [...Object.keys(net.stablecoins), ...Object.keys(net.swapCoins)].find((c) => c.toUpperCase() === given) ?? given;
 const file = new URL('../deployments/testnet.json', import.meta.url);
 const deployment = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown> & {
   wasm?: Record<string, string>;
@@ -54,9 +62,13 @@ const deployment = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unkn
 
 const coin = net.stablecoins[currency] ?? net.swapCoins[currency];
 if (!coin?.simulated) throw new Error(`${currency} isn't a simulated testnet coin; run npm run sim:setup first`);
+const POOL_CONFIG = coin.treasury ? TREASURY_CONFIG : FX_CONFIG;
+// The oracle that prices the coin, and its code there: Reflector's FX feed, or a Treasury coin's own FX Feed.
+const oracle = coin.oracle ?? net.oracles.fx;
+const symbol = coin.fiat;
 
 /** A new pool's first stock: some USDC and about $1,500 to $2,000 of the currency at the oracle's rate. */
-const FIRST_STOCK: Record<string, [string, string]> = { ARS: ['60', '100000'], BRL: ['12', '10000'], MXN: ['12', '40000'] };
+const FIRST_STOCK: Record<string, [string, string]> = { ARS: ['60', '100000'], BRL: ['12', '10000'], MXN: ['12', '40000'], tUSDY: ['50', '5000'] };
 
 async function run(op: xdr.Operation, label: string, signer = operator) {
   const server = rpcServer(net);
@@ -112,8 +124,8 @@ async function deploy(): Promise<string> {
         new Address(operator.publicKey()).toScVal(),
         new Address(usdToken).toScVal(),
         new Address(localToken).toScVal(),
-        sym(currency),
-        new Address(net.oracles.fx).toScVal(),
+        sym(symbol),
+        new Address(oracle).toScVal(),
         config,
       ],
     }),
@@ -128,8 +140,8 @@ async function deploy(): Promise<string> {
       operator: operator.publicKey(),
       usd: usdToken,
       local: localToken,
-      symbol: currency,
-      oracle: net.oracles.fx,
+      symbol,
+      oracle,
       config: POOL_CONFIG,
       upload_tx: upload.hash,
       create_tx: created.hash,

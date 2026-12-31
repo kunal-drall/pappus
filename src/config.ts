@@ -7,7 +7,7 @@ export type NetworkName = 'testnet' | 'mainnet';
 export interface Stablecoin {
   code: string;
   issuer: string;
-  /** Fiat currency it tracks, as named by Reflector's FX oracle. */
+  /** Fiat currency it tracks, as named by Reflector's FX oracle; for a coin priced by its own feed, its code there. */
   fiat: string;
   /** Its own ticker in Reflector's CEX/DEX market oracle, if that oracle prices it. */
   market: string | null;
@@ -25,6 +25,10 @@ export interface Stablecoin {
   limits?: Partial<PairLimits>;
   /** Default tolerance for pairs with this coin, when the caller gives none. */
   toleranceBps?: number;
+  /** The SEP-40 contract that prices it for the FX pools, when that isn't the FX oracle: a Treasury coin's FX Feed. */
+  oracle?: string;
+  /** A tokenized Treasury fund (or its test stand-in), worth a little more than a dollar and priced in dollars. */
+  treasury?: boolean;
 }
 
 /** Per-pair guard limits. Mirrors the contract's `PairConfig`. */
@@ -53,6 +57,14 @@ export const SWAP_ONLY_COINS = [
   { code: 'BRL', fiat: 'BRL', currency: 'Brazilian real' },
   { code: 'MXN', fiat: 'MXN', currency: 'Mexican peso' },
 ] as const;
+
+/**
+ * The test Treasury coin: a stand-in on testnet for Ondo's USDY, a note backed by short-term US
+ * Treasuries that pays its yield through its price. A business holds it instead of idle dollars
+ * and sells it when it pays. The FX Feed prices it with RedStone's USDY/USD record from Stellar
+ * mainnet, which the keeper copies to testnet (src/feed.ts).
+ */
+export const TREASURY_COIN = { code: 'tUSDY', symbol: 'USDY', name: 'Treasury coin (test USDY)' } as const;
 
 /** A Stellar anchor that pays out a local-currency coin to bank accounts. */
 export interface Anchor {
@@ -125,6 +137,7 @@ interface Deployment {
   pools?: Record<string, { contract?: string }>;
   reserves?: Record<string, { contract?: string; symbol?: string; coin?: { code?: string; issuer?: string } }>;
   router?: { contract?: string };
+  treasury?: { coin?: { code?: string; issuer?: string }; feed?: { contract?: string } };
 }
 
 /** FX Pool contracts by currency: PAPPUS_<NET>_SWAP_POOLS ("ARS=C…,PEN=C…"), else those scripts/deploy-pool.ts recorded. */
@@ -164,6 +177,14 @@ function swapOnlyCoins(): Record<string, Stablecoin> {
   const issuer = env('PAPPUS_SIM_ISSUER') ?? deployment('testnet').simulation?.issuer;
   if (!issuer) return {};
   return Object.fromEntries(SWAP_ONLY_COINS.map((c) => [c.code, { code: c.code, issuer, fiat: c.fiat, market: null, simulated: true }]));
+}
+
+/** The test Treasury coin, once scripts/deploy-treasury.ts has issued it and created its feed. */
+function treasuryCoins(name: NetworkName): Record<string, Stablecoin> {
+  const t = deployment(name).treasury;
+  const code = t?.coin?.code;
+  if (!code || !t?.coin?.issuer || !t.feed?.contract) return {};
+  return { [code]: { code, issuer: t.coin.issuer, fiat: TREASURY_COIN.symbol, market: null, simulated: true, oracle: t.feed.contract, treasury: true } };
 }
 
 /** Contracts recorded by scripts/deploy.ts in deployments/<network>.json. */
@@ -211,7 +232,7 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
       },
       ...simulatedCoins(),
     },
-    swapCoins: { ...swapOnlyCoins(), ...reserveCoins('testnet') },
+    swapCoins: { ...swapOnlyCoins(), ...reserveCoins('testnet'), ...treasuryCoins('testnet') },
     cctp: {
       domain: 27,
       forwarder: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -291,6 +312,11 @@ const NETWORKS: Record<NetworkName, () => NetworkConfig> = {
     },
   }),
 };
+
+/** The network's Treasury coin, if it has one. */
+export function treasuryCoin(net: NetworkConfig): Stablecoin | undefined {
+  return Object.values(net.swapCoins).find((c) => c.treasury);
+}
 
 export function isNetworkName(value: unknown): value is NetworkName {
   return value === 'testnet' || value === 'mainnet';

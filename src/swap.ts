@@ -32,7 +32,7 @@
 
 import { Account, Address, Asset, Operation, StrKey, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { fromStroops, toStroops } from './amount.ts';
-import { SIMULATED_CORRIDORS, SWAP_ONLY_COINS, isNetworkName, network, type NetworkConfig, type Stablecoin } from './config.ts';
+import { SIMULATED_CORRIDORS, SWAP_ONLY_COINS, TREASURY_COIN, isNetworkName, network, type NetworkConfig, type Stablecoin } from './config.ts';
 import { PappusError } from './errors.ts';
 import { tokenContract } from './account.ts';
 import { balanceOf, loadAccount, stellarDexCosts, stellarDexRoutes, type AccountInfo, type PathAsset } from './horizon.ts';
@@ -50,6 +50,7 @@ const RESOLUTION_SEC = 300;
 const CURRENCY_NAMES: Record<string, string> = {
   ...Object.fromEntries([...SIMULATED_CORRIDORS, ...SWAP_ONLY_COINS].map((c) => [c.code, c.currency])),
   pMXN: 'Mexican peso, reserve-issued',
+  [TREASURY_COIN.code]: TREASURY_COIN.name,
 };
 
 /** A coin a pool trades: a payment coin, or a test coin only the pools trade. */
@@ -309,18 +310,24 @@ export function poolStatus(config: RawConfig, now: number, rate: bigint | null, 
   return diff * BPS > previous * BigInt(config.max_jump_bps) ? 'breaker' : 'open';
 }
 
+/** The oracle that prices a pool's coin: Reflector's FX feed, or a Treasury coin's own FX Feed. */
+function poolOracle(net: NetworkConfig, currency: string): string {
+  return poolCoin(net, currency)?.oracle ?? net.oracles.fx;
+}
+
 async function poolState(net: NetworkConfig, currency: string, contract: string): Promise<PoolState> {
-  // A reserve's coin (pMXN) is priced by its currency's code on the oracle (MXN).
+  // A reserve's coin (pMXN) is priced by its currency's code on the oracle (MXN); a Treasury coin by its fund's (USDY).
   const asset = xdr.ScVal.scvVec([sym('Other'), sym(poolCoin(net, currency)?.fiat ?? currency)]);
+  const oracle = poolOracle(net, currency);
   const [config, reserves, last] = await Promise.all([
     read(net, contract, 'config') as Promise<RawConfig>,
     read(net, contract, 'reserves') as Promise<RawReserves>,
-    readOnce(net, net.oracles.fx, 'lastprice', [asset]).catch(() => null) as Promise<{ price: bigint; timestamp: bigint } | null>,
+    readOnce(net, oracle, 'lastprice', [asset]).catch(() => null) as Promise<{ price: bigint; timestamp: bigint } | null>,
   ]);
   const rate = last ? rateOf(last.price) : null;
   const rateAt = last ? Number(last.timestamp) : null;
   const before = last
-    ? ((await readOnce(net, net.oracles.fx, 'price', [asset, nativeToScVal(last.timestamp - BigInt(RESOLUTION_SEC), { type: 'u64' })]).catch(() => null)) as {
+    ? ((await readOnce(net, oracle, 'price', [asset, nativeToScVal(last.timestamp - BigInt(RESOLUTION_SEC), { type: 'u64' })]).catch(() => null)) as {
         price: bigint;
       } | null)
     : null;
@@ -372,8 +379,9 @@ function poolView(net: NetworkConfig, currency: string, contract: string, s: Poo
     currency,
     name: CURRENCY_NAMES[currency] ?? currency,
     // A reserve mints what it sells: its local "reserves" are what it could still mint.
-    kind: coin?.reserve ? 'reserve' : 'pool',
+    kind: coin?.reserve ? 'reserve' : coin?.treasury ? 'treasury' : 'pool',
     contract,
+    oracle: coin?.oracle ? { contract: coin.oracle, name: 'FX Feed (RedStone USDY/USD)' } : { contract: net.oracles.fx, name: 'Reflector FX' },
     asset: { code: currency, issuer: coin?.issuer ?? null, contract: coin ? coinContract(net, currency) : null, simulated: !!coin?.simulated },
     status: s.status,
     statusText: STATUS_TEXT[s.status],

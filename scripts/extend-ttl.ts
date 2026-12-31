@@ -1,7 +1,7 @@
-// Keeps the testnet deployment's ledger entries alive: every contract instance (the reserves
-// and their coins included), every uploaded wasm (Pappus Accounts are created from
-// pq_account's, and older ones still run the previous version), the guard's pairs, and the
-// accounts from the recorded runs, which npm run verify checks.
+// Keeps the testnet deployment's ledger entries alive: every contract instance (the reserves,
+// their coins, and the Treasury coin and its feed included), every uploaded wasm (Pappus
+// Accounts are created from pq_account's, and older ones still run the previous version), the
+// guard's pairs, and the accounts from the recorded runs, which npm run verify checks.
 // Soroban archives an entry whose TTL runs out, and a read-only call never extends one, so
 // a deployment that is only read would go dark. Run it every month or two:
 //
@@ -27,6 +27,7 @@ const deployment = JSON.parse(readFileSync(new URL('../deployments/testnet.json'
   router?: { contract: string };
   router_previous?: Array<{ contract: string; wasm?: string }>;
   reserves?: Record<string, { contract: string; coin?: { contract?: string } }>;
+  treasury?: { coin?: { code?: string; contract?: string }; feed?: { contract?: string } };
   pq_account_previous?: Array<{ wasm: string }>;
 };
 // The account from the recorded demo run, which the README and landing page link to.
@@ -46,6 +47,9 @@ for (const [code, reserve] of Object.entries(deployment.reserves ?? {})) {
   if (reserve.coin?.contract) contracts[`${code} coin`] = reserve.coin.contract;
 }
 if (deployment.router) contracts['fx-router'] = deployment.router.contract;
+// The Treasury coin's price feed keeps its records in its instance; the coin is the test USDY.
+if (deployment.treasury?.feed?.contract) contracts['fx-feed'] = deployment.treasury.feed.contract;
+if (deployment.treasury?.coin?.contract) contracts[`${deployment.treasury.coin.code ?? 'treasury'} coin`] = deployment.treasury.coin.contract;
 // Earlier routers keep running for anyone who calls them; the README links their swaps.
 for (const [i, r] of (deployment.router_previous ?? []).entries()) contracts[`fx-router v${i + 1}`] = r.contract;
 if (demo.account?.address) contracts['demo account'] = demo.account.address;

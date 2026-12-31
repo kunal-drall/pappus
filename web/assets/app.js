@@ -302,7 +302,7 @@ function renderRates() {
       const open = p.status === 'open';
       return `<li>
         <span class="asset">${mark(p.currency)}<span><span class="coin-code">${esc(p.currency)}</span><span class="coin-name">${esc(p.name)}</span></span></span>
-        <span class="rate num">${p.rate ? esc(formatAmount(p.rate, { max: Number(p.rate) >= 100 ? 2 : 4, min: 2 })) : '–'}</span>
+        <span class="rate num">${!p.rate ? '–' : p.kind === 'treasury' ? `$${esc(formatAmount(String(1 / Number(p.rate)), { max: 4, min: 4 }))}` : esc(formatAmount(p.rate, { max: Number(p.rate) >= 100 ? 2 : 4, min: 2 }))}</span>
         <span class="pool-state ${open ? 'open' : 'held'}">${open ? (p.weekend ? 'Open, weekend spread' : 'Open') : esc(p.status === 'paused' ? 'Paused' : 'Holding: oracle')}</span>
       </li>`;
     })

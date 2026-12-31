@@ -4,9 +4,10 @@
 //   npm run verify -- --quick skips the transactions
 //
 // It reads deployments/*.json, then asks Stellar's public RPC and Horizon: is each contract
-// deployed, running the wasm the record names; did each transaction succeed (and the one meant
-// to fail, fail); does the reserve still hold more than its floor with its issuer locked; do the
-// pools and router quote. Exits 1 if anything doesn't match.
+// deployed, running the wasm the record names; did each transaction succeed (and the ones meant
+// to fail, fail); does the reserve still hold more than its floor with its issuer locked; does the
+// Treasury coin's feed carry RedStone's mainnet USDY price; do the pools and router quote.
+// Exits 1 if anything doesn't match.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -15,6 +16,7 @@ import { network } from '../src/config.ts';
 import { getReserves } from '../src/reserve.ts';
 import { quoteSwap, swapMarkets } from '../src/swap.ts';
 import { hedgeMarkets } from '../src/hedge.ts';
+import { getTreasury } from '../src/feed.ts';
 import { getQuote } from '../src/quote.ts';
 import { fromStroops } from '../src/amount.ts';
 
@@ -34,6 +36,7 @@ const deployment = read('testnet.json');
 const demo = read('testnet-demo.json');
 const swaps = read('testnet-swaps.json');
 const agents = read('testnet-agent-swaps.json');
+const treasury = read('testnet-treasury.json');
 if (!deployment) {
   console.error('deployments/testnet.json is missing: there is nothing to verify.');
   process.exit(1);
@@ -59,6 +62,7 @@ const contracts: Array<[string, string | undefined, string | undefined]> = [
   ...Object.entries<any>(deployment.pools ?? {}).map(([c, p]): [string, string | undefined, string | undefined] => [`FX Pool ${c}`, p.contract, wasm.fx_pool]),
   ['FX Router', deployment.router?.contract, wasm.fx_router],
   ...Object.entries<any>(deployment.reserves ?? {}).map(([c, r]): [string, string | undefined, string | undefined] => [`FX Reserve ${c}`, r.contract, wasm.fx_reserve]),
+  ['FX Feed (Treasury coin price)', deployment.treasury?.feed?.contract, wasm.fx_feed],
   ['Pappus Account (agent swaps run)', agents?.account, undefined],
   ['Pappus Account (demo run)', demo?.account?.address, undefined],
 ];
@@ -86,7 +90,7 @@ function collect(o: unknown, path: string[], out: Expected[]) {
     const key = path[path.length - 1] ?? '';
     // Wasm hashes are code, not transactions.
     if (/^[0-9a-f]{64}$/.test(o) && key !== 'wasm' && !path.includes('wasm') && !/hash$/i.test(key)) {
-      out.push({ label: path.join('.'), hash: o, shouldFail: path.includes('guardRefusal') });
+      out.push({ label: path.join('.'), hash: o, shouldFail: path.some((p) => /refusal$/i.test(p)) });
     }
   } else if (Array.isArray(o)) o.forEach((v, i) => collect(v, [...path, String(i)], out));
   else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) collect(v, [...path, k], out);
@@ -108,7 +112,7 @@ async function outcome(hash: string): Promise<'success' | 'failed' | 'missing'> 
 
 if (!quick) {
   const txs: Expected[] = [];
-  for (const [file, record] of [['testnet.json', deployment], ['testnet-demo.json', demo], ['testnet-swaps.json', swaps], ['testnet-agent-swaps.json', agents]] as const) {
+  for (const [file, record] of [['testnet.json', deployment], ['testnet-demo.json', demo], ['testnet-swaps.json', swaps], ['testnet-agent-swaps.json', agents], ['testnet-treasury.json', treasury]] as const) {
     if (!record) continue;
     const found: Expected[] = [];
     collect(record, [], found);
@@ -127,8 +131,11 @@ if (!quick) {
     else bad(`${t.label} ${short(t.hash)}: ${got}, expected ${want}`, `${EXPLORER}/tx/${t.hash}`);
   }
   ok(`${good} of ${results.length} found with the outcome the record claims`);
-  const refusal = results.find(([t]) => t.shouldFail);
-  if (refusal && refusal[1] === 'failed') ok(`the payment under the guard's floor was refused by the network`, `${EXPLORER}/tx/${refusal[0].hash}`);
+  const refused = (key: string) => results.find(([t]) => t.shouldFail && t.label.includes(key));
+  const guard = refused('guardRefusal');
+  if (guard && guard[1] === 'failed') ok(`the payment under the guard's floor was refused by the network`, `${EXPLORER}/tx/${guard[0].hash}`);
+  const short10 = refused('treasuryRefusal');
+  if (short10 && short10[1] === 'failed') ok(`the Treasury payment asking more reais than the rates allow was refused by the FX Router`, `${EXPLORER}/tx/${short10[0].hash}`);
 }
 
 // --- live state ----------------------------------------------------------------------------------------
@@ -159,7 +166,20 @@ try {
   bad('pools not readable', errorText(e));
 }
 
-for (const [sell, buy, amount] of [['USDC', 'ARS', '10'], ['BRL', 'ARS', '20'], ['USDC', 'pMXN', '5']]) {
+try {
+  const t: any = await getTreasury({ network: 'testnet' });
+  const line = `${t.coin.code} feed ${short(t.feed.contract)}: $${t.feed.price ?? '–'} per coin, RedStone's record from ${t.feed.publishedAt ?? '–'}`;
+  if (t.feed.status === 'live') ok(line, `${EXPLORER}/contract/${t.feed.contract}`);
+  else bad(`${line}, ${t.feed.status}`);
+  if (t.source) {
+    if (t.feed.copiedLatest) ok(`it holds RedStone's latest USDY/USD record on mainnet ($${t.source.price}, ${Math.round(t.source.ageSec / 60)} min old)`);
+    else console.log(`  · RedStone published $${t.source.price} at ${t.source.publishedAt}; the keeper copies it within 10 minutes`);
+  }
+} catch (e) {
+  bad('Treasury coin feed not readable', errorText(e));
+}
+
+for (const [sell, buy, amount] of [['USDC', 'ARS', '10'], ['BRL', 'ARS', '20'], ['USDC', 'pMXN', '5'], ['tUSDY', 'BRL', '1.5']]) {
   try {
     const q: any = await quoteSwap({ network: 'testnet', sell, buy, amount, venue: 'fx_pool' });
     ok(`quote ${amount} ${sell} -> ${q.buy.amount} ${buy} through ${q.route?.length ?? 1} leg(s), at the oracle's rate less the spread`);

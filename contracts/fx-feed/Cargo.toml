@@ -1,0 +1,18 @@
+[package]
+name = "fx-feed"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Re-publishes a slow SEP-40 price feed on the 5-minute grid the FX Pools read, for a slow-moving asset such as a tokenized Treasury fund, and stops once the source goes quiet past its heartbeat."
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+fx-pool = { path = "../fx-pool" }

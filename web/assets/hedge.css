@@ -457,6 +457,35 @@
 .done .btn {
   margin-top: 1rem;
 }
+/* A payment from the Treasury coin, line by line. The act box sits on the night panel. */
+.receipt-rows {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.9rem 0 0.4rem;
+  padding: 0.85rem 0 0;
+  border-top: 1px solid var(--night-line);
+}
+.receipt-rows div {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  gap: 0.75rem;
+}
+.receipt-rows dt {
+  color: var(--on-ink-2);
+  font-size: 0.88rem;
+}
+.receipt-rows dd {
+  margin: 0;
+  color: var(--on-ink);
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 30rem) {
+  .receipt-rows div {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+}
 
 /* --- Rate locks table ----------------------------------------------------------------- */
 
